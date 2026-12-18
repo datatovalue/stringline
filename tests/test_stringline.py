@@ -481,7 +481,7 @@ class Estate(unittest.TestCase):
         api.parent.mkdir()
         api.write_text(original.read_text().replace("  /orders:", "  /cart_orders:"))
         with contextlib.chdir(self.estate):
-            (args, _), = vacuum(files("stringline") / "data")
+            (args, _), = vacuum(Path.cwd(), files("stringline") / "data")
             result = subprocess.run(["vacuum", *args, "--fail-severity", "warn"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -626,6 +626,40 @@ class Estate(unittest.TestCase):
         with self.subTest("over 60 lines"):
             result = self.make("check", "MARKDOWNLINT=true")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_root_spelling_preserves_ownership_and_confinement(self):
+        typed = self.estate.with_name(self.estate.name.upper())
+        if not typed.exists() or not typed.samefile(self.estate):
+            self.skipTest("requires a case-insensitive volume")
+        self.example()
+        caller = self.tmp / "caller"
+        caller.mkdir()
+        ontology = self.estate / "semantic/commerce.ontology.yaml"
+        target = self.estate / "model.yaml"
+        ontology.rename(target)
+        ontology.symlink_to(target.resolve())
+
+        def errors():
+            result = cli("check", "--json", "--root", f"../{typed.name}", cwd=caller)
+            return result.returncode, [(d["code"], d["file"]) for d in json.loads(result.stdout)
+                                       if d["severity"] == "error"]
+
+        self.assertEqual(errors(), (1, [("SL-OWN-004", "model.yaml")]))
+        with (self.estate / "CODEOWNERS").open("a") as owners:
+            owners.write("/model.yaml @acme/commerce\n")
+        self.assertEqual(errors(), (0, []))
+
+    def test_git_lookup_uses_the_estate_relative_path(self):
+        self.example()
+        caller = self.tmp / "caller"
+        caller.mkdir()
+        bindir = self.estate / "bin"
+        bindir.mkdir()
+        (bindir / "git").symlink_to(shutil.which("git"))
+        commit(self.estate)
+        result = cli("check", "--json", "--root", "../estate", cwd=caller, env={"PATH": "bin"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("SL-GIT-004", [d["code"] for d in json.loads(result.stdout)])
 
     def test_full_compares_the_api_in_a_nested_estate(self):
         self.example()
@@ -1146,7 +1180,7 @@ sys.exit(1)
         page = self.estate / "context/commerce/order_line_item.md"
         page.write_text("---\ntype: Business Concept\nx-acme-owner: group:default/analytics\n---\n")
         with contextlib.chdir(self.estate):
-            findings, index, *_ = check(None)
+            findings, index, *_ = check(checker.Estate(Path.cwd()), None)
         self.assertEqual([str(d) for d in findings if d.severity == "error"], [])
         self.assertEqual(index["concept:commerce/order"]["definitions"],
                          ["semantic/commerce.ontology.yaml", "context/commerce/order.md"])
@@ -1203,7 +1237,7 @@ sys.exit(1)
         result = self.make("check", "VACUUM=true", "CEDAR=true")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         with contextlib.chdir(self.estate):
-            _, index, *_ = check(None)
+            _, index, *_ = check(checker.Estate(Path.cwd()), None)
         self.assertNotIn("concept:commerce/customer", index)
         self.assertEqual(index["concept:crm/customer"], {
             "definitions": ["semantic/crm.ontology.yaml", "context/crm/customer.md"],
@@ -1242,7 +1276,7 @@ sys.exit(1)
                  {"concepts": [{"name": "Customer", "annotations": {"x-acme-concept": "concept:crm/account"}}]})):
             with self.subTest(patch=patch), contextlib.chdir(self.estate):
                 path.write_text(yaml.safe_dump(original | patch))
-                findings, *_ = check(None)
+                findings, *_ = check(checker.Estate(Path.cwd()), None)
                 self.assertIn((code, field), [(d.code, d.path) for d in findings if d.file == "semantic/" + path.name])
                 if "SKUCode" in path.read_text():
                     self.assertIn("SkuCode", " ".join(d.message for d in findings))
@@ -1267,7 +1301,7 @@ sys.exit(1)
         for bad in ("A_B", "Order_A_B", "UserI_D", "I_O_Error"):
             with self.subTest(bad=bad), contextlib.chdir(self.estate):
                 path.write_text(yaml.safe_dump(original | {"concepts": [{"name": bad}]}))
-                findings, *_ = check(None)
+                findings, *_ = check(checker.Estate(Path.cwd()), None)
                 matches = [d for d in findings if d.code == "SL-ONT-003" and d.path == "concepts[0].name"]
                 self.assertEqual(len(matches), 1)
                 self.assertNotIn("; use ", matches[0].message)
@@ -1275,7 +1309,7 @@ sys.exit(1)
         with self.subTest("overlong stub"), contextlib.chdir(self.estate):
             path.write_text(yaml.safe_dump(original | {"concepts": [
                 {"name": "Customer", "annotations": {"x-acme-concept": "concept:crm/" + "a" * 64}}]}))
-            findings, *_ = check(None)
+            findings, *_ = check(checker.Estate(Path.cwd()), None)
             codes = [d.code for d in findings if d.file == "semantic/commerce.ontology.yaml"
                      and d.path == "concepts[0].annotations.x-acme-concept"]
             self.assertEqual(codes, ["SL-REF-002"])
@@ -1283,7 +1317,7 @@ sys.exit(1)
         with self.subTest("missing ontology owner"), contextlib.chdir(self.estate):
             path.write_text(yaml.safe_dump(original | {"annotations": {}}))
             (self.estate / "context/commerce/order.md").write_text("---\ntype: Business Concept\nx-acme-owner: group:default/commerce\n---\n")
-            findings, *_ = check(None)
+            findings, *_ = check(checker.Estate(Path.cwd()), None)
             self.assertIn(("SL-ONT-002", "semantic/commerce.ontology.yaml"), [(d.code, d.file) for d in findings])
             self.assertNotIn(("SL-ONT-004", "context/commerce/order.md"), [(d.code, d.file) for d in findings])
         # Without an ontology in a namespace, pages define concepts and require x-<org>-owner just as before.
@@ -1291,7 +1325,7 @@ sys.exit(1)
             page = self.estate / "context/crm/customer.md"
             page.parent.mkdir()
             page.write_text("---\ntype: Business Concept\ntitle: Customer\n---\n")
-            findings, index, *_ = check(None)
+            findings, index, *_ = check(checker.Estate(Path.cwd()), None)
             self.assertIn("concept:crm/customer", index)
             self.assertIn(("SL-REF-002", "context/crm/customer.md", "x-acme-owner"),
                           [(d.code, d.file, d.path) for d in findings])
@@ -1333,7 +1367,7 @@ sys.exit(1)
         path.rename(self.tmp / path.name)
         path.symlink_to("missing")
         with contextlib.chdir(self.estate):
-            findings, index, *_ = check(None)
+            findings, index, *_ = check(checker.Estate(Path.cwd()), None)
         self.assertNotIn("concept:commerce/order", index)
         self.assertIn(("SL-READ-004", "semantic/commerce.ontology.yaml"), [(d.code, d.file) for d in findings])
         self.assertIn(("SL-ONT-004", "context/commerce/order.md"), [(d.code, d.file) for d in findings])
@@ -1348,7 +1382,7 @@ sys.exit(1)
         page = self.estate / "context/commerce/customer.md"
         page.write_text("---\ntype: Business Concept\ntitle: Customer\n---\n")
         with contextlib.chdir(self.estate):
-            findings, index, *_ = check(None)
+            findings, index, *_ = check(checker.Estate(Path.cwd()), None)
         self.assertNotIn("concept:commerce/customer", index)
         self.assertIn(("SL-ONT-004", "context/commerce/customer.md"), [(d.code, d.file) for d in findings])
         self.assertIn(("SL-REF-005", "semantic/commerce.ontology.yaml"), [(d.code, d.file) for d in findings])
@@ -1391,7 +1425,7 @@ sys.exit(1)
         semantic.rename(self.tmp / "old_semantic")
         semantic.symlink_to(outside_dir)
         with contextlib.chdir(self.estate):
-            findings, index, *_ = check(None)
+            findings, index, *_ = check(checker.Estate(Path.cwd()), None)
         self.assertNotIn("concept:commerce/order", index)
         self.assertIn(("SL-READ-004", "semantic"), [(d.code, d.file) for d in findings])
         result = self.make("check", "VACUUM=true", "CEDAR=true")
@@ -1419,8 +1453,8 @@ sys.exit(1)
         page = self.estate / "context/commerce/order.md"
         page.write_text("missing frontmatter")
         with contextlib.chdir(self.estate):
-            self.assertEqual(checker.visible("semantic/*.ontology.yaml"), [])
-            findings, index, *_ = check(None)
+            self.assertEqual(checker.visible(Path.cwd(), "semantic/*.ontology.yaml"), [])
+            findings, index, *_ = check(checker.Estate(Path.cwd()), None)
         self.assertNotIn("concept:commerce/order", index)
         codes = [(d.code, d.file) for d in findings]
         self.assertIn(("SL-READ-004", "semantic"), codes)
@@ -1622,10 +1656,10 @@ sys.exit(1)
         def read(path):
             if str(path).endswith(".schema.yaml"):
                 reads.append(path)
-            return checker.from_disk(path)
+            return path.read_text()
 
         with mock.patch("stringline.checker.schema_errors", wraps=schema_errors) as validated:
-            found, *_ = check(None, read=read)
+            found, *_ = check(checker.Estate(Path.cwd()), None, read=read)
         self.assertEqual([str(d) for d in found if d.severity == "error"], [])
         self.assertEqual((len(reads), len(set(reads))), (5, 5))
         # The event schema, the three sink payload schemas and the shared schema, however many fixtures each validates.
@@ -1834,7 +1868,7 @@ sys.exit(1)
                     return real(*args, **kwargs)
 
                 with contextlib.chdir(self.estate), mock.patch.object(checker, "git", git_show):
-                    found = check(base, reviewed=True)[0]
+                    found = check(checker.Estate(Path.cwd()), base, reviewed=True)[0]
                 errors = [(d.code, d.file, d.message) for d in found if d.severity == "error"]
                 # Git reads the file once; a failed read fails the check without Git's words, whatever a retry finds.
                 self.assertEqual(errors, [
@@ -2262,7 +2296,7 @@ sys.exit(1)
     def checked(self):
         """The errors and the export of the estate, checked in process."""
         with contextlib.chdir(self.estate):
-            found, _, _, exported = check(None)
+            found, _, _, exported = check(checker.Estate(Path.cwd()), None)
         return [str(d) for d in found if d.severity == "error"], exported
 
     def test_dataset_mappings_read_contract_columns(self):
@@ -2621,7 +2655,7 @@ sys.exit(1)
             return real(*args, **kwargs)
 
         with contextlib.chdir(self.estate), mock.patch.object(checker, "git", git_show):
-            errors = [(d.code, d.file) for d in check(base)[0] if d.severity == "error"]
+            errors = [(d.code, d.file) for d in check(checker.Estate(Path.cwd()), base)[0] if d.severity == "error"]
         self.assertEqual(errors, [("SL-READ-004", f"{name} (merge-base)")])
 
     def test_column_label_review_ignores_invalid_base_contracts(self):
@@ -2750,7 +2784,7 @@ sys.exit(1)
                     return real(*args, **kwargs)
 
                 with contextlib.chdir(self.estate), mock.patch.object(checker, "git", fail_blob):
-                    found = check(base, reviewed=True)[0]
+                    found = check(checker.Estate(Path.cwd()), base, reviewed=True)[0]
                 self.assertEqual([(d.code, d.file) for d in found if d.severity == "error"],
                                  [("SL-READ-004", f"{missing} (merge-base)")])
                 self.assertFalse(any(d.code == "SL-EVO-007" for d in found))
@@ -2908,7 +2942,7 @@ sys.exit(1)
         sink.write_text(sink_text)
         event.write_text(event_text.replace(source, f"customer_id: {{{customer}, x-personal-data: none}}"))
         with contextlib.chdir(self.estate):
-            merged = resolved(Path("events/commerce/order.placed.v1.schema.yaml"), Path.read_text)
+            merged = resolved(Path("events/commerce/order.placed.v1.schema.yaml"), Path.read_text, Path.cwd())
         self.assertEqual(merged["properties"]["customer_id"], {"type": "string", "x-personal-data": "none"})
 
     def found(self, **env):
@@ -3113,7 +3147,7 @@ sys.exit(1)
         tax = "tax_minor: {$ref: ../_shared.schema.yaml#/$defs/money_minor"
         event.write_text(event.read_text().replace(tax + "}", tax + ", default: 0}"))
         with contextlib.chdir(self.estate):
-            apart = resolved(Path("events/commerce/order.placed.v1.schema.yaml"), Path.read_text)
+            apart = resolved(Path("events/commerce/order.placed.v1.schema.yaml"), Path.read_text, Path.cwd())
         self.assertEqual(apart["properties"]["tax_minor"], {"allOf": [{"type": "integer", "minimum": 0}], "default": 0})
 
     def test_a_pointer_escapes_only_tilde_and_slash(self):
@@ -3420,11 +3454,11 @@ sys.exit(1)
                 reads.append(path)
                 if len(reads) == 1:
                     raise OSError("EXAMPLE_ONLY")
-            return checker.from_disk(path)
+            return path.read_text()
 
         # The enabled sink cannot be read: that fails the check, also where a sink that is off shares its schema.
         with contextlib.chdir(self.estate):
-            found = check(None, read=read)[0]
+            found = check(checker.Estate(Path.cwd()), None, read=read)[0]
         self.assertIn(("SL-READ-004", "sinks/crm.yaml"), [(d.code, d.file) for d in found if d.severity == "error"])
         self.assertEqual(len(reads), 1)
         self.assertNotIn("EXAMPLE_ONLY", str(found))
@@ -3727,7 +3761,7 @@ sys.exit(1)
         os.chdir(self.estate)
 
         def errors():
-            found, *_ = check(None)
+            found, *_ = check(checker.Estate(Path.cwd()), None)
             return [(d.code, d.file, d.path, d.message) for d in found if d.severity == "error"]
 
         event, sink = "events/commerce/order.placed.v1.schema.yaml", "sinks/schemas/segment_spec.order_completed.schema.yaml"
@@ -4826,7 +4860,7 @@ class Federation(unittest.TestCase):
                 return rename(source, destination)
 
             with mock.patch.object(federation.os, "rename", side_effect=refuse):
-                found = federation.export_files({"definitions": {}}, {}, root, Path("out"), False)
+                found = federation.export_files(checker.Estate(Path.cwd()), {"definitions": {}}, {}, root, Path("out"), False)
             self.assertEqual(failed, [True])
             self.assertEqual([(d.code, d.file) for d in found], [("SL-LOCK-007", "out/stringline/contracts")])
             self.assertEqual(snapshot(root), before)
@@ -4851,7 +4885,7 @@ class Federation(unittest.TestCase):
                     return rename(source, destination)
 
                 with mock.patch.object(federation.os, "rename", side_effect=refuse):
-                    found = federation.export_files({"definitions": {}}, {}, root, Path("out"), False)
+                    found = federation.export_files(checker.Estate(Path.cwd()), {"definitions": {}}, {}, root, Path("out"), False)
                 if not fail_events:
                     self.assertEqual((events / "old").read_text(), "events")
                 self.assertEqual(set(backups), {contracts, events} if fail_events else {contracts})
@@ -4879,7 +4913,7 @@ class Federation(unittest.TestCase):
                 return rmtree(path, *args, **kwargs)
 
             with mock.patch.object(federation.shutil, "rmtree", side_effect=refuse):
-                found = federation.export_files({"definitions": {}}, {}, root, Path("out"), False)
+                found = federation.export_files(checker.Estate(Path.cwd()), {"definitions": {}}, {}, root, Path("out"), False)
             self.assertEqual([(d.code, d.file) for d in found], [("SL-LOCK-007", "out")])
             self.assertIn("cannot clean up staging directory", found[0].message)
 
@@ -4974,7 +5008,7 @@ class Link(unittest.TestCase):
         self.assertIn("definitions: 2, sink mappings: 1", result.stdout)
         self.assertIn(f"sync: wrote {self.V1}\nsync: wrote stringline.lock.json", result.stdout)
         with contextlib.chdir(self.source):
-            found, _, _, exported = check(None)
+            found, _, _, exported = check(checker.Estate(Path.cwd()), None)
         self.assertEqual([d for d in found if d.severity == "error"], [])
         committed = git(self.source, "show", "-s", "--format=%cI", self.rev)
         digest = hashlib.sha256((self.app / self.V1).read_bytes()).hexdigest()
@@ -5223,20 +5257,25 @@ class Link(unittest.TestCase):
                                           .replace("enabled: true", "enabled: false"))
         (sinks / "schemas/crm.order.schema.yaml").write_text("$ref: '#/$defs/missing'\n")
         self.link(commit(self.source, "shared unresolved payload schema"))
-        reads, real = [], federation.from_disk
+        reads, confined = [], federation.confined
 
-        def read(path):
-            if Path(path) == Path("sinks/crm.yaml"):
-                reads.append(path)
-                if len(reads) == 1:
-                    raise OSError("EXAMPLE_ONLY")
-            return real(path)
+        def failing_reader(estate, boundary):
+            real = confined(estate, boundary)
+
+            def read(path):
+                if Path(path) == Path("sinks/crm.yaml"):
+                    reads.append(path)
+                    if len(reads) == 1:
+                        raise OSError("EXAMPLE_ONLY")
+                return real(path)
+
+            return read
 
         # The first read of the enabled sink fails: sync reports it and writes nothing.
-        with contextlib.chdir(self.app), mock.patch.object(federation, "from_disk", read):
-            settings, problem = checker.read_manifest()
+        with contextlib.chdir(self.app), mock.patch.object(federation, "confined", failing_reader):
+            settings, problem = checker.read_manifest(checker.Estate(Path.cwd()).read)
             self.assertIsNone(problem)
-            found, _ = federation.sync(settings)
+            found, _ = federation.sync(Path.cwd(), settings)
         self.assertEqual([(d.code, d.severity) for d in found], [("SL-SYNC-003", "error")])
         self.assertIn("SL-READ-004 in sinks/crm.yaml", found[0].message)
         self.assertEqual(len(reads), 1)
@@ -5798,6 +5837,29 @@ class Link(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(schema.stat().st_mode), 0o644)
         self.assertEqual(self.offline("check").returncode, 0)
 
+    def test_sync_fetch_uses_git_from_the_linked_repository_relative_path(self):
+        caller = self.tmp / "caller"
+        caller.mkdir()
+        bindir = self.app / "bin"
+        bindir.mkdir()
+        (bindir / "git").symlink_to(shutil.which("git"))
+        result = cli("sync", "--root", "../app", cwd=caller, env={"PATH": "bin"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(self.lock.is_file())
+
+    def test_sync_preserves_caller_cwd_while_reading_both_estates(self):
+        caller = Path.cwd()
+        observed = []
+        parse_manifest = checker.manifest
+
+        def observe(*args, **kwargs):
+            observed.append(Path.cwd())
+            return parse_manifest(*args, **kwargs)
+
+        with mock.patch.object(checker, "manifest", observe), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run(["sync", "--root", str(self.app)]), 0)
+        self.assertEqual([*observed, Path.cwd()], [caller, caller, caller])
+
     def test_sync_resolves_again_only_the_used_majors(self):
         self.major(2)
         self.link(commit(self.source, "v2"))
@@ -6086,9 +6148,9 @@ class Link(unittest.TestCase):
             with self.subTest(again=again):
                 calls = []
 
-                def obstacles(files, again=again):
+                def obstacles(files, root, again=again):
                     calls.append(files)
-                    return preflight(files) if again or len(calls) == 1 else []
+                    return preflight(files, root) if again or len(calls) == 1 else []
 
                 stdout, stderr = io.StringIO(), io.StringIO()
                 with mock.patch.object(federation, "derive", swapped), \
