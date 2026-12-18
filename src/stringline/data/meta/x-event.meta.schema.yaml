@@ -5,7 +5,7 @@ properties:
   x-event:
     type: object
     additionalProperties: false
-    required: [category, owner, producer, concept, status]
+    required: [category, owner, producer, status]
     properties:
       category: {enum: [domain, analytics, observability]}
       owner: {type: string}

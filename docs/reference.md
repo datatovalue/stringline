@@ -495,7 +495,7 @@ x-event:
   category: domain        # domain, analytics or observability
   owner: group:default/shop
   producer: component:shop/checkout
-  concept: concept:shop/order
+  concept: concept:shop/order  # optional
   status: active          # draft, active or retired
 ```
 
