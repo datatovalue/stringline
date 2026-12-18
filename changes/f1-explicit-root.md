@@ -1,0 +1,1 @@
+- Checking, indexing, exporting and syncing now keep the caller's working directory throughout the operation.

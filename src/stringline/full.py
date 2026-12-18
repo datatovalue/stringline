@@ -1,5 +1,6 @@
 """Run the pinned estate validators against the same working tree and base as the core."""
 import contextlib
+from functools import partial
 import io
 import json
 import os
@@ -10,7 +11,7 @@ import subprocess
 import tempfile
 
 from . import agents
-from .checker import from_disk, git, hidden
+from .checker import git, hidden
 from .diagnostics import Diagnostic, Invalid, git_failure, reason
 from .federation import read_file
 
@@ -18,11 +19,11 @@ DATACONTRACT = ["uvx", "--from", "datacontract-cli@1.2.12", "datacontract"]
 OUTPUT_LIMIT = 64 * 1024
 
 
-def inside(path, *, directory=False):
+def inside(root, path, *, directory=False):
     """Return the checked path used by the tool. Missing and unreadable inputs are errors."""
     try:
-        resolved = Path(os.path.realpath(path, strict=True))
-        if not resolved.is_relative_to(Path.cwd()):
+        resolved = Path(os.path.realpath(root / path, strict=True))
+        if not resolved.is_relative_to(root):
             raise Invalid("resolves outside the estate", str(path), "SL-TOOL-001")
         if directory:
             if not resolved.is_dir():
@@ -34,70 +35,72 @@ def inside(path, *, directory=False):
         raise Invalid(reason(error), str(path), "SL-TOOL-001") from None
 
 
-def inputs(layer, pattern, *, nested=False):
+def inputs(root, layer, pattern, *, nested=False):
     """Enumerate visible inputs without silently skipping a directory that cannot be listed."""
     folder = Path(layer)
-    if not os.path.lexists(folder):
+    if not os.path.lexists(root / folder):
         return []
 
     def listdir(path):
         try:
             return sorted(entry for entry in path.iterdir() if not entry.name.startswith("."))
         except OSError as error:
-            raise Invalid(f"cannot list {path.relative_to(Path.cwd())}: {reason(error)}",
-                          str(path.relative_to(Path.cwd())), "SL-TOOL-001") from None
+            raise Invalid(f"cannot list {path.relative_to(root)}: {reason(error)}",
+                          str(path.relative_to(root)), "SL-TOOL-001") from None
 
-    directories = [inside(folder, directory=True)]
+    directories = [inside(root, folder, directory=True)]
     if nested:
-        directories = [inside(path.relative_to(Path.cwd()), directory=True) for path in listdir(directories[0])
+        directories = [inside(root, path.relative_to(root), directory=True) for path in listdir(directories[0])
                        if path.is_dir() or path.is_symlink() and not path.exists()]
-    return [inside(path.relative_to(Path.cwd())) for directory in directories for path in listdir(directory)
+    return [inside(root, path.relative_to(root)) for directory in directories for path in listdir(directory)
             if path.match(pattern)]
 
 
-def vacuum(data):
-    apis = inputs("services", "openapi.yaml", nested=True)
+def vacuum(root, data):
+    apis = inputs(root, "services", "openapi.yaml", nested=True)
     if apis:
         yield ["lint", "-d", "-b", "-r", data / "vacuum.ruleset.yaml", *apis], None
 
 
-def breaking(base, layer):
+def breaking(root, base, layer):
     if not base:
         return
     api = layer == "services"
     pattern = "openapi.yaml" if api else "*.odcs.yaml"
-    listed = git("ls-tree", "-r", "-z", "--name-only", base, "--", layer, text=False)
+    listed = git("ls-tree", "-r", "-z", "--name-only", base, "--", layer, text=False, root=root)
     for entry in listed.split(b"\0"):
         path = Path(os.fsdecode(entry))
         if len(path.parts) != 3 or hidden(path) or not path.match(pattern):
             continue
-        if not os.path.lexists(path):
+        if not os.path.lexists(root / path):
             label = "API" if api else "contract"
             raise Invalid(f"Removed {label}: {path}", str(path), "SL-TOOL-001")
-        current = inside(path)
+        current = inside(root, path)
         revision = f"{base}:./{path}"
         if api:
             yield ["breaking", revision, current, "--fail-on", "WARN", "--allow-external-refs=false", "--fetch=false"], str(path)
         else:
             with tempfile.NamedTemporaryFile(suffix=".odcs.yaml") as previous:
-                subprocess.run(["git", "show", revision], stdout=previous, stderr=subprocess.PIPE, check=True,
+                subprocess.run(["git", "-C", root, "show", revision], stdout=previous, stderr=subprocess.PIPE, check=True,
                                text=True, env=os.environ | {"LC_ALL": "C"})
                 yield ["breaking", "--no-inline-references", previous.name, current], str(path)
 
 
-def semantic_reader(documents):
+def semantic_reader(estate, documents):
     """Keep the semantic documents read by the core, under their estate names."""
+    root = estate.root
+
     def read(path):
         if path.parent != Path("semantic") or not path.name.endswith((".ossie.yaml", ".ontology.yaml", ".mapping.yaml")):
-            return from_disk(path)
+            return estate.read(path)
         # The core checks mapping IRIs against sibling names. Ossie must read the
         # very same documents, even when a sibling was reached through a symlink.
         if path.name not in documents:
-            resolved = Path(os.path.realpath(path, strict=True))
-            if not resolved.is_relative_to(Path.cwd()):
+            resolved = Path(os.path.realpath(root / path, strict=True))
+            if not resolved.is_relative_to(root):
                 raise Invalid("resolves outside the estate", str(path), "SL-READ-004")
             documents[path.name] = read_file(resolved)
-        # Match from_disk's text decoding and universal newlines for the core.
+        # Match Estate.read's text decoding and universal newlines for the core.
         with io.TextIOWrapper(io.BytesIO(documents[path.name])) as text:
             return text.read()
 
@@ -119,25 +122,25 @@ def semantic(data, documents):
                 yield [vendor / "validation/validate.py", *args], None
 
 
-def cedar(action):
-    for policy in inputs("policies", "*.cedar"):
-        args = (["validate", "--schema", inside(Path("policies/schema.cedarschema"))] if action == "validate"
+def cedar(root, action):
+    for policy in inputs(root, "policies", "*.cedar"):
+        args = (["validate", "--schema", inside(root, Path("policies/schema.cedarschema"))] if action == "validate"
                 else ["format", "--check"])
-        yield [*args, "--policies", policy], str(policy.relative_to(Path.cwd()))
+        yield [*args, "--policies", policy], str(policy.relative_to(root))
 
 
-def read_agent_file(target, name):
+def read_agent_file(root, target, name):
     # The estate owns AGENTS.md. Managed skills can live in a shared directory.
     if name == Path("AGENTS.md") and os.path.lexists(target):
-        target = inside(name)
+        target = inside(root, name)
     return agents.read(target, name)
 
 
-def run_tool(command):
+def run_tool(root, command):
     """Drain both streams while retaining only the first 64 KiB, even for a noisy successful validator."""
     output = bytearray()
     truncated = False
-    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           env=os.environ | {"PYTHONDONTWRITEBYTECODE": "1"}) as child:
         while chunk := child.stdout.read(65536):
             room = OUTPUT_LIMIT - len(output)
@@ -162,12 +165,14 @@ def run_tool(command):
     return status, (detail[:low] + marker).lstrip()
 
 
-def tool_command(override, default):
+def tool_command(root, override, default):
     if not override:
         return default
     # Try a literal executable first: its path can contain spaces. Otherwise
     # parse the program and its quoted arguments without running a shell.
-    if executable := shutil.which(override):
+    search = os.pathsep.join(str(root / entry) for entry in os.get_exec_path())
+    literal = str(root / override) if os.path.dirname(override) else override
+    if executable := shutil.which(literal, path=search):
         return [executable]
     command = shlex.split(override)
     if not command:
@@ -175,15 +180,15 @@ def tool_command(override, default):
     return command
 
 
-def full_check(base, data, documents):
+def full_check(root, base, data, documents):
     diagnostics, summaries, missing = [], [], set()
     for name, tool, default, calls in (
-        ("vacuum", "VACUUM", ["vacuum"], vacuum(data)),
-        ("oasdiff breaking", "OASDIFF", ["oasdiff"], breaking(base, "services")),
-        ("datacontract breaking", "DATACONTRACT", DATACONTRACT, breaking(base, "contracts")),
+        ("vacuum", "VACUUM", ["vacuum"], vacuum(root, data)),
+        ("oasdiff breaking", "OASDIFF", ["oasdiff"], breaking(root, base, "services")),
+        ("datacontract breaking", "DATACONTRACT", DATACONTRACT, breaking(root, base, "contracts")),
         ("ossie", "OSSIE", ["uv", "run", "--no-project", "--with-requirements", data / "ossie-requirements.txt", "python"], semantic(data, documents)),
-        ("cedar validate", "CEDAR", ["cedar"], cedar("validate")),
-        ("cedar format", "CEDAR", ["cedar"], cedar("format")),
+        ("cedar validate", "CEDAR", ["cedar"], cedar(root, "validate")),
+        ("cedar format", "CEDAR", ["cedar"], cedar(root, "format")),
     ):
         if tool in missing:
             continue
@@ -192,16 +197,16 @@ def full_check(base, data, documents):
         previous = len(diagnostics)
         try:
             if tool == "CEDAR" and override == "false":
-                if name == "cedar validate" and inputs("policies", "*.cedar"):
+                if name == "cedar validate" and inputs(root, "policies", "*.cedar"):
                     summaries.append("NOT RUN: Cedar validation is off (CEDAR=false)")
                 continue
             for args, file in calls:
                 try:
-                    command = tool_command(override, default)
+                    command = tool_command(root, override, default)
                 except ValueError as error:
                     raise Invalid(f"{name}: {error}", file, "SL-TOOL-001") from None
                 try:
-                    status, detail = run_tool([*command, *args])
+                    status, detail = run_tool(root, [*command, *args])
                 except FileNotFoundError:
                     missing.add(tool)
                     raise Invalid(f"{name}: pinned tool missing; run make install-ci", file, "SL-TOOL-002") from None
@@ -223,7 +228,7 @@ def full_check(base, data, documents):
             calls.close()
     try:
         with contextlib.redirect_stdout(io.StringIO()):
-            agents.install(Path.cwd(), check=True, read_file=read_agent_file)
+            agents.install(root, check=True, read_file=partial(read_agent_file, root), relative_to=root)
         summaries.append("agents install: passed")
     except Invalid as error:
         diagnostics.append(Diagnostic(error.code, str(error), error.file))

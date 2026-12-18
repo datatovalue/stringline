@@ -15,8 +15,8 @@ import subprocess
 import tempfile
 from urllib.parse import unquote, urlsplit
 
-from .checker import (CONTROL_FILES, LABELS, OWNER, OWNER_FILES, UNASSESSED, WORKFLOW, check as check_estate,
-                      dumps, from_disk, reference, unwritable)
+from .checker import (CONTROL_FILES, Estate, LABELS, OWNER, OWNER_FILES, UNASSESSED, WORKFLOW, check as check_estate,
+                      dumps, reference, unwritable)
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
 from .event_schema import cleaned, resolved
 
@@ -278,10 +278,10 @@ def matching(entries, pins):
     return found
 
 
-def lock_obstacle():
+def lock_obstacle(root):
     """SL-LOCK-007 if a link or anything but a regular file stands at the lock, which is then never opened."""
     try:
-        mode = os.lstat(LOCK).st_mode
+        mode = os.lstat(root / LOCK).st_mode
     except (FileNotFoundError, NotADirectoryError):
         return []
     if stat.S_ISLNK(mode):
@@ -289,13 +289,13 @@ def lock_obstacle():
     return [] if stat.S_ISREG(mode) else [Diagnostic("SL-LOCK-007", NOT_REGULAR, str(LOCK))]
 
 
-def read_lock(pins):
+def read_lock(root, pins):
     """The lock's entries if it matches pins, else None and the diagnostics that say why not."""
-    found = lock_obstacle()
+    found = lock_obstacle(root)
     if found:
         return None, found
     try:
-        entries = parsed(read_file(LOCK).decode())
+        entries = parsed(read_file(root / LOCK).decode())
     except FileNotFoundError:
         return None, [Diagnostic("SL-LOCK-001", "no lock; run `stringline sync`", str(LOCK))]
     except (OSError, UnicodeError) as error:
@@ -383,9 +383,8 @@ def remote_identity(url):
     return parts.scheme, parts.hostname, port, path
 
 
-def pin_warnings(settings):
+def pin_warnings(here, settings):
     """Detect a same-repo pin when local Git metadata is available, without fetching or reading commits."""
-    here = Path.cwd()
     if not any((path / ".git").exists() for path in (here, *here.parents)):
         return []
     try:
@@ -444,30 +443,29 @@ def below(root):
             for path in (below(Path(item.path)) if item.is_dir(follow_symlinks=False) else [Path(item.path)])]
 
 
-def extras(files, root=Path(".")):
+def extras(files, root):
     return [path.relative_to(root) for tree in MANAGED for path in below(root / tree)
             if path.relative_to(root) not in files]
 
 
-def obstacles(files, destination=None):
+def obstacles(files, root, *, export=False):
     """Find links, wrong entry types, unreadable directories and case variants of generated file names.
 
     Inspect the lock and managed trees for sync and linked check, or only the trees at the export destination.
     Check each directory before reading below it, so nothing below a link is reached.
     """
-    root = Path(".") if destination is None else destination
-    command = "sync" if destination is None else "export"
-    if destination is not None and not os.path.lexists(root):
+    command = "export" if export else "sync"
+    if export and not os.path.lexists(root):
         return []
-    found = lock_obstacle() if destination is None else []
+    found = lock_obstacle(root) if not export else []
     directories = {path.parent for path in files}
     # Expected names by their case-folded spelling; a name sync writes is compared exactly.
     spelled = {str(path).casefold(): path for path in {FILES, *MANAGED, *directories, *files}}
-    if destination is None:
+    if not export:
         spelled[str(LOCK).casefold()] = LOCK
 
     def report(code, message, path):
-        location = "." if destination is not None and path == Path(".") else shown(str(path), "path")
+        location = "." if export and path == Path(".") else shown(str(path), "path")
         found.append(Diagnostic(code, message, location))
 
     def named(path):
@@ -539,11 +537,11 @@ def holds(entry, settings, uses):
     return [Diagnostic("SL-LOCK-005", f"{message}; run `stringline sync`", str(LOCK)) for message in found]
 
 
-def index(settings):
+def index(root, settings):
     """The locked IDs of a linked repository, each with the alias of its estate, and the diagnostics."""
     pins, uses, found = linked(settings)
     if not found:
-        entries, found = read_lock(pins)
+        entries, found = read_lock(root, pins)
     if not found:
         found = [d for entry in entries.values() for d in holds(entry, settings, uses)]
     if found:
@@ -563,7 +561,7 @@ def index(settings):
                 for alias, entry in sorted(entries.items()) for id_, fact in sorted(entry["definitions"].items())}
 
 
-def check(settings):
+def check(root, settings):
     """Check a linked repository offline, from stringline.yaml, the lock and the synced files alone.
 
     Returns the diagnostics, the exit status (2: could not check, 1: failed, 0: passed) and the line a pass prints.
@@ -574,9 +572,9 @@ def check(settings):
                             "this repository's code produces or consumes", "stringline.yaml")]
     files = used_files(uses or [])
     if not found:
-        found = obstacles(files)
+        found = obstacles(files, root)
     if not found:
-        entries, found = read_lock(pins)
+        entries, found = read_lock(root, pins)
     if not found:
         entry, pin = entries[ALIAS], pins[ALIAS]
         found = holds(entry, settings, uses)
@@ -586,7 +584,7 @@ def check(settings):
         fact = entry["definitions"][used(use)]
         digest = (fact["majors"][str(use["major"])] if "event" in use else fact)["sha256"]
         try:
-            data = read_file(path)
+            data = read_file(root / path)
         except FileNotFoundError:
             found.append(Diagnostic("SL-LOCK-006", "is missing; run `stringline sync`", str(path)))
             continue
@@ -598,7 +596,7 @@ def check(settings):
                                     str(path)))
     found += [Diagnostic("SL-LOCK-006", f"is not in {LOCK}; run `stringline sync`, which removes it",
                          shown(str(path), "file"))
-              for path in extras(files)]
+              for path in extras(files, root)]
     structural = bool(found)
     for i, use in enumerate(uses):
         at, id_ = f"uses[{i}]", used(use)
@@ -667,27 +665,28 @@ def extract(repo, pin, tree):
         at = end + 2 + size
 
 
-def confined(root):
-    """from_disk for the estate at root, refusing a file that resolves outside it."""
-    root = Path(os.path.realpath(root))
+def confined(estate, boundary):
+    """Read an estate-relative name only within the given boundary."""
 
     def read(path):
-        if not Path(os.path.realpath(path)).is_relative_to(root):
+        source = Path(os.path.realpath(estate.root / path))
+        if not source.is_relative_to(boundary):
             raise Invalid(f"{path} resolves outside the estate; sync reads nothing there", str(path), "SL-SYNC-002")
-        return from_disk(path)
+        return source.read_text()
 
     return read
 
 
-def contract_reader(contracts, read=from_disk, selected=None):
+def contract_reader(estate, contracts, read=None, selected=None):
     """Keep the original bytes of the contracts being exported, from the same read that checks them."""
-    root = Path.cwd()
+    if read is None:
+        read = estate.read
 
     def capture(path):
         if not path.match("contracts/*/*.odcs.yaml") or (selected is not None and path not in selected):
             return read(path)
-        source = Path(os.path.realpath(path))
-        if not source.is_relative_to(root):
+        source = Path(os.path.realpath(estate.root / path))
+        if not source.is_relative_to(estate.root):
             raise Invalid("resolves outside the estate", str(path), "SL-READ-004")
         data = read_file(source)
         text = data.decode()
@@ -733,25 +732,20 @@ def derive(alias, pin, settings, uses, clone=None):
             return problem(error.code, f"{describe(pin)}: {error}")
         except OSError as error:
             return problem("SL-SYNC-002", f"{describe(pin)}: cannot write its files: {reason(error)}")
-        estate = tree / pin["path"]
-        if not estate.is_dir():
+        estate = Estate((tree / pin["path"]).resolve())
+        if not estate.root.is_dir():
             return problem("SL-SYNC-003", f"{describe(pin)} has no directory {shown(pin['path'], 'path')}")
-        here = Path.cwd()
-        os.chdir(estate)
-        try:
-            # Declarations read the estate; the ownership check also sees the owner file and workflow above it.
-            contracts = {}
-            selected = {contract_file(use["dataset"]).relative_to(FILES) for use in uses if "dataset" in use}
-            read = confined(estate)
-            found, _, _, export = check_estate(None, read=contract_reader(contracts, read, selected), any_release=True,
-                                               prefix="" if pin["path"] == "." else f"{pin['path']}/",
-                                               read_owners=confined(tree))
-            errors = [d for d in found if d.severity == "error"]
-            if not errors:
-                entry = json.loads(dumps(pin | {"committed": committed} | export))
-                entry, written, problems = scope(settings, uses, pin, entry, contracts, read)
-        finally:
-            os.chdir(here)
+        # Declarations read the estate; the ownership check also sees the owner file and workflow above it.
+        contracts = {}
+        selected = {contract_file(use["dataset"]).relative_to(FILES) for use in uses if "dataset" in use}
+        read = confined(estate, estate.root)
+        found, _, _, export = check_estate(estate, None, read=contract_reader(estate, contracts, read, selected),
+                                           any_release=True, prefix="" if pin["path"] == "." else f"{pin['path']}/",
+                                           read_owners=confined(estate, tree.resolve()))
+        errors = [d for d in found if d.severity == "error"]
+        if not errors:
+            entry = json.loads(dumps(pin | {"committed": committed} | export))
+            entry, written, problems = scope(estate.root, settings, uses, pin, entry, contracts, read)
     up = "../" * len(Path(pin["path"]).parts)
     controls = {*CONTROL_FILES, *OWNER_FILES, *(f"{up}{name}" for name in (*OWNER_FILES, WORKFLOW))}
 
@@ -788,7 +782,7 @@ def schema_file(schema):
     return dumps(output).encode()
 
 
-def scope(settings, uses, pin, entry, contracts, read):
+def scope(root, settings, uses, pin, entry, contracts, read):
     """What sync locks of an export and the files it writes, or the diagnostics that say why it locks nothing.
 
     It keeps component, each used ID, a dataset whole, and the enabled sink mappings that read a used dataset.
@@ -822,7 +816,7 @@ def scope(settings, uses, pin, entry, contracts, read):
             missing(f"{id_} v{key}", at)
             continue
         try:
-            data = schema_file(resolved(Path(fact["file"]), read))
+            data = schema_file(resolved(Path(fact["file"]), read, root))
         except Invalid as error:
             found.append(Diagnostic("SL-SYNC-005", f"{id_} v{key}: {shown(fact['file'], 'file')} {error}",
                                     "stringline.yaml", at))
@@ -915,15 +909,16 @@ def contents(path):
         return None
 
 
-def guarded(path, make=False, command="sync"):
+def guarded(path, *, root, make=False, command="sync"):
     """Check with lstat, right before sync writes or removes path, that each directory above it is a directory and no
     link, making a missing one if make; Invalid (SL-LOCK-007) names the first that is not."""
     at = Path()
     for part in path.parent.parts:
         at /= part
-        if make and not os.path.lexists(at):
-            os.mkdir(at)
-        mode = os.lstat(at).st_mode
+        directory = root / at
+        if make and not os.path.lexists(directory):
+            os.mkdir(directory)
+        mode = os.lstat(directory).st_mode
         if stat.S_ISLNK(mode):
             raise Invalid(LINKED.replace("sync", command), shown(str(at), "path"), "SL-LOCK-007")
         if not stat.S_ISDIR(mode):
@@ -931,7 +926,7 @@ def guarded(path, make=False, command="sync"):
                           "SL-LOCK-007")
 
 
-def export_files(estate, contracts, destination, typed, check_only):
+def export_files(estate, exported, contracts, destination, typed, check_only):
     """Compare or publish the working estate's schemas and contracts."""
     try:
         # Resolve the closest existing ancestor strictly. In particular a dangling link is an
@@ -946,19 +941,19 @@ def export_files(estate, contracts, destination, typed, check_only):
         return [Diagnostic("SL-LOCK-007", f"cannot resolve destination: {message}", str(typed))]
 
     files, found = {}, []
-    for id_, definition in estate["definitions"].items():
+    for id_, definition in exported["definitions"].items():
         if id_.startswith("dataset:") and (data := contracts.get(Path(definition["file"]))) is not None:
             files[contract_file(id_)] = data
         for major, fact in definition.get("majors", {}).items():
             path = Path(fact["file"])
             try:
-                files[event_file(id_, major)] = schema_file(resolved(path, from_disk))
+                files[event_file(id_, major)] = schema_file(resolved(path, estate.read, estate.root))
             except Invalid as error:
                 found.append(Diagnostic(error.code, str(error), error.file or str(path), error.path))
     if found:
         return found
 
-    if problems := obstacles(files, root):
+    if problems := obstacles(files, root, export=True):
         return [Diagnostic(problem.code, problem.message, str(typed / problem.file))
                 for problem in problems]
     try:
@@ -1028,11 +1023,11 @@ def publish_export(root, typed, changed, extra):
             shutil.copy2(source, destination, follow_symlinks=False)
 
     try:
-        guarded(at, command="export")
+        guarded(at, root=root, command="export")
         scratch = Path(tempfile.mkdtemp(prefix=".stringline-export-", dir=at.parent))
         for i, (target, selected) in enumerate(targets.items()):
             at, action = target, "written"
-            guarded(target, command="export")
+            guarded(target, root=root, command="export")
             previous = target.lstat() if os.path.lexists(target) else None
             if previous is not None and (target not in (root / EVENTS, root / CONTRACTS) or not stat.S_ISDIR(previous.st_mode)):
                 raise Invalid("destination changed during export", code="SL-LOCK-007")
@@ -1047,13 +1042,13 @@ def publish_export(root, typed, changed, extra):
             for path in sorted(selected & changed.keys()):
                 at = root / path
                 staged = stage / at.relative_to(target)
-                guarded(staged, make=True, command="export")
+                guarded(staged, root=root, make=True, command="export")
                 replace(staged, changed[path])
             action = "removed"
             for path in sorted(selected & extra):
                 at = root / path
                 staged = stage / at.relative_to(target)
-                guarded(staged, command="export")
+                guarded(staged, root=root, command="export")
                 staged.unlink()
             # A link added to the old tree after preflight may have been copied to staging.
             for staged in below(stage):
@@ -1065,7 +1060,7 @@ def publish_export(root, typed, changed, extra):
         try:
             for target, (stage, backup, previous) in prepared.items():
                 at, action = target, "published"
-                guarded(target, command="export")
+                guarded(target, root=root, command="export")
                 current = target.lstat() if os.path.lexists(target) else None
                 # Listing the old tree can update atime. An inode change or directory modification
                 # means another writer touched the destination while this export was staging.
@@ -1119,7 +1114,7 @@ def publish_export(root, typed, changed, extra):
     return found
 
 
-def sync(settings, check_only=False, clones=None):
+def sync(root, settings, check_only=False, clones=None):
     """Write stringline.lock.json and the files for what stringline.yaml pins and uses, or with check_only fail
     unless that writes nothing.
 
@@ -1134,16 +1129,16 @@ def sync(settings, check_only=False, clones=None):
     unknown = sorted(clones.keys() - pins.keys())
     if unknown:
         raise InputError(f"sync: --from names {', '.join(unknown)}; stringline.yaml pins {', '.join(pins)}")
-    found = obstacles(used_files(uses))
+    found = obstacles(used_files(uses), root)
     if found:
         return found, []
     if check_only:
-        locked, found = read_lock(pins)
+        locked, found = read_lock(root, pins)
         if found:
             return found, []
     else:
         try:
-            locked = parsed(read_file(LOCK).decode())
+            locked = parsed(read_file(root / LOCK).decode())
         except (OSError, UnicodeError, Invalid):
             locked = {}
     staged, files, lines = {}, {}, []
@@ -1171,19 +1166,19 @@ def sync(settings, check_only=False, clones=None):
         lines.append(header)
         lines += [f"  {line}" for line in changes(old, entry)] if old else []
     # Fetching takes a while: a link or special file put in place meanwhile is refused as one that stood before.
-    problems = obstacles(files)
+    problems = obstacles(files, root)
     if problems:
         return found + problems, []
     text = dumps({"format": FORMAT, "external": staged}).encode()
     # Files are compared even where the lock is as sync writes it.
-    changed = {path: data for path, data in files.items() if contents(path) != data}
-    extra = extras(files)
+    changed = {path: data for path, data in files.items() if contents(root / path) != data}
+    extra = extras(files, root)
     if check_only:
-        if contents(LOCK) != text and not any(d.severity == "error" for d in found):
+        if contents(root / LOCK) != text and not any(d.severity == "error" for d in found):
             # Key order, spacing or escapes: --check passes only where sync would write nothing.
             found.append(Diagnostic("SL-SYNC-004", "is not in the form sync writes; run `stringline sync`", str(LOCK)))
-        found += [Diagnostic("SL-SYNC-004", ("is missing" if not os.path.lexists(path) else "cannot be read"
-                                             if contents(path) is None else "differs from what sync writes")
+        found += [Diagnostic("SL-SYNC-004", ("is missing" if not os.path.lexists(root / path) else "cannot be read"
+                                             if contents(root / path) is None else "differs from what sync writes")
                              + "; run `stringline sync`", str(path)) for path in changed]
         found += [Diagnostic("SL-SYNC-004", "is not a file sync writes; run `stringline sync`, which removes it",
                              shown(str(path), "file")) for path in extra]
@@ -1191,16 +1186,16 @@ def sync(settings, check_only=False, clones=None):
     at = LOCK
     try:
         for at, data in changed.items():
-            guarded(at, make=True)
-            replace(at, data)
+            guarded(at, root=root, make=True)
+            replace(root / at, data)
             lines.append(f"sync: wrote {at}")
         for at in extra:
-            guarded(at)
-            at.unlink()
+            guarded(at, root=root)
+            (root / at).unlink()
             lines.append(f"sync: removed {shown(str(at), 'file')}")
-        if contents(LOCK) != text:
+        if contents(root / LOCK) != text:
             at = LOCK
-            replace(LOCK, text)
+            replace(root / LOCK, text)
             lines.append(f"sync: wrote {LOCK}")
     except Invalid as error:
         return found + [Diagnostic(error.code, str(error), error.file)], lines

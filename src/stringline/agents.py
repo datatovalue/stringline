@@ -211,7 +211,7 @@ def write_install(plan, shown):
                 print(f"agents: could not remove backup {shown(backup)}: {reason(error)}", file=sys.stderr)
 
 
-def install(repo=None, check=False, estate=None, skill_files=True, *, read_file=read):
+def install(repo=None, check=False, estate=None, skill_files=True, *, read_file=read, relative_to=None):
     """Install into the user's skill directories, or with repo into that repository and its AGENTS.md, whose block
     names estate if given; without skill_files, into AGENTS.md alone.
 
@@ -234,7 +234,7 @@ def install(repo=None, check=False, estate=None, skill_files=True, *, read_file=
         typed, repo = Path(repo), real(repo)
         wanted = [(repo, name / SKILL, skill_md) for name in SKILL_DIRS if skill_files] + [(repo, Path("AGENTS.md"), None)]
         # Relative to the working directory, so no local path prints.
-        rerun = f"--repo {shlex.quote(os.path.relpath(typed))}" + (f" --estate {estate}" if estate else "") + \
+        rerun = f"--repo {shlex.quote(os.path.relpath(typed, relative_to))}" + (f" --estate {estate}" if estate else "") + \
             ("" if skill_files else " --no-skill")
 
         def shown(path):
