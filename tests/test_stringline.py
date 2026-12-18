@@ -112,15 +112,13 @@ class Selftest(unittest.TestCase):
             "sink-column", "sink-dataset-name", "sink-field-copy", "sink-fields-change", "sink-lands-column", "sink-payload",
             "sink-personal-data", "substitution-metadata", "type-narrowed", "type-widened", "wrong-kind"])
 
-    def test_a_reviewed_case_that_still_fails_is_diffed_once_each_way(self):
+    def test_a_reviewed_case_that_still_breaks_compatibility_fails(self):
         with tempfile.TemporaryDirectory() as tests:
             Path(tests, "narrowed.yaml").write_text(yaml.safe_dump(
                 {"schema_diff": [{"type": "number"}, {"type": "integer"}], "review_accepts": True, "expect": "narrowed"}))
-            with mock.patch("stringline.selftest.compatibility", wraps=compatibility) as diffed, \
-                    self.assertRaises(SystemExit) as raised:
+            with self.assertRaises(SystemExit) as raised:
                 selftest(check, None, Path(tests))
         self.assertIn("reviewed case still fails", str(raised.exception.code))
-        self.assertEqual(diffed.call_count, 2)
 
     def test_no_fixtures_fails(self):
         with tempfile.TemporaryDirectory() as empty, self.assertRaises(SystemExit) as raised:
@@ -225,10 +223,10 @@ class Codes(unittest.TestCase):
         self.assertEqual([(code, re.sub(r"[\\`]", "", meaning)) for code, meaning in rows], list(CODES.items()))
 
 
-def reported(old, new, reviewed=False):
+def reported(old, new):
     """What compatibility() reports from old to new, each as (where, message, review)."""
     changes = []
-    compatibility(old, new, "", lambda where, message, review=False: changes.append((where, message, review)), reviewed)
+    compatibility(old, new, "", lambda where, message, review=False: changes.append((where, message, review)))
     return changes
 
 
@@ -270,9 +268,8 @@ class Evolution(unittest.TestCase):
         ]
         for old, new, change, kind in cases:
             with self.subTest(old=old, new=new):
-                errors, reviewed = [], []
-                compatibility(old, new, "", lambda where, message, flag=False: errors.append((where, message, flag)), False)
-                compatibility(old, new, "", lambda where, message, flag=False: reviewed.append((where, message, flag)), True)
+                errors = []
+                compatibility(old, new, "", lambda where, message, flag=False: errors.append((where, message, flag)))
                 self.assertEqual(len(errors), 1, errors)
                 where, message, flag = errors[0]
                 self.assertEqual(where, "")
@@ -281,16 +278,14 @@ class Evolution(unittest.TestCase):
                 self.assertEqual(flag, kind == review)
                 if kind == review:
                     self.assertTrue(message.endswith(review), message)
-                    self.assertEqual(reviewed, [])
                 else:
                     self.assertNotIn(review, message)
-                    self.assertEqual(reviewed, errors)
 
     def test_changes_are_located_by_json_pointer(self):
         # / and ~ in a property name are escaped, as RFC 6901 has it.
         old, new = ({"properties": {"a/b": {"type": type_}, "c~d": {"type": type_}}} for type_ in ("string", "integer"))
         changes = []
-        compatibility(old, new, "", lambda where, message, flag=False: changes.append((where, message)), False)
+        compatibility(old, new, "", lambda where, message, flag=False: changes.append((where, message)))
         self.assertEqual(changes, [("/properties/a~1b", "changed or narrowed type"),
                                    ("/properties/c~0d", "changed or narrowed type")])
 
@@ -359,7 +354,6 @@ class Evolution(unittest.TestCase):
         for old, new, changes in cases:
             with self.subTest(old=old, new=new):
                 self.assertEqual(reported(old, new), changes)
-                self.assertEqual(reported(old, new, reviewed=True), [change for change in changes if not change[2]])
         # The first case as payloads: what the merge base accepted, the change rejects.
         old, new, _ = cases[0]
         payload = {"promo_id": 1}
@@ -2391,6 +2385,33 @@ class Estate(unittest.TestCase):
         crm.write_text(crm.read_text().replace("amount: {type: number, minimum: 0}", "amount: {type: number}"))
         self.assertEqual(self.reviewed(False)[0], [f"SL-EVO-007 sinks/schemas/crm.order.schema.yaml: /properties/amount: removed minimum{needs}"])
         self.assertEqual(self.reviewed(True)[0], [])
+
+    def test_a_reviewed_sink_repair_requires_readable_git_blobs(self):
+        self.example()
+        name = "sinks/schemas/bigquery.order.schema.yaml"
+        shared = "events/_shared/old.schema.yaml"
+        sink, schema = self.estate / "sinks/bigquery.yaml", self.estate / name
+        enabled, current = sink.read_text(), schema.read_text()
+        sink.write_text(enabled.replace("enabled: true", "enabled: false"))
+        (self.estate / shared).parent.mkdir(exist_ok=True)
+        (self.estate / shared).write_text("type: object\n")
+        schema.write_text("$ref: ../../events/_shared/old.schema.yaml\n")
+        base = commit(self.estate)
+        schema.write_text(current)
+        sink.write_text(enabled)
+        real = checker.git
+        for missing in (name, shared):
+            with self.subTest(missing=missing):
+                def fail_blob(*args, **kwargs):
+                    if args == ("show", f"{base}:./{missing}"):
+                        raise subprocess.CalledProcessError(128, ["git", *args], stderr="unreadable blob")
+                    return real(*args, **kwargs)
+
+                with contextlib.chdir(self.estate), mock.patch.object(checker, "git", fail_blob):
+                    found = check(base, reviewed=True)[0]
+                self.assertEqual([(d.code, d.file) for d in found if d.severity == "error"],
+                                 [("SL-READ-004", f"{missing} (merge-base)")])
+                self.assertFalse(any(d.code == "SL-EVO-007" for d in found))
 
     def test_turning_a_sink_on_needs_the_review_label(self):
         self.example()

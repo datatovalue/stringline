@@ -12,6 +12,8 @@
 - **Property names that are no strings.** An unquoted key such as `on` under
   `properties` no longer stops the schema comparison; `SL-EVT-007` reports
   it, and every other change is still reported.
+- `stringline check` reports each change accepted by the
+  `schema-change-reviewed` label as a note in text and JSON output.
 - Accept hyphenated GitHub team slugs in group IDs and owner references.
 - Report malformed ODCS server entries at their field path. Set
   `STRINGLINE_DEBUG=1` to get tracebacks for unexpected failures.
