@@ -35,6 +35,7 @@ In one pull request:
    copy the changes in its `Makefile` and workflow into yours. With your own
    settings in [`estate.mk`](reference.md#estatemk), copy the `Makefile`
    whole.
+   Copy the new `requirements-stringline.txt` as well.
 3. Set the new major.minor in `stringline.yaml`, if it changed.
 4. Run `stringline agents install --repo .` with the new release; commit both
    skill copies and `AGENTS.md`; refresh personal copies with `--global`.

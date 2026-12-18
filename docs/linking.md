@@ -76,7 +76,7 @@ uses:
    configured branch (`main` by default), weekly and on demand. For a private
    GitHub estate, set up the read-only token as its header describes.
 
-   To install Stringline from a wheel instead of the release tag, commit the
+   To install Stringline from a wheel instead of PyPI, commit the
    `.whl` file. In both workflows, set `STRINGLINE_SOURCE` to its path and
    `STRINGLINE_SHA256` to its SHA-256.
 
