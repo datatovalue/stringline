@@ -1,6 +1,7 @@
 """Run the pinned estate validators against the same working tree and base as the core."""
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -119,11 +120,20 @@ def run_tool(command):
         status = child.wait()
     if not status:
         return status, ""
-    detail = output.decode("utf-8", "replace").strip().encode()
-    marker = b" [output truncated]"
-    if truncated or len(detail) > OUTPUT_LIMIT:
-        detail = detail[:OUTPUT_LIMIT - len(marker)] + marker
-    return status, detail.decode("utf-8", "ignore")
+    detail = output.decode("utf-8", "replace").strip()
+    # JSON escapes can expand binary or non-ASCII output. Budget the serialized
+    # characters, including the truncation notice, so text and JSON both fit.
+    if not truncated and len(json.dumps(detail)) - 2 <= OUTPUT_LIMIT:
+        return status, detail
+    marker = " [output truncated]"
+    low, high = 0, len(detail)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if len(json.dumps(detail[:middle])) - 2 <= OUTPUT_LIMIT - len(marker):
+            low = middle
+        else:
+            high = middle - 1
+    return status, detail[:low] + marker
 
 
 def full_check(base, data):

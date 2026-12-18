@@ -648,7 +648,7 @@ class Estate(unittest.TestCase):
         errors = [d for d in json.loads(result.stdout) if d["severity"] == "error"]
         self.assertEqual([d["code"] for d in errors], ["SL-TOOL-001"])
         self.assertTrue(errors[0]["message"].endswith("[output truncated]"))
-        self.assertLessEqual(len(errors[0]["message"].encode()), 65536 + len("vacuum exited 1: "))
+        self.assertLessEqual(len(json.dumps(errors[0]["message"])) - 2, 65536 + len("vacuum exited 1: "))
 
     def test_contract_diff_uses_the_base_blob_and_disables_inline_references(self):
         self.example()
@@ -1145,7 +1145,7 @@ class Estate(unittest.TestCase):
         result = self.check()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("SL-READ-004 semantic/commerce.ossie.yaml: resolves outside the estate", result.stderr)
-        # A symlinked semantic/ directory pointing outside the estate fails closed in both check and make semantic.
+        # A symlinked semantic/ directory pointing outside the estate fails closed in both core and full checks.
         outside_dir = self.tmp / "outside_semantic"
         outside_dir.mkdir()
         semantic = self.estate / "semantic"
