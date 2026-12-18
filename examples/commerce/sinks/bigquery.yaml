@@ -14,11 +14,11 @@ mappings:
     fields:
       - [order_id, order_id]
       - [customer_id, customer_id]
-      - [currency, currency]
+      - currency
       - [net_minor, net_minor]
       - [tax_minor, tax_minor]
       - [shipping_minor, shipping_minor]
-      - [placed_at, placed_at]
+      - placed_at
     payload_schema: sinks/schemas/bigquery.order.schema.yaml
     fixtures: [sinks/fixtures/bigquery/order.basic]
     notes: one row per order; the loader sets status and leaves items out

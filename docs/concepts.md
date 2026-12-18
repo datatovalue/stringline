@@ -38,7 +38,7 @@ Adopt only the layers you need. A layer with no files is skipped.
 | Data contracts | `contracts/` | Open Data Contract Standard (ODCS) v3.2.0 | A dataset crosses a team boundary |
 | Ontology | `semantic/` | Apache Ossie | Events and datasets need a common vocabulary |
 | Metrics | `semantic/` | Apache Ossie | A second consumer must compute the same number |
-| Analytics sinks | `sinks/` | Stringline's own sink profiles, with fixture pairs | Events or datasets feed a vendor tool |
+| Analytics sinks | `sinks/` | Stringline's own sink profiles, with optional fixture pairs for copies | Events or datasets feed a vendor tool |
 | Access policy | `policies/` | Cedar | An application evaluates the policy |
 | Agent map | `AGENTS.md` | `AGENTS.md` and the `stringline` skill | Always |
 
@@ -110,7 +110,7 @@ Git history. It checks that:
 - every reference resolves;
 - the owners in the catalog match `CODEOWNERS`;
 - event metadata, sink profiles, ODCS contracts and Ossie models match the packaged
-  schemas, and event and sink payload schemas match their JSON Schema metaschemas;
+  schemas, and authored event and sink payload schemas match their JSON Schema metaschemas;
 - event and sink fixtures match their schemas; a sink input read from a
   dataset is checked for known columns only;
 - the fields a sink mapping lists arrive unchanged;
@@ -173,15 +173,16 @@ The [reference](reference.md#schema-changes) has the full rules.
 
 A sink profile in `sinks/` says what one destination, such as an analytics
 vendor or a CRM, receives: which event or dataset it reads, the name it sends
-and a schema for the payload. Each mapping has a fixture pair, `input.json`
-and `expected.json`. Stringline checks the expected output against the
-payload schema, and the input against the event schema or the dataset's
-column names. It runs no vendor code, so test the adapter itself where it
-runs.
+and a schema for the payload. A mapping that lists copied fields can leave
+Stringline to derive the payload schema and can omit fixture pairs. For each
+fixture pair, Stringline checks `expected.json` against the payload schema
+and `input.json` against the event schema or the dataset's column names.
+It runs no vendor code, so test the adapter itself where it runs.
 
 A mapping can also list the fields that arrive unchanged and the dataset they
-land in. Then `expected.json` must hold each copied value, each target must
-be a column of that dataset, and a personal property must land in a column
+land in. In a fixture pair, `expected.json` must hold each copied value from
+`input.json`. When the mapping names a landing dataset, each target must be
+a column of that dataset, and a personal property must land in a column
 labelled at least as high.
 
 A changed payload schema, a changed field list and a sink turned on each need
