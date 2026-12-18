@@ -127,7 +127,8 @@ def identifying_roles(concept, names):
 
 def git(*args, root, text=True):
     # The C locale keeps Git's messages in English for has_history().
-    return subprocess.check_output(["git", "-C", root, *args], text=text, stderr=subprocess.PIPE, env=os.environ | {"LC_ALL": "C"})
+    return subprocess.check_output(["git", "-C", root, *args], cwd=root, text=text, stderr=subprocess.PIPE,
+                                   env=os.environ | {"LC_ALL": "C"})
 
 
 def mappings(node):

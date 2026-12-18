@@ -626,6 +626,40 @@ class Estate(unittest.TestCase):
             result = self.make("check", "MARKDOWNLINT=true")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_root_spelling_preserves_ownership_and_confinement(self):
+        typed = self.estate.with_name(self.estate.name.upper())
+        if not typed.exists() or not typed.samefile(self.estate):
+            self.skipTest("requires a case-insensitive volume")
+        self.example()
+        caller = self.tmp / "caller"
+        caller.mkdir()
+        ontology = self.estate / "semantic/commerce.ontology.yaml"
+        target = self.estate / "model.yaml"
+        ontology.rename(target)
+        ontology.symlink_to(target.resolve())
+
+        def errors():
+            result = cli("check", "--json", "--root", f"../{typed.name}", cwd=caller)
+            return result.returncode, [(d["code"], d["file"]) for d in json.loads(result.stdout)
+                                       if d["severity"] == "error"]
+
+        self.assertEqual(errors(), (1, [("SL-OWN-004", "model.yaml")]))
+        with (self.estate / "CODEOWNERS").open("a") as owners:
+            owners.write("/model.yaml @acme/commerce\n")
+        self.assertEqual(errors(), (0, []))
+
+    def test_git_lookup_uses_the_estate_relative_path(self):
+        self.example()
+        caller = self.tmp / "caller"
+        caller.mkdir()
+        bindir = self.estate / "bin"
+        bindir.mkdir()
+        (bindir / "git").symlink_to(shutil.which("git"))
+        commit(self.estate)
+        result = cli("check", "--json", "--root", "../estate", cwd=caller, env={"PATH": "bin"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("SL-GIT-004", [d["code"] for d in json.loads(result.stdout)])
+
     def test_full_compares_the_api_in_a_nested_estate(self):
         self.example()
         git(self.tmp, "init", "-q")
@@ -5584,6 +5618,16 @@ class Link(unittest.TestCase):
         self.assertIn(f"sync: wrote {self.V1}", result.stdout)
         self.assertEqual(stat.S_IMODE(schema.stat().st_mode), 0o644)
         self.assertEqual(self.offline("check").returncode, 0)
+
+    def test_sync_fetch_uses_git_from_the_linked_repository_relative_path(self):
+        caller = self.tmp / "caller"
+        caller.mkdir()
+        bindir = self.app / "bin"
+        bindir.mkdir()
+        (bindir / "git").symlink_to(shutil.which("git"))
+        result = cli("sync", "--root", "../app", cwd=caller, env={"PATH": "bin"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(self.lock.is_file())
 
     def test_sync_preserves_caller_cwd_while_reading_both_estates(self):
         caller = Path.cwd()

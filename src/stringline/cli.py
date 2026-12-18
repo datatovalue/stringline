@@ -1,6 +1,7 @@
 """Command line for checking a Stringline estate."""
 import argparse
 import contextlib
+import errno
 from importlib.resources import files
 import json
 import os
@@ -45,19 +46,21 @@ class Parser(argparse.ArgumentParser):
 
 def has_history(root):
     """Say whether HEAD names a commit; only a tree outside Git or on an unborn branch has none."""
+    root = root.resolve()
     try:
         git("rev-parse", "--verify", "--quiet", "HEAD^{commit}", root=root)
         return True
     except subprocess.CalledProcessError as error:
         # Git also says "not a git repository" for a missing object store or an unreadable .git.
-        here = root
         if (error.returncode == 128 and "not a git repository (or any" in error.stderr
                 and not GIT_OVERRIDES & os.environ.keys()
-                and not any(os.path.lexists(path / ".git") for path in (here, *here.parents))):
+                and not any(os.path.lexists(path / ".git") for path in (root, *root.parents))):
             return False
         # Unborn: HEAD names a branch with no ref yet. show-ref exits 1 for a missing ref and 128 for a broken one.
-        branch = subprocess.run(["git", "-C", root, "symbolic-ref", "--quiet", "HEAD"], capture_output=True, text=True).stdout.strip()
-        if error.returncode == 1 and branch and subprocess.run(["git", "-C", root, "show-ref", "--verify", "--quiet", branch], capture_output=True).returncode == 1:
+        branch = subprocess.run(["git", "-C", root, "symbolic-ref", "--quiet", "HEAD"], cwd=root,
+                                capture_output=True, text=True).stdout.strip()
+        if error.returncode == 1 and branch and subprocess.run(["git", "-C", root, "show-ref", "--verify", "--quiet", branch],
+                                                               cwd=root, capture_output=True).returncode == 1:
             return False
         reason = git_failure(error) if error.stderr.strip() else "HEAD names no commit"
         raise Invalid(f"cannot read Git history: {reason}", code="SL-GIT-003") from None
@@ -86,7 +89,7 @@ def merge_base(root, ref, *, note_clean=True):
     if note_clean and base == git("rev-parse", "HEAD", root=root).strip():
         # Git can warn about an unreadable directory while reporting a successful, empty status.
         status = subprocess.run(["git", "-C", root, "status", "--porcelain", "--untracked-files=normal", "--", "."],
-                                capture_output=True, check=True, env=os.environ | {"LC_ALL": "C"})
+                                cwd=root, capture_output=True, check=True, env=os.environ | {"LC_ALL": "C"})
         if any(line.startswith((b"warning:", b"error:", b"fatal:")) for line in status.stderr.splitlines()):
             raise Invalid("cannot read the estate's Git status", code="SL-GIT-003")
         if not status.stdout:
@@ -346,8 +349,18 @@ def run(argv):
         raise InputError(f"{typed} is not a directory" if getattr(args, "dir", None) else f"--root {typed} is not a directory")
     if args.command == "export":
         destination = args.to.absolute()
-    # Traversing "." requires search permission on the estate directory itself.
-    os.stat(os.path.join(root, "."))
+    if os.name == "posix" and typed != Path("."):
+        # resolve() can retain the typed case on a case-insensitive volume. Get the
+        # physical cwd as before, including on search-only directories, in a child.
+        # Isolated startup keeps the estate and its Python configuration out of imports.
+        physical = subprocess.run([sys.executable, "-I", "-S", "-c", "import os; os.write(1, os.getcwdb())"],
+                                  cwd=root, capture_output=True)
+        if physical.returncode:
+            raise OSError(errno.EIO, "cannot determine the estate's physical directory")
+        root = Path(os.fsdecode(physical.stdout))
+    else:
+        # Traversing "." requires search permission on the estate directory itself.
+        os.stat(os.path.join(root, "."))
     estate = Estate(root)
     # One reading of stringline.yaml picks the mode: a linked repository sets estate, an estate org.
     settings, problem = read_manifest(estate.read)

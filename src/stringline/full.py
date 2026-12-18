@@ -81,7 +81,7 @@ def breaking(root, base, layer):
             yield ["breaking", revision, current, "--fail-on", "WARN", "--allow-external-refs=false", "--fetch=false"], str(path)
         else:
             with tempfile.NamedTemporaryFile(suffix=".odcs.yaml") as previous:
-                subprocess.run(["git", "-C", root, "show", revision], stdout=previous, stderr=subprocess.PIPE, check=True,
+                subprocess.run(["git", "-C", root, "show", revision], cwd=root, stdout=previous, stderr=subprocess.PIPE, check=True,
                                text=True, env=os.environ | {"LC_ALL": "C"})
                 yield ["breaking", "--no-inline-references", previous.name, current], str(path)
 
@@ -170,7 +170,7 @@ def tool_command(root, override, default):
         return default
     # Try a literal executable first: its path can contain spaces. Otherwise
     # parse the program and its quoted arguments without running a shell.
-    search = os.pathsep.join(str(root / entry) for entry in os.get_exec_path())
+    search = "" if os.environ.get("PATH") == "" else os.pathsep.join(str(root / entry) for entry in os.get_exec_path())
     literal = str(root / override) if os.path.dirname(override) else override
     if executable := shutil.which(literal, path=search):
         return [executable]

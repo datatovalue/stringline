@@ -385,6 +385,7 @@ def remote_identity(url):
 
 def pin_warnings(here, settings):
     """Detect a same-repo pin when local Git metadata is available, without fetching or reading commits."""
+    here = here.resolve()
     if not any((path / ".git").exists() for path in (here, *here.parents)):
         return []
     try:
@@ -396,12 +397,12 @@ def pin_warnings(here, settings):
         same = False
         if identity[0] == "file":
             for flag in ("--show-toplevel", "--git-common-dir"):
-                directory = git(here, "rev-parse", "--path-format=absolute", flag).rstrip(b"\n")
+                directory = git(here, "rev-parse", "--path-format=absolute", flag, cwd=here).rstrip(b"\n")
                 if Path(os.fsdecode(directory)).resolve() == identity[1]:
                     same = True
                     break
         if not same:
-            origin = git(here, "config", "--local", "--get", "remote.origin.url").decode().strip()
+            origin = git(here, "config", "--local", "--get", "remote.origin.url", cwd=here).decode().strip()
             same = identity == remote_identity(origin)
     except (Invalid, OSError, ValueError, RuntimeError, subprocess.CalledProcessError):
         return []
@@ -620,22 +621,22 @@ def check(root, settings):
     return found, status, f"check: {len(uses)} uses resolve at {describe(pin)}; code is not compared with the estate"
 
 
-def git(repo, *args, data=None):
+def git(repo, *args, cwd, data=None):
     """Run Git in repo with the transports sync allows and no prompt; return its output as bytes."""
     environ = {key: value for key, value in os.environ.items() if key not in REPOSITORY}
     environ |= {"LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "https:ssh:file"}
-    return subprocess.run(["git", "-C", str(repo), *args], input=data, capture_output=True, check=True,
+    return subprocess.run(["git", "-C", str(repo), *args], cwd=cwd, input=data, capture_output=True, check=True,
                           env=environ).stdout
 
 
-def extract(repo, pin, tree):
+def extract(repo, pin, tree, root):
     """Write the files of the estate directory at the pinned commit under tree, from Git objects alone.
 
     Invalid at a symlink or a submodule in the estate directory or above it, or a path that would leave it. For an
     estate in a subdirectory, the repository's plain CODEOWNERS and Stringline workflow files come too.
     """
     path, files = pin["path"], []
-    for record in git(repo, "ls-tree", "-r", "-z", "--full-tree", pin["rev"]).split(b"\0")[:-1]:
+    for record in git(repo, "ls-tree", "-r", "-z", "--full-tree", pin["rev"], cwd=root).split(b"\0")[:-1]:
         meta, name = record.split(b"\t", 1)
         mode, kind, sha = meta.decode().split()
         name = os.fsdecode(name)
@@ -652,7 +653,7 @@ def extract(repo, pin, tree):
         if any(part in ("", ".", "..", ".git") for part in name.split("/")):
             raise Invalid(f"{shown(name, 'path')} is a path outside the estate", code="SL-SYNC-002")
         files.append((name, sha))
-    out = git(repo, "cat-file", "--batch", data="".join(f"{sha}\n" for _, sha in files).encode()) if files else b""
+    out = git(repo, "cat-file", "--batch", cwd=root, data="".join(f"{sha}\n" for _, sha in files).encode()) if files else b""
     at = 0
     for name, _ in files:
         end = out.index(b"\n", at)
@@ -696,7 +697,7 @@ def contract_reader(estate, contracts, read=None, selected=None):
     return capture
 
 
-def derive(alias, pin, settings, uses, clone=None):
+def derive(root, alias, pin, settings, uses, clone=None):
     """The scoped lock entry for pin, its files and diagnostics.
 
     It fetches the commit over https, ssh or file, or reads it from a local clone's objects, and checks the estate
@@ -713,19 +714,19 @@ def derive(alias, pin, settings, uses, clone=None):
     with tempfile.TemporaryDirectory(prefix="stringline-sync-") as scratch:
         repo, tree = Path(scratch, "repo.git"), Path(scratch, "tree")
         try:
-            git(scratch, "init", "-q", "--bare", str(repo))
+            git(scratch, "init", "-q", "--bare", str(repo), cwd=root)
             # A scratch clone never needs background maintenance, which races TemporaryDirectory cleanup on fast exits.
             git(repo, "-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "-q", "--no-tags", "--depth", "1",
-                source, pin["rev"])
+                source, pin["rev"], cwd=root)
         except subprocess.CalledProcessError as error:
             return problem("SL-SYNC-001", f"cannot fetch {describe(pin)}{origin}: {git_failure(error)}")
         try:
             # The SHA of an annotated tag fetches too, and show would read the tag's header as the commit date.
-            kind = git(repo, "cat-file", "-t", pin["rev"]).decode().strip()
+            kind = git(repo, "cat-file", "-t", pin["rev"], cwd=root).decode().strip()
             if kind != "commit":
                 return problem("SL-SYNC-001", f"{describe(pin)} names a {kind}, not a commit")
-            committed = git(repo, "show", "-s", "--format=%cI", pin["rev"]).decode().strip()
-            extract(repo, pin, tree)
+            committed = git(repo, "show", "-s", "--format=%cI", pin["rev"], cwd=root).decode().strip()
+            extract(repo, pin, tree, root)
         except subprocess.CalledProcessError as error:
             return problem("SL-SYNC-001", f"cannot read {describe(pin)}: {git_failure(error)}")
         except Invalid as error:
@@ -1143,7 +1144,7 @@ def sync(root, settings, check_only=False, clones=None):
             locked = {}
     staged, files, lines = {}, {}, []
     for alias, pin in pins.items():
-        entry, written, problems = derive(alias, pin, settings, uses, clones.get(alias))
+        entry, written, problems = derive(root, alias, pin, settings, uses, clones.get(alias))
         files |= written
         found += problems
         staged[alias] = entry
