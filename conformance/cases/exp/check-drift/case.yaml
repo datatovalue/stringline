@@ -1,0 +1,19 @@
+description: Export check reports changed, absent and extra schema files without changing them.
+base: commerce
+command: export --to out --check
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: draft}
+  out/stringline/events/commerce/order.placed.v1.schema.json: "{}\n"
+  out/stringline/events/commerce/old.event.v1.schema.json: "{}\n"
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EXP-001, path: out/stringline/events/commerce/order.placed.v1.schema.json, contains: differs}
+    - {code: SL-EXP-001, path: out/stringline/events/commerce/order.placed.v2.schema.json, contains: missing}
+    - {code: SL-EXP-001, path: out/stringline/events/commerce/old.event.v1.schema.json, contains: removes}
+  files:
+    out/stringline/events/commerce/order.placed.v1.schema.json: "{}\n"
+    out/stringline/events/commerce/order.placed.v2.schema.json: null
+    out/stringline/events/commerce/old.event.v1.schema.json: "{}\n"

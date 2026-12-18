@@ -8,8 +8,8 @@ STRINGLINE := uv run --python 3.12 --locked stringline
 # Estates run this checkout's CLI, not the release their Makefile pins.
 ESTATE_STRINGLINE := uv run --python 3.12 --project $(CURDIR) --locked stringline
 
-.PHONY: check install-ci unit example init conformance
-check: unit example init conformance
+.PHONY: check install-ci unit example init conformance producer
+check: unit example init conformance producer
 
 install-ci:
 	$(MAKE) -C examples/commerce install-ci
@@ -23,6 +23,11 @@ conformance:
 
 example:
 	$(MAKE) -C examples/commerce check STRINGLINE="$(ESTATE_STRINGLINE)"
+
+producer:
+	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	$(STRINGLINE) export --root examples/commerce --to "$$tmp"; \
+	uv run --python 3.12 --locked python examples/producer/test_emitter.py "$$tmp"
 
 # A fresh estate must pass its own `make check`; it has no Git history yet.
 init:

@@ -20,7 +20,7 @@ import yaml
 HERE = Path(__file__).resolve().parent
 BASES = {"empty": None, "minimal": HERE / "bases/minimal", "commerce": HERE.parent / "examples/commerce"}
 LAYERS = set("ownership services context events contracts ontology metrics sinks policies agents".split())
-CASE_KEYS = set("description base files history branches estate origin claude_config_dir command commit reviewed unborn layers expect".split())
+CASE_KEYS = set("description base files history branches estate origin claude_config_dir command commit reviewed unborn layers modes expect".split())
 LIST_KEYS = "absent stderr_contains stderr_absent stdout_contains stdout_absent created".split()
 EXPECT_KEYS = {"exit", "diagnostics", "json_subset", "json_exact", "files", *LIST_KEYS}
 FILE_KEYS = {"contains", "absent", "json_subset", "json_exact"}
@@ -176,7 +176,7 @@ def execute(case, source, tmp, cli):
     overlay(repo, case.get("files", {}), source, rev)
     command = shlex.split(case.get("command", "check"))
     sub = next(iter(command[2:] if command[:1] == ["--root"] else command), "")
-    if sub not in {"check", "index", "sync", "init", "agents"} and command != ["selftest"]:
+    if sub not in {"check", "index", "sync", "export", "init", "agents"} and command != ["selftest"]:
         raise ValueError(f"unknown command {command}")
     if any(Path(v).is_absolute() or ".." in Path(v).parts for arg in command[1:] for v in (arg.split("=", 1)[-1],)):
         raise ValueError(f"command path leaves repository: {command}")
@@ -193,7 +193,18 @@ def execute(case, source, tmp, cli):
         command.append("--json")
 
     def invoke():
-        result = subprocess.run([cli, *command], cwd=repo, env=env, text=True, capture_output=True, timeout=60)
+        originals = {}
+        try:
+            for name, mode in case.get("modes", {}).items():
+                path = local(repo, name)
+                if path.is_symlink():
+                    raise ValueError(f"cannot chmod fixture symlink: {name}")
+                originals[path] = path.stat().st_mode & 0o777
+                path.chmod(int(mode, 8))
+            result = subprocess.run([cli, *command], cwd=repo, env=env, text=True, capture_output=True, timeout=60)
+        finally:
+            for path, mode in reversed(originals.items()):
+                path.chmod(mode)
         if len(result.stdout.encode()) + len(result.stderr.encode()) > 1_000_000:
             raise ValueError("CLI output exceeded 1 MB")
         if "Traceback (most recent call last)" in result.stderr + result.stdout:
@@ -201,7 +212,7 @@ def execute(case, source, tmp, cli):
         return result
 
     outputs = tmp if sub == "agents" and "--global" in command else repo
-    before = snapshot(outputs) if "--check" in command or sub == "sync" else None
+    before = snapshot(outputs) if "--check" in command or sub in {"sync", "export"} else None
     result = invoke()
     if before is not None and ("--check" in command or result.returncode) and before != snapshot(outputs):
         raise ValueError("read-only or failed command changed files")
@@ -309,6 +320,9 @@ def validate_case(name, case, parser):
     need(case.get("base") in BASES, f"base must be one of {sorted(BASES)}")
     need(isinstance(case.get("description"), str) and len(case["description"].splitlines()) == 1, "description must be one line")
     need(not (bad := set(case.get("layers", [])) - LAYERS), f"unknown layers {sorted(bad)}")
+    modes = case.get("modes", {})
+    need(isinstance(modes, dict) and all(isinstance(name, str) and isinstance(mode, str)
+         and re.fullmatch(r"[0-7]{3}", mode) for name, mode in modes.items()), "modes must map paths to quoted octal modes")
     if "branches" in case:
         branches = case["branches"]
         need(not case.get("unborn"), "branches cannot be used with unborn")
@@ -357,6 +371,9 @@ def main():
             layers.update(case.get("layers", []))
         if (not args.k or args.k in name) and (not args.area or args.area == name.split("/")[0]) and (
             not args.code or args.code in codes) and (not args.actual or args.actual in (name, path.parent.name)):
+            if case.get("modes") and os.geteuid() == 0:
+                print(f"{name}: skipped (mode restrictions require a non-root user)")
+                continue
             cases[name] = (case, path.parent)
     if not cases or (args.actual and len(cases) != 1):
         parser.error("select an existing case (a unique case for --actual)")
