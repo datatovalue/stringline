@@ -109,6 +109,8 @@ Git history. It checks that:
 
 - every reference resolves;
 - the owners in the catalog match `CODEOWNERS`;
+- event metadata, sink profiles, ODCS contracts and Ossie models match the packaged
+  schemas, and event and sink payload schemas match their JSON Schema metaschemas;
 - event and sink fixtures match their schemas; a sink input read from a
   dataset is checked for known columns only;
 - the fields a sink mapping lists arrive unchanged;
@@ -122,11 +124,10 @@ tool. It skips a step whose layer has no files. CI runs the same target.
 | Step | Runs |
 | --- | --- |
 | `openapi` | Vacuum lint; `oasdiff breaking` against the merge base |
-| `events` | check-jsonschema on event and sink schemas, the `x-event` block and sink profiles |
-| `contracts` | `datacontract breaking`; the ODCS schema |
-| `semantic` | The Ossie schemas and Ossie's validator |
+| `contracts` | `datacontract breaking` against the merge base |
+| `semantic` | Ossie's semantic, ontology and mapping validator |
 | `policy` | `cedar validate` and `cedar format --check` |
-| `stringline` | `stringline check` |
+| `stringline` | `stringline check --strict-schemas` |
 | `agent-map` | `stringline agents install --repo . --check` |
 
 An estate adds steps of its own in [`estate.mk`](reference.md#estatemk).
@@ -181,8 +182,8 @@ the `schema-change-reviewed` label.
 
 A sink with `enabled: false` is checked in full. While it is off,
 `stringline check` reports what would fail that sink as warnings. A schema it
-shares and the `events` step of `make check` can still fail: see the
-[reference](reference.md#sinks).
+shares with an enabled sink can still fail. The packaged schema gates also
+remain blocking in `make check`. See the [reference](reference.md#sinks).
 
 ## Coding agents
 
