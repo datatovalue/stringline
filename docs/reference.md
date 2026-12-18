@@ -71,8 +71,9 @@ Set `SCHEMA_CHANGE_REVIEWED=1` to accept the changes that need review, in
 [event schemas](#schema-changes), [datasets](#datasets) and [sinks](#sink-changes).
 In text and JSON output, each accepted change keeps its diagnostic code at
 severity `note`, with a message ending in “accepted by schema-change-reviewed”.
-The generated workflow sets it when the pull request has the `schema-change-reviewed`
-label. A successful estate check in text mode also points to `make semantic`
+The generated workflow sets it when a same-repository pull request has the
+`schema-change-reviewed` label and a review status for that pull request on
+its current head commit. A successful estate check in text mode also points to `make semantic`
 when it finds an ontology or mapping file.
 
 In a [linked repository](linking.md), `check` verifies what `uses` lists
@@ -469,9 +470,15 @@ at them.
 
 Each event schema is compared, with its references resolved, with the same
 file at the merge base of `HEAD` and `--base`: the last commit by default,
-the target branch in the generated workflow. A file that is outside the
+the target branch in the generated pull request workflow. A file that is outside the
 [JSON Schema subset](#json-schema-subset) at the merge base is not compared,
 and `check` prints a note.
+
+On a push to `main`, CI uses the commit that the push replaced, even after
+a force push. If there is no previous commit or the checkout lacks it, CI
+uses `HEAD`. With a clean estate this prints `SL-GIT-004`. The push check
+reports review-class changes as accepted notes and still fails on breaking
+changes.
 
 **Fails:**
 
