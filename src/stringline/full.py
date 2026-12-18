@@ -4,19 +4,26 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import stat
 import subprocess
 import tempfile
 
+import yaml
+
 from . import __version__, agents
 from .checker import WORKFLOW, from_disk, git, hidden
-from .diagnostics import Diagnostic, Invalid, git_failure, reason
+from .diagnostics import Diagnostic, Invalid, SchemaLoader, git_failure, reason
 from .federation import read_file
 from .tools import binary_command
 
 OUTPUT_LIMIT = 64 * 1024
+CONTRACT_VERSION = re.compile(
+    r"(0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))?"
+    r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+)
 
 
 def inside(path, *, directory=False):
@@ -68,7 +75,50 @@ def estate_binaries():
     return policies + apis
 
 
-def breaking(base, layer):
+def contract_metadata(path):
+    try:
+        doc = yaml.load(from_disk(path), Loader=SchemaLoader)
+    except (UnicodeError, yaml.YAMLError, RecursionError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def version_text(version):
+    return json.dumps(version) if isinstance(version, str) else "<unavailable>"
+
+
+def contract_breaking(file, before, after, detail, reviewed):
+    old = contract_metadata(before).get("version")
+    new = contract_metadata(after).get("version")
+    old_match = CONTRACT_VERSION.fullmatch(old) if isinstance(old, str) else None
+    new_match = CONTRACT_VERSION.fullmatch(new) if isinstance(new, str) else None
+    # Compare decimal majors numerically, including majors too large for int().
+    bumped = False
+    if old_match and new_match:
+        left, right = old_match[1], new_match[1]
+        bumped = (len(right), right) > (len(left), left)
+    accepted = reviewed and bumped
+    detail = " ".join(line.strip() for line in detail.splitlines())
+    message = f"breaking contract change ({version_text(old)} -> {version_text(new)}): {detail}"
+    rule = ("accepted by schema-change-reviewed" if accepted else
+            "requires a higher version major and schema-change-reviewed")
+    return Diagnostic("SL-EVO-012", f"{message}; {rule}", file, severity="note" if accepted else "error")
+
+
+def reported_breaking(detail):
+    # uvx can report package installation before the JSON on a fresh machine.
+    # An execution failure can also exit 1, but has no breaking report.
+    start = re.search(r"(?m)^\{", detail)
+    if not start:
+        return False
+    try:
+        report = json.loads(detail[start.start():])
+    except (ValueError, RecursionError):
+        return False
+    return report.get("is_breaking") is True
+
+
+def breaking(base, layer, diagnostics, reviewed):
     if not base:
         return
     api = layer == "services"
@@ -78,18 +128,33 @@ def breaking(base, layer):
         path = Path(os.fsdecode(entry))
         if len(path.parts) != 3 or hidden(path) or not path.match(pattern):
             continue
-        if not os.path.lexists(path):
-            label = "API" if api else "contract"
-            raise Invalid(f"Removed {label}: {path}", str(path), "SL-TOOL-001")
-        current = inside(path)
+        exists = os.path.lexists(path)
         revision = f"{base}:./{path}"
         if api:
+            if not exists:
+                raise Invalid(f"Removed API: {path}", str(path), "SL-TOOL-001")
+            current = inside(path)
             yield ["breaking", revision, current, "--fail-on", "WARN", "--allow-external-refs=false", "--fetch=false"], str(path)
         else:
-            with tempfile.NamedTemporaryFile(suffix=".odcs.yaml") as previous:
-                subprocess.run(["git", "show", revision], stdout=previous, stderr=subprocess.PIPE, check=True,
-                               text=True, env=os.environ | {"LC_ALL": "C"})
-                yield ["breaking", "--no-inline-references", previous.name, current], str(path)
+            current = inside(path) if exists else None
+            with tempfile.TemporaryDirectory() as directory:
+                previous = Path(directory) / "merge-base.odcs.yaml"
+                with previous.open("wb") as stream:
+                    subprocess.run(["git", "show", revision], stdout=stream, stderr=subprocess.PIPE, check=True,
+                                   text=True, env=os.environ | {"LC_ALL": "C"})
+                if current is None:
+                    old = contract_metadata(previous)
+                    accepted = old.get("status") == "retired" and reviewed
+                    rule = ("accepted by schema-change-reviewed" if accepted else
+                            "requires retired status at the merge base and schema-change-reviewed")
+                    message = f"contract removed ({version_text(old.get('version'))} -> removed); {rule}"
+                    diagnostics.append(Diagnostic("SL-EVO-013", message, str(path),
+                                                  severity="note" if accepted else "error"))
+                    continue
+                # The tool and the review check read the same bytes even if an editor saves during the diff.
+                snapshot = Path(directory) / "working-tree.odcs.yaml"
+                shutil.copyfile(current, snapshot)
+                yield ["breaking", "--no-inline-references", previous, snapshot, "--output-format", "json"], str(path)
 
 
 def semantic_reader(documents):
@@ -140,24 +205,35 @@ def read_agent_file(target, name):
     return agents.read(target, name)
 
 
-def run_tool(command):
-    """Drain both streams while retaining only the first 64 KiB, even for a noisy successful validator."""
-    output = bytearray()
-    truncated = False
-    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          env=os.environ | {"PYTHONDONTWRITEBYTECODE": "1"}) as child:
-        while chunk := child.stdout.read(65536):
-            room = OUTPUT_LIMIT - len(output)
-            output.extend(chunk[:room])
-            truncated |= len(chunk) > room
-        status = child.wait()
-    if not status:
-        return status, ""
+def run_tool(command, *, contract=False):
+    """Bound displayed output. Keep the complete contract report for the breaking decision."""
+    breaking_report = False
+    with (tempfile.TemporaryFile() if contract else contextlib.nullcontext()) as report:
+        output = bytearray()
+        truncated = False
+        with subprocess.Popen(command, stdout=report if contract else subprocess.PIPE, stderr=subprocess.STDOUT,
+                              env=os.environ | {"PYTHONDONTWRITEBYTECODE": "1"}) as child:
+            if not contract:
+                while chunk := child.stdout.read(65536):
+                    room = OUTPUT_LIMIT - len(output)
+                    output.extend(chunk[:room])
+                    truncated |= len(chunk) > room
+            status = child.wait()
+        if not status:
+            return status, "", False
+        if contract:
+            report.seek(0)
+            if status == 1:
+                breaking_report = reported_breaking(report.read().decode("utf-8", "replace"))
+                report.seek(0)
+            output = report.read(OUTPUT_LIMIT + 1)
+            truncated = len(output) > OUTPUT_LIMIT
+            output = output[:OUTPUT_LIMIT]
     detail = output.decode("utf-8", "replace").strip()
     # JSON escapes can expand binary or non-ASCII output. Budget the serialized
     # characters, including the truncation notice, so text and JSON both fit.
     if not truncated and len(json.dumps(detail)) - 2 <= OUTPUT_LIMIT:
-        return status, detail
+        return status, detail, breaking_report
     marker = " [output truncated]"
     low, high = 0, len(detail)
     while low < high:
@@ -166,7 +242,7 @@ def run_tool(command):
             low = middle
         else:
             high = middle - 1
-    return status, (detail[:low] + marker).lstrip()
+    return status, (detail[:low] + marker).lstrip(), breaking_report
 
 
 def tool_command(override, default):
@@ -204,17 +280,17 @@ def template_drift(expected):
                          severity="warning" if workflow else "error")
 
 
-def full_check(base, data, documents, expected):
+def full_check(base, data, documents, *, expected, reviewed):
     drift = list(template_drift(expected))
     diagnostics, summaries, missing = list(drift), [], set()
     datacontract = (data / "datacontract-requirements.in").read_text(encoding="utf-8").strip()
     uvx = ["uvx", "--isolated", "--python", ">=3.12"]
     for name, tool, default, calls in (
         ("vacuum", "VACUUM", "vacuum", vacuum(data)),
-        ("oasdiff breaking", "OASDIFF", "oasdiff", breaking(base, "services")),
+        ("oasdiff breaking", "OASDIFF", "oasdiff", breaking(base, "services", diagnostics, reviewed)),
         ("datacontract breaking", "DATACONTRACT",
          [*uvx, "-c", data / "datacontract-requirements.txt", "--from", datacontract, "datacontract"],
-         breaking(base, "contracts")),
+         breaking(base, "contracts", diagnostics, reviewed)),
         ("ossie", "OSSIE", [*uvx, "--with-requirements", data / "ossie-requirements.txt", "python"],
          semantic(data, documents)),
         ("cedar validate", "CEDAR", "cedar", cedar("validate")),
@@ -236,17 +312,19 @@ def full_check(base, data, documents, expected):
                 except ValueError as error:
                     raise Invalid(f"{name}: {error}", file, "SL-TOOL-001") from None
                 try:
-                    status, detail = run_tool([*command, *args])
+                    status, detail, breaking_report = run_tool([*command, *args], contract=tool == "DATACONTRACT")
                 except FileNotFoundError:
                     missing.add(tool)
                     raise Invalid(f"{name}: pinned tool missing; run make install-ci", file, "SL-TOOL-002") from None
-                if status:
+                if breaking_report:
+                    diagnostics.append(contract_breaking(file, args[2], args[3], detail, reviewed))
+                elif status:
                     message = f"{name} exited {status}" + (f": {detail}" if detail else "")
                     diagnostics.append(Diagnostic("SL-TOOL-001", message, file))
                     if tool != "OSSIE":
                         break
                 ran = True
-            if ran and len(diagnostics) == previous:
+            if ran and not any(d.severity == "error" for d in diagnostics[previous:]):
                 summaries.append(f"{name}: passed")
         except Invalid as error:
             diagnostics.append(Diagnostic(error.code, str(error), error.file))
