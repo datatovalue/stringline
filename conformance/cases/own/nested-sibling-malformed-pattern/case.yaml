@@ -1,0 +1,14 @@
+description: A malformed pattern for an unrelated sibling does not block a nested estate.
+base: empty
+command: check data
+files:
+  CODEOWNERS: |
+    * @acme/platform
+    /other//downloads/ @acme/web
+  data/stringline.yaml: |
+    stringline: "0.2"
+    org: acme
+    external: {}
+expect:
+  exit: 0
+  diagnostics: []

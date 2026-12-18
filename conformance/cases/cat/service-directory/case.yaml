@@ -13,14 +13,7 @@ files:
       owner: group:default/commerce
       system: system:commerce/commerce
   CODEOWNERS: |
-    /org/catalog-info.yaml @acme/commerce
-    /services/commerce.checkout/ @acme/commerce
-    /services/commerce.wrong/ @acme/commerce
-    /context/commerce/ @acme/commerce
-    /events/ @acme/commerce
-    /contracts/commerce/ @acme/commerce
-    /semantic/ @acme/commerce
-    /policies/ @acme/commerce
+    * @acme/commerce
 expect:
   exit: 1
   diagnostics:

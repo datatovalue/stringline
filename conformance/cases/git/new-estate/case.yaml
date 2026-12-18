@@ -1,6 +1,7 @@
 description: A base without a manifest compares nothing.
 base: empty
 files:
+  CODEOWNERS: "* @acme/ops"
   stringline.yaml: |
     stringline: "0.2"
     org: acme

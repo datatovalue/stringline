@@ -1,0 +1,19 @@
+description: A nested estate's workflow requires coverage for each repository link used to locate it.
+base: empty
+command: check data
+files:
+  .github/CODEOWNERS: |
+    /.github/ @acme/ops
+    /data/ @acme/ops
+    /config/stringline.yml @acme/ops
+  .github/workflows: {symlink: ../workflow-link}
+  workflow-link: {symlink: config}
+  config/stringline.yml: ""
+  data/stringline.yaml: |
+    stringline: "0.2"
+    org: acme
+    external: {}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-OWN-004, path: ../workflow-link}

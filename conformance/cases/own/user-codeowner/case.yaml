@@ -6,7 +6,7 @@ files:
     org: acme
     external: {}
   CODEOWNERS: |
-    /org/catalog-info.yaml @alice
+    * @alice
   org/catalog-info.yaml: |
     apiVersion: backstage.io/v1alpha1
     kind: User

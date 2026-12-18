@@ -1,0 +1,18 @@
+description: Malformed patterns that could reach a nested estate or its controls still fail.
+base: empty
+command: check data
+files:
+  .github/CODEOWNERS: |
+    * @acme/platform
+    /data//events/ @acme/platform
+    /./.github/workflows/stringline.yml @acme/platform
+  .github/workflows/stringline.yml: ""
+  data/stringline.yaml: |
+    stringline: "0.2"
+    org: acme
+    external: {}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-OWN-001, path: ../.github/CODEOWNERS, contains: /data//events/}
+    - {code: SL-OWN-001, path: ../.github/CODEOWNERS, contains: /./.github/workflows/stringline.yml}

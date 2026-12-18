@@ -6,7 +6,7 @@ expect:
   exit: 0
   diagnostics: []
   stdout_contains:
-    - "next: set org in stringline.yaml, then run make check"
+    - "next: set org in stringline.yaml, configure a reviewer in CODEOWNERS, then run make check"
   files:
     stringline.yaml:
       contains: ['org: ""']

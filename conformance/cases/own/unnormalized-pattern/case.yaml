@@ -1,0 +1,14 @@
+description: Literal CODEOWNERS rules cannot contain empty or relative path segments.
+base: minimal
+files:
+  CODEOWNERS: |
+    * @acme/ops
+    /events//commerce/ @acme/ops
+    /./Makefile @acme/ops
+    /events/../stringline.yaml @acme/ops
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-OWN-001, path: CODEOWNERS, contains: /events//commerce/}
+    - {code: SL-OWN-001, path: CODEOWNERS, contains: /./Makefile}
+    - {code: SL-OWN-001, path: CODEOWNERS, contains: /events/../stringline.yaml}
