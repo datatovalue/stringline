@@ -1,0 +1,28 @@
+description: Review accepts removal of a contract retired at the merge base.
+base: commerce
+command: check --full
+reviewed: true
+history:
+  contracts/commerce/legacy.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    id: dataset:commerce/legacy
+    domain: commerce
+    name: legacy
+    version: 1.0.0
+    status: retired
+    schema:
+      - name: legacy
+        properties: [{name: id}, {name: total}]
+files:
+  contracts/commerce/legacy.odcs.yaml: null
+env:
+  VACUUM: pass
+  OASDIFF: pass
+  DATACONTRACT: pass
+  OSSIE: pass
+  CEDAR: pass
+expect:
+  exit: 0
+  diagnostics:
+    - {code: SL-EVO-013, path: contracts/commerce/legacy.odcs.yaml, severity: note, contains: schema-change-reviewed}
