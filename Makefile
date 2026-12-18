@@ -10,8 +10,8 @@ STRINGLINE := uv run --python 3.12 --locked stringline
 ESTATE_STRINGLINE := uv run --python 3.12 --project $(CURDIR) --locked stringline
 META := src/stringline/data/meta
 
-.PHONY: check install-ci unit selftest example init conformance
-check: unit selftest example init conformance
+.PHONY: check install-ci unit selftest example init conformance producer
+check: unit selftest example init conformance producer
 
 install-ci:
 	$(MAKE) -C examples/commerce install-ci
@@ -36,6 +36,11 @@ selftest:
 
 example:
 	$(MAKE) -C examples/commerce check STRINGLINE="$(ESTATE_STRINGLINE)"
+
+producer:
+	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	$(STRINGLINE) export --root examples/commerce --to "$$tmp"; \
+	uv run --python 3.12 --locked python examples/producer/test_emitter.py "$$tmp"
 
 # A fresh estate must pass its own `make check`; it has no Git history yet.
 init:
