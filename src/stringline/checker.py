@@ -838,7 +838,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                 if item["property"] == "personalData"]
 
     def base_column_labels(path):
-        labels = defaultdict(list)
+        labels = []
         try:
             old = yaml.load(at_base(path), Loader=EstateLoader)
         except OSError:
@@ -858,7 +858,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             except (KeyError, AttributeError, TypeError):
                 values = []
             assessment = values[0][1] if len(values) == 1 and values[0][1] in LABELS else UNASSESSED
-            labels[name].append((field.get("id"), field.get("physicalName", name), assessment))
+            labels.append((field.get("physicalName", name), field.get("id"), name, assessment))
         return labels
 
     def unique_column_keys(columns, position):
@@ -870,30 +870,26 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
         return {key: group[0] for key, group in indexes.items() if len(group) == 1}
 
     def prior_assessments(fields, previous):
-        current = defaultdict(dict)
+        current = {}
         for index, field in enumerate(fields):
             if isinstance(field, dict) and isinstance(name := field.get("name"), str):
-                current[name][index] = (field.get("id"), field.get("physicalName", name))
+                current[index] = (field.get("physicalName", name), field.get("id"), name)
 
         assessments = {}
-        for name, new_columns in current.items():
-            old_columns = previous.get(name)
-            if not old_columns:
-                continue
-            if len(old_columns) == len(new_columns) == 1:
-                assessments[next(iter(new_columns))] = old_columns[0][2]
-                continue
-            unmatched = dict(enumerate(old_columns))
-            # Match the entire group by property ID before trying physical names.
-            for position in (0, 1):
-                old_keys = unique_column_keys(unmatched, position)
-                for key, index in unique_column_keys(new_columns, position).items():
-                    if key in old_keys:
-                        assessments[index] = unmatched.pop(old_keys[key])[2]
-                        new_columns.pop(index)
-            strongest = max((value for _, _, value in unmatched.values() if value in LABELS),
-                            key=LABELS.index, default=UNASSESSED)
-            assessments.update(dict.fromkeys(new_columns, strongest))
+        unmatched = dict(enumerate(previous))
+        # Reserve physical matches across the table before considering property IDs.
+        for position in (0, 1):
+            old_keys = unique_column_keys(unmatched, position)
+            for key, index in unique_column_keys(current, position).items():
+                if key in old_keys:
+                    assessments[index] = unmatched.pop(old_keys[key])[3]
+                    current.pop(index)
+        remaining_labels = defaultdict(list)
+        for _, _, name, value in unmatched.values():
+            if value in LABELS:
+                remaining_labels[name].append(value)
+        strongest = {name: max(values, key=LABELS.index) for name, values in remaining_labels.items()}
+        assessments.update({index: strongest[name] for index, (_, _, name) in current.items() if name in strongest})
         return assessments
 
     def label(path, field, at):
@@ -923,7 +919,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             require(isinstance(tables, list) and len(tables) == 1, "SL-CON-002", path, "expected one ODCS schema object")
             if isinstance(tables, list) and len(tables) == 1:
                 table, columns, matched, unnamed = as_mapping(tables[0], "schema[0]"), [], {}, False
-                previous = base_column_labels(path) if str(path) in contract_history else {}
+                previous = base_column_labels(path) if str(path) in contract_history else []
                 fields = table.get("properties", [])
                 assessments = prior_assessments(fields, previous) if previous else {}
                 for j, field in enumerate(fields):

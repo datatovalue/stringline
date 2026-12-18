@@ -1,4 +1,4 @@
-description: Property IDs take priority when repeated logical names exchange physical names.
+description: Physical names take priority when repeated logical names exchange physical names.
 base: minimal
 history:
   contracts/shop/customers.odcs.yaml: |
@@ -29,4 +29,4 @@ files:
 expect:
   exit: 1
   diagnostics:
-    - {code: SL-EVO-010, path: contracts/shop/customers.odcs.yaml, field: 'schema[0].properties[1]', contains: lowered personalData}
+    - {code: SL-EVO-011, path: contracts/shop/customers.odcs.yaml, field: 'schema[0].properties[0]', contains: removed personalData}
