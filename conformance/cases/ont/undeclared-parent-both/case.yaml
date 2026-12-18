@@ -3,6 +3,7 @@ base: commerce
 files:
   context/shop/sale.md: |
     ---
+    type: Business Concept
     x-acme-owner: group:default/commerce
     ---
   semantic/billing.ontology.yaml: |
