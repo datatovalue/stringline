@@ -59,16 +59,16 @@ const indexJson = `"event:commerce/order.placed": {
 }`;
 
 const layers = [
-  ["Ownership", "org/", "Backstage catalog, CODEOWNERS", "Backstage validator; Stringline compares CODEOWNERS"],
-  ["Services and APIs", "services/", "Backstage, OpenAPI 3.1", "Backstage validator, Vacuum, oasdiff"],
+  ["Ownership", "org/", "Backstage catalog, CODEOWNERS", "Stringline compares CODEOWNERS"],
+  ["Services and APIs", "services/", "Backstage, OpenAPI 3.1", "Stringline for catalog checks, Vacuum, oasdiff"],
   ["Business context", "context/", "Markdown with frontmatter, Open Knowledge Format (OKF) v0.3", "Stringline"],
   ["Events", "events/", "JSON Schema 2020-12, CloudEvents 1.0", "check-jsonschema; Stringline for payloads and schema changes"],
-  ["Data contracts", "contracts/", "Open Data Contract Standard (ODCS) v3.2.0", "datacontract-cli, check-jsonschema; Stringline for references"],
+  ["Data contracts", "contracts/", "Open Data Contract Standard (ODCS) v3.2.0", "datacontract breaking, check-jsonschema; Stringline for references"],
   ["Ontology", "semantic/", "Apache Ossie", "Ossie's validator; Stringline for references"],
   ["Metrics", "semantic/", "Apache Ossie", "check-jsonschema, Ossie's validator; Stringline for references"],
   ["Analytics sinks", "sinks/", "Stringline's own sink profiles, with fixture pairs", "check-jsonschema; Stringline for fixture pairs"],
   ["Access policy", "policies/", "Cedar", "Cedar CLI; Stringline for IDs and references"],
-  ["Agent map", "AGENTS.md", "AGENTS.md and the stringline skill", "markdownlint; Stringline"],
+  ["Agent map", "AGENTS.md", "AGENTS.md and the stringline skill", "Stringline"],
 ];
 
 const title = "Stringline · Declare your data estate in Git";
@@ -173,7 +173,7 @@ const description =
             <code>stringline check</code> runs offline, in seconds. It resolves every reference, compares catalog owners with
             <code>CODEOWNERS</code>, validates example payloads and compares event schemas with the last commit, or in a pull
             request with the target branch.
-            <code>make check</code> adds each standard's own validator, and CI runs the same target.
+            <code>make check</code> adds external validators, and CI runs the same target.
           </p>
           <p class="label">A pull request renames the producer and drops a property</p>
           <pre class="transcript"><code>{failing.map(([line, tone], i) => <>{i ? "\n" : ""}<span class={tone}>{line}</span></>)}</code></pre>

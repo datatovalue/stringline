@@ -28,7 +28,7 @@ The first public release.
   cross-namespace stubs; the `SL-ONT` rules check them and their mapping
   files.
 - **Conformance suite.** `make conformance` runs the CLI cases. Set
-  `STRINGLINE_CLI` to test another implementation.
+  `STRINGLINE_CLI` to test an installed release.
 
 Install it from Git:
 
