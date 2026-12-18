@@ -402,19 +402,15 @@ def run(argv):
         extra, steps = full_check(base, data_dir())
         diagnostics += extra
     emit(output(argv), diagnostics, index)
-    if failed:
-        if steps and not args.json:
-            print("\n".join(steps))
-        return 1
-    if args.command == "index" and args.cedar:
+    if args.command == "index" and args.cedar and not failed:
         print(json.dumps(list(cedar_entities(*cedar)), indent=2))
-    elif args.command == "check" and not args.json:
+    elif args.command == "check" and not args.json and not failed:
         hint = ""
         if not args.full and (visible("semantic/*.ontology.yaml") or visible("semantic/*.mapping.yaml")):
             hint = "; stringline check --full checks Ossie's rules"
         print(f"check: {len(index)} definitions; typed references, event compatibility, sink fixtures and CODEOWNERS passed{hint}")
-        for step in steps:
-            print(step)
+    if steps and not args.json:
+        print("\n".join(steps))
     return int(any(d.severity == "error" for d in diagnostics))
 
 

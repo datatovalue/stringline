@@ -624,6 +624,32 @@ class Estate(unittest.TestCase):
             result = self.make("check", "MARKDOWNLINT=true")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_full_compares_the_api_in_a_nested_estate(self):
+        self.example()
+        git(self.tmp, "init", "-q")
+        (self.tmp / "CODEOWNERS").write_text("* @acme/commerce\n")
+        commit(self.tmp)
+        api = self.estate / "services/commerce.checkout/openapi.yaml"
+        api.write_text(api.read_text().split("paths:")[0] + "paths: {}\n")
+        result = cli("check", "--full", "--json", str(self.estate), cwd=self.tmp,
+                     env={"VACUUM": "true", "DATACONTRACT": "true", "OSSIE": "true", "CEDAR": "true"})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        errors = [d for d in json.loads(result.stdout) if d["severity"] == "error"]
+        self.assertEqual([(d["code"], d["file"]) for d in errors], [("SL-TOOL-001", str(api.relative_to(self.estate)))])
+        self.assertIn("/orders", errors[0]["message"])
+
+    def test_full_bounds_noisy_binary_tool_output(self):
+        self.example()
+        tool = self.tmp / "vacuum"
+        script(tool, f"#!{sys.executable}\nimport sys\nsys.stdout.buffer.write(bytes([255]) * 1000000)\nsys.exit(1)\n")
+        result = cli("check", "--full", "--json", str(self.estate), cwd=self.tmp,
+                     env={"VACUUM": str(tool), "OSSIE": "true", "CEDAR": "true"})
+        self.assertEqual(result.returncode, 1, result.stderr)
+        errors = [d for d in json.loads(result.stdout) if d["severity"] == "error"]
+        self.assertEqual([d["code"] for d in errors], ["SL-TOOL-001"])
+        self.assertTrue(errors[0]["message"].endswith("[output truncated]"))
+        self.assertLessEqual(len(errors[0]["message"].encode()), 65536 + len("vacuum exited 1: "))
+
     def test_contract_diff_uses_the_base_blob_and_disables_inline_references(self):
         self.example()
         path = self.estate / "contracts/commerce/orders.odcs.yaml"
@@ -631,7 +657,6 @@ class Estate(unittest.TestCase):
         path.write_text(path.read_text() + "# current\n")
         tool = self.tmp / "datacontract"
         script(tool, '#!/bin/sh\ntest "$1 $2" = "breaking --no-inline-references" && '
-               'cmp -s "$3" "$4" && exit 1\ntest "$1 $2" = "breaking --no-inline-references" && '
                'test -s "$3" && ! grep -q "^# current" "$3" && grep -q "^# current" "$4"\n')
         result = self.make("check", f"DATACONTRACT={tool}", "VACUUM=true", "OASDIFF=true", "OSSIE=true", "CEDAR=true")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -3781,7 +3806,8 @@ class Estate(unittest.TestCase):
         missing = str(self.tmp / "missing")
         tools = ["VACUUM=true", "DATACONTRACT=true", "JSONSCHEMA=true", "OASDIFF=true"]
         result = self.make("check", "OSSIE=true", "CEDAR=true", *tools, env={"GIT_ALTERNATE_OBJECT_DIRECTORIES": missing})
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("SL-GIT-003", result.stderr)
         self.assertNotIn(missing, result.stdout + result.stderr)
 
     def test_base_without_the_estate_is_reported(self):

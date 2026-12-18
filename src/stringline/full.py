@@ -8,7 +8,7 @@ import tempfile
 
 from . import agents
 from .checker import git, hidden
-from .diagnostics import Diagnostic, Invalid, reason
+from .diagnostics import Diagnostic, Invalid, git_failure, reason
 
 DATACONTRACT = ["uvx", "--from", "datacontract-cli@1.2.12", "datacontract"]
 OUTPUT_LIMIT = 64 * 1024
@@ -76,8 +76,8 @@ def breaking(base, layer):
             yield ["breaking", revision, current, "--fail-on", "WARN", "--allow-external-refs=false", "--fetch=false"], str(path)
         else:
             with tempfile.NamedTemporaryFile(suffix=".odcs.yaml") as previous:
-                previous.write(git("show", revision, text=False))
-                previous.flush()
+                subprocess.run(["git", "show", revision], stdout=previous, stderr=subprocess.PIPE, check=True,
+                               text=True, env=os.environ | {"LC_ALL": "C"})
                 yield ["breaking", "--no-inline-references", previous.name, current], str(path)
 
 
@@ -117,6 +117,8 @@ def run_tool(command):
             output.extend(chunk[:room])
             truncated |= len(chunk) > room
         status = child.wait()
+    if not status:
+        return status, ""
     detail = output.decode("utf-8", "replace").strip().encode()
     marker = b" [output truncated]"
     if truncated or len(detail) > OUTPUT_LIMIT:
@@ -156,6 +158,8 @@ def full_check(base, data):
                 summaries.append(f"{name}: passed")
         except Invalid as error:
             diagnostics.append(Diagnostic(error.code, str(error), error.file))
+        except subprocess.CalledProcessError as error:
+            diagnostics.append(Diagnostic("SL-GIT-003", f"{name}: cannot read the merge base: {git_failure(error)}"))
         except OSError as error:
             diagnostics.append(Diagnostic("SL-TOOL-001", f"{name}: {reason(error)}"))
         finally:

@@ -275,7 +275,7 @@ def read_manifest(read=from_disk, any_release=False):
 
 
 def hidden(path):
-    """Bash globs in the Makefile skip dotfiles and dot-directories, so every check here skips them too."""
+    """Estate checks skip dotfiles and dot-directories."""
     return any(part.startswith(".") for part in Path(path).parts)
 
 

@@ -2,7 +2,10 @@ description: The API comparison reports its tool output on failure.
 base: commerce
 command: check --full
 files:
-  changed.txt: compared
+  services/commerce.checkout/openapi.yaml: |
+    openapi: 3.1.2
+    info: {title: Checkout HTTP API, version: 2.0.0}
+    paths: {}
 env:
   VACUUM: pass
   OASDIFF: fail
