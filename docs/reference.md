@@ -61,6 +61,10 @@ file. `path` is a place in the file, or `null`: a field (`x-event.producer`),
 a JSON path into a payload (`$.placed_at`) or a JSON Pointer into a schema
 (`/properties/order_id`). `severity` is `error`, `warning` or `note`.
 
+Set `STRINGLINE_DEBUG=1` to see Python tracebacks for unexpected exceptions
+that normally become diagnostics. Tracebacks go to stderr, including in
+`--json` mode.
+
 A payload that fails its schema is reported by its path and the rule it
 breaks, never by its value. A sink finding quotes a field name only when it
 is plain: a letter, a digit, `_` or `$`, then up to 63 of those, `.` or `-`,

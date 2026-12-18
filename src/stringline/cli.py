@@ -399,6 +399,8 @@ def main(argv=None):
         sys.exit(2)
     except (Invalid, KeyError, AttributeError, OSError, TypeError, ValueError, yaml.YAMLError,
             subprocess.CalledProcessError) as error:
+        if os.getenv("STRINGLINE_DEBUG") == "1" and isinstance(error, (KeyError, AttributeError, TypeError, ValueError)):
+            raise
         code = (error.code if isinstance(error, Invalid) else
                 "SL-GIT-003" if isinstance(error, subprocess.CalledProcessError) else
                 "SL-CLI-001" if isinstance(error, ValueError) else "SL-CLI-002")

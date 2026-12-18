@@ -424,6 +424,8 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
         except (OSError, UnicodeDecodeError) as error:
             report("SL-READ-004", path, reason(error), at)
         except (TypeError, AttributeError, IndexError, ValueError, RecursionError) as error:
+            if os.getenv("STRINGLINE_DEBUG") == "1":
+                raise
             report("SL-READ-005", path, f"unexpected structure: {error}", at)
 
     settings, problem = parsed or read_manifest(read, any_release)
@@ -911,10 +913,15 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                 contract_rows.append((id_, columns))
                 # BigQuery first: other server types have no address yet.
                 physical, located = table.get("physicalName", table["name"]), set()
-                for k, server in enumerate(doc.get("servers", [])):
+                servers = doc.get("servers", [])
+                if not isinstance(servers, list):
+                    raise Invalid("servers must be a list", code="SL-READ-005", path="servers")
+                for k, server in enumerate(servers):
+                    at = f"servers[{k}]"
+                    server = as_mapping(server, at, path=at)
                     if server.get("type") == "bigquery" and all([
-                            named(path, f"servers[{k}].project", server["project"]),
-                            named(path, f"servers[{k}].dataset", server["dataset"]),
+                            named(path, f"{at}.project", server["project"]),
+                            named(path, f"{at}.dataset", server["dataset"]),
                             named(path, "schema[0].physicalName" if "physicalName" in table else "schema[0].name", physical)]):
                         located.add(f"bigquery:{server['project']}.{server['dataset']}.{physical}")
                 for address in sorted(located):

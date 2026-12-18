@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Accept hyphenated GitHub team slugs in group IDs and owner references.
+- Report malformed ODCS server entries at their field path. Set
+  `STRINGLINE_DEBUG=1` to get tracebacks for unexpected failures.
 
 ## 0.1.0
 

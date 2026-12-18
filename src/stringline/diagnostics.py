@@ -192,10 +192,10 @@ def git_failure(error):
     return next((reason for needles, reason in GIT_FAILURES if any(needle in text for needle in needles)), "Git failed")
 
 
-def as_mapping(value, what):
+def as_mapping(value, what, *, path=None):
     """Return value if it is a mapping; otherwise say what it should have been."""
     if not isinstance(value, dict):
-        raise Invalid(f"{what} is empty" if value is None else f"{what} must be a mapping")
+        raise Invalid(f"{what} is empty" if value is None else f"{what} must be a mapping", path=path)
     return value
 
 
