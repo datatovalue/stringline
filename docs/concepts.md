@@ -210,7 +210,7 @@ each repository that produces or consumes data. See the
   with the estate. A producer can still send a field the estate does not
   declare. Stringline has no ontology reasoner or graph database.
 - **Dataset fields.** Stringline does not compare Ossie fields with ODCS
-  columns. Renaming a field used by a mapping fails `make semantic` until the
+  columns. Renaming a field used by a mapping fails `stringline check --full` until the
   mapping is updated. Renaming only the ODCS column passes that check.
 - **One estate.** An estate cannot reference another estate.
 - **A JSON Schema subset.** Event schemas may use `$ref` only into `$defs` of
