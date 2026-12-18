@@ -4,7 +4,7 @@ history:
   events/commerce/order.placed.v2.schema.yaml: |
     $schema: https://json-schema.org/draft/2020-12/schema
     title: commerce.order.placed
-    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
     definitions:
       code: {type: string}
     type: object
@@ -13,7 +13,7 @@ files:
   events/commerce/order.placed.v2.schema.yaml: |
     $schema: https://json-schema.org/draft/2020-12/schema
     title: commerce.order.placed
-    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
     $defs:
       code: {type: string}
     type: object

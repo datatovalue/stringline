@@ -1,4 +1,4 @@
-description: Debug mode exposes the traceback of an unhandled structural exception.
+description: Debug mode reports an ODCS schema diagnostic for a malformed column.
 base: minimal
 env:
   STRINGLINE_DEBUG: "1"
@@ -14,6 +14,5 @@ files:
     schema: [{name: orders, properties: [id]}]
 expect:
   exit: 1
-  diagnostics: []
-  traceback: true
-  stderr_contains: ["AttributeError: 'str' object has no attribute 'get'"]
+  diagnostics:
+    - {code: SL-CON-006, path: contracts/shop/orders.odcs.yaml, field: /schema/0/properties/0}

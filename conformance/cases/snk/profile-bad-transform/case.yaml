@@ -1,0 +1,8 @@
+description: The packaged sink schema restricts name transforms.
+base: minimal
+files:
+  sinks/posthog.yaml: {from: sink.invalid.yaml}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-SNK-022, path: sinks/posthog.yaml, field: /name_transform}

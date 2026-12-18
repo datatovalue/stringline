@@ -107,15 +107,6 @@ class Validators(unittest.TestCase):
                 with self.subTest(path.name):
                     Draft202012Validator.check_schema(yaml.safe_load(path.read_text()))
 
-    def test_packaged_meta_schemas_reject_invalid_values(self):
-        for schema, fixture, field in (("x-event", "event", ["x-event", "category"]),
-                                       ("sink", "sink", ["name_transform"])):
-            with self.subTest(schema):
-                path = files("stringline") / f"data/meta/{schema}.meta.schema.yaml"
-                instance = ROOT / f"tests/fixtures/meta/{fixture}.invalid.yaml"
-                validator = Draft202012Validator(yaml.safe_load(path.read_text()))
-                self.assertIn(field, [list(error.path) for error in validator.iter_errors(yaml.safe_load(instance.read_text()))])
-
     def test_the_example_feeds_every_validator(self):
         # The estate Makefile skips a step without files, so an emptied example layer would pass silently.
         inputs = {
@@ -464,12 +455,8 @@ class Estate(unittest.TestCase):
         index = json.loads(result.stdout)
         self.assertEqual((index["definitions"], [d["code"] for d in index["diagnostics"]]), ({}, ["SL-GIT-001"]))
 
-    def test_make_events_skips_an_empty_estate(self):
-        result = self.make("events", "STRINGLINE=false")
-        self.assertEqual(result.returncode, 0, result.stderr)
-
     def test_make_recipes_are_quiet_unless_verbose(self):
-        quiet, verbose = self.make("events", "STRINGLINE=false"), self.make("events", "STRINGLINE=false", "VERBOSE=1")
+        quiet, verbose = self.make("openapi", "STRINGLINE=false"), self.make("openapi", "STRINGLINE=false", "VERBOSE=1")
         self.assertEqual((quiet.returncode, quiet.stdout), (0, ""))
         self.assertEqual(verbose.returncode, 0, verbose.stderr)
         self.assertIn("shopt -s nullglob", verbose.stdout)
@@ -494,8 +481,7 @@ class Estate(unittest.TestCase):
             script(stand_in / tool, f'#!/bin/sh\necho {tool} "$@" >> {shlex.quote(str(self.tmp / "calls"))}\n')
         result = self.make("install-ci", env={"PATH": f"{stand_in}{os.pathsep}{os.environ['PATH']}"})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.tmp / "calls").read_text(),
-                         f"uv run {OSSIE} python --version\nuvx check-jsonschema@0.40.0 --version\n")
+        self.assertEqual((self.tmp / "calls").read_text(), f"uv run {OSSIE} python --version\n")
 
     @unittest.skipUnless(shutil.which("uv"), "needs uv")
     def test_semantic_runs_from_a_package_in_uvs_cache(self):
@@ -687,7 +673,7 @@ class Estate(unittest.TestCase):
         self.assertNotIn("roadie-sentinel", result.stdout)
         self.assertIn("vacuum", result.stdout)
 
-    def test_contract_recipe_checks_schema_and_breaking_changes_without_lint(self):
+    def test_contract_recipe_checks_breaking_changes(self):
         self.example()
         commit(self.estate)
         jsonschema, datacontract = self.tmp / "jsonschema", self.tmp / "datacontract"
@@ -695,7 +681,7 @@ class Estate(unittest.TestCase):
         script(datacontract, '#!/bin/sh\nprintf "contract: %s\\n" "$*"\ntest "$1" = breaking\n')
         result = self.make("contracts", f"JSONSCHEMA={jsonschema}", f"DATACONTRACT={datacontract}")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertRegex(result.stdout, r"schema: --schemafile \S+/odcs-v3\.2\.0\.json contracts/commerce/orders\.odcs\.yaml")
+        self.assertNotIn("schema:", result.stdout)
         self.assertRegex(result.stdout, r"contract: breaking --no-inline-references \S+ contracts/commerce/orders\.odcs\.yaml")
 
     def test_estate_mk_sets_variables_and_adds_checks(self):
@@ -1234,7 +1220,7 @@ class Estate(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         for name in ("commerce.ossie.yaml", "commerce.ontology.yaml", "commerce.mapping.yaml"):
             self.assertIn(f"Validation PASSED: {name}", result.stdout)
-        self.assertEqual(result.stdout.count("ok -- validation done"), 1)
+        self.assertNotIn("ok -- validation done", result.stdout)
         # Cross-file $ref in ontology.json (AIContext in ossie-schema.json) fails offline.
         ontology = self.estate / "semantic/commerce.ontology.yaml"
         original_ontology = ontology.read_text()
@@ -1249,10 +1235,10 @@ class Estate(unittest.TestCase):
         result = self.make("semantic", env=offline)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("[Schema] concept_mappings -> 0:", result.stdout)
-        # Ontology-only semantic/ runs validate.py directly without invoking check-jsonschema.
+        # Ontology-only semantic/ runs validate.py directly.
         mapping.unlink()
         (self.estate / "semantic/commerce.ossie.yaml").unlink()
-        result = self.make("semantic", "JSONSCHEMA=false", env=offline)
+        result = self.make("semantic", env=offline)
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertIn("Validation PASSED: commerce.ontology.yaml", result.stdout)
 
@@ -1419,14 +1405,16 @@ class Estate(unittest.TestCase):
             found, *_ = check(None)
         self.assertEqual([str(d) for d in found if d.severity == "error"], [])
         # The event schema, the three sink payload schemas and the shared schema, however many fixtures each validates.
-        self.assertEqual(validated.call_count, 5)
+        self.assertEqual(sum(call.kwargs.get("declared", False) for call in validated.call_args_list), 5)
+        self.assertEqual(validated.call_count, 6)  # The event's inlined schema is also checked once.
 
-    def test_make_events_skips_shared_definitions(self):
+    def test_check_treats_shared_definitions_as_payload_schemas(self):
+        self.example()
         shared = self.estate / "events/_shared"
         shared.mkdir()
         (shared / "money.schema.yaml").write_text(
             "$schema: https://json-schema.org/draft/2020-12/schema\n$defs:\n  minor: {type: integer, minimum: 0}\n")
-        result = self.make("events")
+        result = self.check()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_substitutions_stay_inside_the_estate(self):
@@ -1736,7 +1724,7 @@ class Estate(unittest.TestCase):
             "events/commerce/order.placed.v1.schema.yaml: /type: invalid schema: "
             "'objekt' is not valid under any of the given schemas",
             "events/fixtures/commerce/order.placed.v1/cut.json: invalid JSON: Expecting value: line 1 column 13 (char 12)",
-            "sinks/segment_spec.yaml: missing key 'enabled'"])
+            "sinks/segment_spec.yaml: 'enabled' is a required property"])
         (self.estate / "stringline.yaml").write_text(f'stringline: "{PIN}"\n---\norg: acme\n')
         result = self.check()
         self.assertEqual((result.returncode, result.stderr.splitlines()[-1]),
@@ -2272,7 +2260,8 @@ class Estate(unittest.TestCase):
         manifest.write_text(manifest.read_text().replace('org: ""', "org: acme"))
 
         def write(columns):
-            contract.write_text(yaml.safe_dump({"domain": "shop", "name": "orders", "id": "dataset:shop/orders",
+            contract.write_text(yaml.safe_dump({"apiVersion": "v3.2.0", "kind": "DataContract", "version": "1.0.0",
+                                                "domain": "shop", "name": "orders", "id": "dataset:shop/orders",
                                                 "schema": [{"name": "orders", "properties": columns}]}))
 
         def column(name, label=None):
@@ -2312,6 +2301,7 @@ class Estate(unittest.TestCase):
         manifest = self.estate / "stringline.yaml"
         manifest.write_text(manifest.read_text().replace('org: ""', "org: acme"))
         fixed = yaml.safe_dump({
+            "apiVersion": "v3.2.0", "kind": "DataContract", "version": "1.0.0",
             "domain": "shop", "name": "orders", "id": "dataset:shop/orders",
             "schema": [{"name": "orders", "properties": [
                 {"name": "customer_id", "customProperties": [{"property": "personalData", "value": "indirect"}]}
@@ -2963,17 +2953,21 @@ class Estate(unittest.TestCase):
         sinks = self.estate / "sinks"
         crm = (sinks / "crm.yaml").read_text().replace("crm.order.schema.yaml", "shared_bad.schema.yaml")
         (sinks / "crm.yaml").unlink()
-        (sinks / "schemas/shared_bad.schema.yaml").write_text("type: object\nminProperties: -1\n")
-        # A payload schema two sinks name is reported once: as an error if a sink that is not off names it.
+        bad = sinks / "schemas/shared_bad.schema.yaml"
+        # A written schema violation always fails. A reference error still warns when only disabled sinks use it.
         for first, second in (("false", "true"), ("true", "false"), ("false", "false")):
             with self.subTest(first=first, second=second):
                 for name, enabled in (("a_crm", first), ("z_crm", second)):
                     (sinks / f"{name}.yaml").write_text(crm.replace("sink: crm", f"sink: {name}")
                                                         .replace("enabled: true", f"enabled: {enabled}"))
-                result = self.check("--json")
-                self.assertEqual([(d["severity"], d["code"], d["path"]) for d in json.loads(result.stdout)
-                                  if d["file"] == "sinks/schemas/shared_bad.schema.yaml"],
-                                 [("error" if "true" in (first, second) else "warning", "SL-EVT-002", "/minProperties")])
+                for content, expected in (
+                    ("type: object\nminProperties: -1\n", ("error", "SL-EVT-002", "/minProperties")),
+                    ("$ref: '#/$defs/missing'\n", ("error" if "true" in (first, second) else "warning", "SL-EVT-011", "/$ref")),
+                ):
+                    bad.write_text(content)
+                    result = self.check("--json")
+                    self.assertEqual([(d["severity"], d["code"], d["path"]) for d in json.loads(result.stdout)
+                                      if d["file"] == str(bad.relative_to(self.estate))], [expected])
         # A broken file in events/_shared/ is reported once, as an error, also where a sink that is off reads it.
         (self.estate / "events/_shared").mkdir()
         (self.estate / "events/_shared/broken.schema.yaml").write_text("a: [\n")
@@ -3078,7 +3072,8 @@ class Estate(unittest.TestCase):
             with self.subTest(error):
                 for file, text in originals.items():
                     file.write_text(edits.get(file, text))
-                self.assertEqual(self.checked()[0], [f"SL-READ-005 {error}"])
+                found = self.checked()[0]
+                self.assertEqual([item for item in found if not item.startswith("SL-CON-006 ")], [f"SL-READ-005 {error}"])
 
     def test_yaml_numbers_read_as_main_reads_them(self):
         self.example()
@@ -3099,14 +3094,16 @@ class Estate(unittest.TestCase):
         contract, sink = self.estate / "contracts/commerce/orders.odcs.yaml", self.estate / "sinks/crm.yaml"
         service = self.estate / "services/commerce.checkout/catalog-info.yaml"
         contract_text, service_text, sink_text = contract.read_text(), service.read_text(), sink.read_text()
-        column = "SL-READ-005 contracts/commerce/orders.odcs.yaml:schema[0].properties[1]: physicalType has no strict JSON form: "
+        column = "SL-CON-006 contracts/commerce/orders.odcs.yaml: /schema/0/properties/1/physicalType: fails type: \"string\""
+        unevaluated = ("SL-CON-006 contracts/commerce/orders.odcs.yaml: /schema/0/properties/1: "
+                       "Unevaluated properties are not allowed ('customProperties', 'name' were unexpected)")
         component, api = service_text.split("---\n")
         before = "{name: customer_id, logicalType: string, physicalType: STRING,"
         cases = [
             ({contract: contract_text.replace(before, before.replace("STRING", "{1: STRING, mode: NULLABLE}"))},
-             [column + "key 1 is not a string"]),
-            ({contract: contract_text.replace(before, before.replace("STRING,", ".nan,"))}, [column + "nan is not a finite number"]),
-            ({contract: contract_text.replace(before, before.replace("STRING,", "[-.inf],"))}, [column + "-inf is not a finite number"]),
+             [unevaluated, column]),
+            ({contract: contract_text.replace(before, before.replace("STRING,", ".nan,"))}, [unevaluated, column]),
+            ({contract: contract_text.replace(before, before.replace("STRING,", "[-.inf],"))}, [unevaluated, column]),
             ({service: service_text.replace("lifecycle: production", "lifecycle: 2026-01-01", 1)},
              ["SL-READ-005 services/commerce.checkout/catalog-info.yaml:doc[1].spec: "
               "lifecycle has no strict JSON form: datetime.date(2026, 1, 1) is not JSON"]),
@@ -3121,7 +3118,7 @@ class Estate(unittest.TestCase):
         contract.write_text(contract_text)
         service.write_text(service_text)
         # YAML reads off as false, so the sink is disabled; a string is no boolean and exports nothing.
-        for value, errors in (("off", []), ('"off"', ["SL-READ-005 sinks/crm.yaml:enabled: must be true or false"])):
+        for value, errors in (("off", []), ('"off"', ['SL-SNK-022 sinks/crm.yaml: /enabled: fails type: "boolean"'])):
             with self.subTest(value):
                 sink.write_text(sink_text.replace("enabled: true", f"enabled: {value}"))
                 found, exported = self.checked()
@@ -3137,11 +3134,11 @@ class Estate(unittest.TestCase):
             ({event: originals[event].replace("  status: active\n", "  status: deprecated\n")}, [major]),
             ({event: originals[event].replace("  status: active\n", "")}, [major]),
             ({contract: originals[contract].replace("status: active", "status: [retired]")},
-             ["SL-READ-005 contracts/commerce/orders.odcs.yaml:status: must be a string"]),
+             ['SL-CON-006 contracts/commerce/orders.odcs.yaml: /status: fails type: "string"']),
             ({service: originals[service].replace("lifecycle: production", "lifecycle: [production]", 1)},
              ["SL-READ-005 services/commerce.checkout/catalog-info.yaml:doc[1].spec.lifecycle: must be a string"]),
             ({contract: originals[contract].replace("\nstatus: active\n", "\nstatus: null\n")},
-             ["SL-READ-005 contracts/commerce/orders.odcs.yaml:status: must be a string"]),
+             ['SL-CON-006 contracts/commerce/orders.odcs.yaml: /status: fails type: "string"']),
             ({service: originals[service].replace("lifecycle: production", "lifecycle: null", 1)},
              ["SL-READ-005 services/commerce.checkout/catalog-info.yaml:doc[1].spec.lifecycle: must be a string"]),
             ({contract: originals[contract].replace("\nstatus: active\n", "\n")}, []),
@@ -3532,8 +3529,10 @@ class Estate(unittest.TestCase):
             {"file": "sinks/schemas/segment_spec.order_completed.schema.yaml", "path": "/$ref", "code": "SL-EVT-011",
              "severity": "error", "message": "$ref #/$defs/not_here: sinks/schemas/segment_spec.order_completed.schema.yaml "
                                              "has nothing at /$defs/not_here"},
-            {"file": "sinks/zzz.yaml", "path": None, "code": "SL-READ-003", "severity": "error",
-             "message": "missing key 'enabled'"},
+            {"file": "sinks/zzz.yaml", "path": "", "code": "SL-SNK-022", "severity": "error",
+             "message": "'enabled' is a required property"},
+            {"file": "sinks/zzz.yaml", "path": "", "code": "SL-SNK-022", "severity": "error",
+             "message": "'name_transform' is a required property"},
         ]
         result = self.check("--json")
         self.assertEqual((result.returncode, result.stderr), (1, ""))
@@ -3742,7 +3741,7 @@ class Estate(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         # Names stay strings, and event IDs and file names keep their grammar.
         event.write_text(event.read_text().replace("  a/b~c:", "  1:"))
-        (self.estate / "events/commerce/cart-item.added.v1.schema.yaml").write_text("{}\n")
+        (self.estate / "events/commerce/cart-item.added.v1.schema.yaml").write_text(event.read_text())
         self.assertEqual(self.errors(self.check()), [
             "events/commerce/cart-item.added.v1.schema.yaml: expected <entity>.<action>.v<major>.schema.yaml",
             f"{name}: /properties: property names must be strings; quote each key (YAML reads unquoted 1, on and null as "
@@ -3855,7 +3854,10 @@ class Estate(unittest.TestCase):
         shared = self.estate / "events/_shared.schema.yaml"
         shared.write_text(shared.read_text().replace("minLength: 1}", "minLength: -1}", 1))
         os.chdir(self.estate)
-        with mock.patch.object(checker, "written", lambda path, read: {}):
+        def schema_problems(schema, *, declared=False):
+            return () if declared else schema_errors(schema)
+
+        with mock.patch.object(checker, "schema_errors", schema_problems):
             found, *_ = check(None)
         self.assertEqual([(d.code, d.file, d.path, d.message) for d in found if d.severity == "error"], [
             ("SL-EVT-002", name, None, "invalid schema: -1 is less than the minimum of 0 (at /properties/order_id/minLength "
@@ -4029,14 +4031,14 @@ class Estate(unittest.TestCase):
         # A stand-in for each validator prints every file it is handed.
         tool = self.tmp / "tool"
         script(tool, '#!/bin/sh\nfor arg; do if [ -f "$arg" ]; then cat "$arg"; fi; done\n')
-        tools = [f"{variable}={tool}" for variable in ("JSONSCHEMA", "VACUUM", "DATACONTRACT")]
-        result = self.make("events", *tools)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        tools = [f"{variable}={tool}" for variable in ("VACUUM", "DATACONTRACT")]
+        result = self.make("stringline", *tools)
+        self.assertEqual(result.returncode, 2, result.stderr)
         self.assertNotIn("U0VDUkVU", result.stdout + result.stderr)
         # A file that resolves outside the estate fails its step before any tool reads it.
         outside = self.tmp / "outside.yaml"
         outside.write_text("type: SENTINEL\n")
-        for target, link in (("events", "events/_shared/linked.schema.yaml"), ("events", "sinks/linked.yaml"),
+        for target, link in (("stringline", "events/_shared/linked.schema.yaml"), ("stringline", "sinks/linked.yaml"),
                              ("contracts", "contracts/commerce/linked.odcs.yaml"),
                              ("semantic", "semantic/linked.ossie.yaml"), ("semantic", "semantic/linked.ontology.yaml"),
                              ("semantic", "semantic/linked.mapping.yaml"), ("policy", "policies/linked.cedar"),
@@ -4049,7 +4051,8 @@ class Estate(unittest.TestCase):
                 path.unlink()
                 self.assertEqual(result.returncode, 2, result.stdout)
                 self.assertNotIn("SENTINEL", result.stdout + result.stderr)
-                self.assertIn(f"{link} resolves outside the estate or to no file; no check reads it", result.stderr)
+                self.assertIn(link, result.stderr)
+                self.assertIn("outside the estate", result.stderr)
         # So does a file a step always reads, once a tool would read it.
         for target, link in (("policy", "policies/schema.cedarschema"), ("agent-map", "AGENTS.md")):
             with self.subTest(link):
@@ -4616,20 +4619,18 @@ class Link(unittest.TestCase):
         sink.write_text(sink.read_text().replace("fixtures: [sinks/fixtures/crm/order.basic]", f"fixtures: [{outside}]"))
         self.link(commit(self.source, "outside"))
         result = self.sync()
-        self.assertKeeps(result, "SL-SYNC-003", "does not check clean, so it has no export: SL-SYNC-002 in "
-                         "(name not shown)\n")
+        self.assertKeeps(result, "SL-SYNC-003", "does not check clean, so it has no export: SL-SNK-022 in sinks/crm.yaml")
         self.assertNotIn(str(outside), result.stderr)
         # A sink that is off reads nothing outside the estate either: the refusal stays an error, for a fixture pair
         # and for a payload schema.
         reads_outside = sink.read_text()
         sink.write_text(reads_outside.replace("enabled: true", "enabled: false"))
         self.link(commit(self.source, "outside, off"))
-        self.assertKeeps(self.sync(), "SL-SYNC-003", "does not check clean, so it has no export: SL-SYNC-002 in "
-                         "(name not shown)\n")
+        self.assertKeeps(self.sync(), "SL-SYNC-003", "does not check clean, so it has no export: SL-SNK-022 in sinks/crm.yaml")
         sink.write_text(sink.read_text().replace(f"fixtures: [{outside}]", "fixtures: [sinks/fixtures/crm/order.basic]")
                         .replace("sinks/schemas/crm.order.schema.yaml", "../outside.schema.yaml"))
         self.link(commit(self.source, "outside schema, off"))
-        self.assertKeeps(self.sync(), "SL-SYNC-003", "does not check clean, so it has no export: SL-SYNC-002")
+        self.assertKeeps(self.sync(), "SL-SYNC-003", "does not check clean, so it has no export: SL-SNK-022 in sinks/crm.yaml")
         sink.write_text(reads_outside)
         # An estate that does not check clean at the pin has no export.
         sink.write_text(sink.read_text().replace(f"fixtures: [{outside}]", "fixtures: [sinks/fixtures/crm/order.basic]")
@@ -4897,7 +4898,7 @@ class Link(unittest.TestCase):
         sink.write_text(sink.read_text().replace("sinks/schemas/segment_spec.order_completed.schema.yaml",
                                                  "../../docs/CODEOWNERS"))
         self.link(estate={"url": mono.as_uri(), "rev": commit(mono, "owner file as schema"), "path": "hubs/data"})
-        self.assertKeeps(self.sync(), "SL-SYNC-003", "does not check clean, so it has no export: SL-SYNC-002")
+        self.assertKeeps(self.sync(), "SL-SYNC-003", "does not check clean, so it has no export: SL-SNK-022 in sinks/segment_spec.yaml")
 
     def test_a_schema_that_inlines_a_hidden_shared_file_locks_nothing(self):
         self.assertEqual(self.sync().returncode, 0)

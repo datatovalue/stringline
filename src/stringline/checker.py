@@ -2,6 +2,7 @@
 from collections import defaultdict
 import contextlib
 import fnmatch
+from importlib.resources import files
 import json
 import math
 import os
@@ -10,12 +11,15 @@ import re
 import subprocess
 
 import yaml
+from jsonschema import validators
+from referencing import Registry
 
 from . import __version__
 from .diagnostics import (Diagnostic, EstateLoader, Invalid, SafeLoader, Unreadable, as_mapping, place, reason,
                           yaml_problem)
 from .event_schema import (LABELS, SHARED_DIR, annotation, asserted, compatibility, envelope, escaped, lowered, names_in,
-                           resolved, same, schema_errors, schemas_at, segments, shared, stray, validate, written)
+                           pattern_keyword, pointer, resolved, rule, same, schema_errors, schemas_at, segments,
+                           shared, stray, validate, written)
 
 PIN = ".".join(__version__.split(".")[:2])
 
@@ -49,6 +53,22 @@ ABSENT = object()
 # names. A field or a key may hold any text, a URL or a sentence, which is never printed.
 PLAIN = "[A-Za-z0-9_$][A-Za-z0-9_.$-]{0,63}"
 QUOTED = re.compile(f"{PLAIN}|(?:/{PLAIN}){{1,8}}")
+
+DATA = files("stringline") / "data"
+
+
+def packaged_validator(name):
+    text = (DATA / name).read_text()
+    schema = json.loads(text) if name.endswith(".json") else yaml.safe_load(text)
+    dialect = validators.validator_for(schema)
+    validator = validators.extend(dialect, {"pattern": pattern_keyword})
+    return validator(schema, format_checker=dialect.FORMAT_CHECKER, registry=Registry())
+
+
+EVENT_META = packaged_validator("meta/x-event.meta.schema.yaml")
+SINK_PROFILE = packaged_validator("meta/sink.meta.schema.yaml")
+ODCS = packaged_validator("vendor/odcs-v3.2.0.json")
+OSSIE = packaged_validator("vendor/ossie/core-spec/ossie-schema.json")
 
 
 def reference(target):
@@ -387,12 +407,24 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         if not condition:
             report(code, file, message, path)
 
-    def named(file, at, value):
+    def schema_violations(validator, doc, file, code, sharper=None):
+        """Report all failing instance pointers. Return the errors for callers that need to guard traversal."""
+        try:
+            errors = sorted(validator.iter_errors(doc), key=lambda error: pointer(error.absolute_path))
+        except RecursionError:
+            report(code, file, "cannot validate a recursive or deeply nested document", "")
+            return None
+        for error in errors:
+            if not sharper or not sharper(error):
+                report(code, file, rule(error), pointer(error.absolute_path))
+        return errors
+
+    def named(file, at, value, *, off=None):
         """Whether value is a non-empty string, else report it at at: YAML reads unquoted on, no and 010 as other types."""
         if isinstance(value, (bool, int, float)):
-            report("SL-READ-005", file, f"must be a string; quote it (YAML reads {value!r})", at)
+            report("SL-READ-005", file, f"must be a string; quote it (YAML reads {value!r})", at, off=off)
         elif not (isinstance(value, str) and value):
-            report("SL-READ-005", file, "must be a non-empty string", at)
+            report("SL-READ-005", file, "must be a non-empty string", at, off=off)
         return isinstance(value, str) and bool(value)
 
     def exported(file, at, values):
@@ -416,7 +448,8 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             yield
         except Invalid as error:
             # An error in a shared schema is its own, also where a sink that is off reads it: it is reported once.
-            report(error.code, error.file or path, str(error), error.path or (None if error.file else at),
+            report(error.code, error.file or path, str(error), error.path if error.path is not None else
+                   (None if error.file else at),
                    off=False if error.file and shared(Path(error.file)) else None)
         except yaml.YAMLError as error:
             report("SL-READ-001", path, yaml_problem(error), at)
@@ -518,19 +551,27 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             report(code, path, message, at)
 
     # Shared schemas that report their own errors, so a schema that inlines one need not.
-    broken = set()
+    broken = {}
 
-    def unusable(path, schema):
+    def written_errors(path, schema):
+        errors = list(schema_errors(schema, declared=True))
+        for at, message in errors:
+            report("SL-EVT-002", path, message, at or None)
+        return errors
+
+    def read_schema(path):
+        if path in broken:
+            at, message = broken[path][0]
+            raise Invalid(message, str(path), "SL-EVT-002", at or None)
+        return read(path)
+
+    def unusable(path, schema, raw):
         """Report why a resolved schema cannot validate payloads, located in the file as written; True if it cannot.
         Should no file as written show the error, it is reported where it appears once the $refs are inlined."""
-        errors = list(schema_errors(schema))
+        errors = list(schema_errors(schema)) if schema != raw else []
         if not errors:
             return False
-        own = list(schema_errors(written(path, read)))
-        for at, message in own:
-            report("SL-EVT-002", path, message, at)
-        if not own and not broken:
-            at, message = errors[0]
+        for at, message in errors:
             report("SL-EVT-002", path, f"{message} (at {at or '/'} once its $refs are inlined)")
         return True
 
@@ -539,16 +580,20 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     live = set()
 
     def payload_schema(name):
-        """Load and validate a sink payload schema once; None if it cannot be read or validate payloads, reported once:
-        as an error if a sink that is not off names it, else as a warning."""
+        """Check the file as written for every sink. Resolution errors of a schema only disabled sinks use warn."""
         nonlocal sink_off
         if name not in payload_schemas:
             payload_schemas[name] = None
-            off, sink_off = sink_off, sink_off and name not in live
+            off, sink_off = sink_off, False
             try:
                 with reading(name):
-                    schema = resolved(Path(name), read)
-                    payload_schemas[name] = None if unusable(Path(name), schema) else schema
+                    path = Path(name)
+                    if inside_estate(path):
+                        raw = written(path, read)
+                        if not written_errors(path, raw):
+                            sink_off = off and name not in live
+                            schema = resolved(path, read_schema, document=raw)
+                            payload_schemas[name] = None if unusable(path, schema, raw) else schema
             finally:
                 sink_off = off
         return payload_schemas[name]
@@ -886,16 +931,38 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             label(path, field["items"], f"{at}.items")
         return labels[0][1] if len(labels) == 1 and labels[0][1] in LABELS else UNASSESSED
 
+    def contract_shape(error, path, doc):
+        at = list(error.path)
+        if error.validator == "required":
+            return not at and error.message == "'id' is a required property"
+        if error.validator != "type":
+            return False
+        if at in (["domain"], ["name"], ["id"], ["schema"]):
+            return True  # SL-CON-001 and SL-CON-002 already require the path identity and exactly one table.
+        if len(at) == 5 and at[:3] == ["schema", 0, "properties"] and at[4] in ("name", "physicalName"):
+            return not named(path, f"schema[0].properties[{at[3]}].{at[4]}", error.instance)
+        if (len(at) == 3 and at[0] == "servers" and at[2] in ("project", "dataset") and
+                doc["servers"][at[1]].get("type") == "bigquery"):
+            return not named(path, f"servers[{at[1]}].{at[2]}", error.instance)
+        return False
+
     for path in visible("contracts/*/*.odcs.yaml"):
         ns, name = path.parent.name, path.name.removesuffix(".odcs.yaml")
         id_ = f"dataset:{ns}/{name}"
         define(path, id_)
         with reading(path):
-            doc = as_mapping(load(path), "the document")
-            require((doc.get("domain"), doc.get("name"), doc.get("id")) == (ns, name, id_), "SL-CON-001", path,
-                    f"ODCS domain, name and id must match {id_}")
-            tables = doc.get("schema")
-            require(isinstance(tables, list) and len(tables) == 1, "SL-CON-002", path, "expected one ODCS schema object")
+            if not inside_estate(path):
+                continue
+            doc = load(path)
+            tables = doc.get("schema") if isinstance(doc, dict) else None
+            if isinstance(doc, dict):
+                require((doc.get("domain"), doc.get("name"), doc.get("id")) == (ns, name, id_), "SL-CON-001", path,
+                        f"ODCS domain, name and id must match {id_}")
+                require(isinstance(tables, list) and len(tables) == 1, "SL-CON-002", path,
+                        "expected one ODCS schema object")
+            errors = schema_violations(ODCS, doc, path, "SL-CON-006", lambda error: contract_shape(error, path, doc))
+            if errors is None or errors:
+                continue
             if isinstance(tables, list) and len(tables) == 1:
                 table, columns, matched, unnamed = as_mapping(tables[0], "schema[0]"), [], {}, False
                 previous = base_column_labels(path) if str(path) in contract_history else {}
@@ -923,12 +990,8 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 contract_rows.append((id_, columns))
                 # BigQuery first: other server types have no address yet.
                 physical, located = table.get("physicalName", table["name"]), set()
-                servers = doc.get("servers", [])
-                if not isinstance(servers, list):
-                    raise Invalid("servers must be a list", code="SL-READ-005", path="servers")
-                for k, server in enumerate(servers):
+                for k, server in enumerate(doc.get("servers", [])):
                     at = f"servers[{k}]"
-                    server = as_mapping(server, at, path=at)
                     if server.get("type") == "bigquery" and all([
                             named(path, f"{at}.project", server["project"]),
                             named(path, f"{at}.dataset", server["dataset"]),
@@ -955,15 +1018,20 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     for path in (path for path in documents if path.name.endswith(".ossie.yaml")):
         ns = path.name.removesuffix(".ossie.yaml")
         # Every ID the model derives starts with the file name, so one that is no namespace is the one problem.
-        if not re.fullmatch(NS, ns):
+        canonical_ns = re.fullmatch(NS, ns)
+        if not canonical_ns:
             report("SL-SEM-001", path, f"{ns} is not a namespace ({NS}); name the file semantic/<namespace>.ossie.yaml "
                    "and the model after its namespace")
-            continue
         with reading(path):
             if not inside_estate(path):
                 continue
-            doc = as_mapping(load(path), "the document")
-            require(doc.get("name") == ns, "SL-SEM-001", path, f"Ossie model name must match {ns}")
+            doc = load(path)
+            if canonical_ns and isinstance(doc, dict) and "name" in doc:
+                require(doc["name"] == ns, "SL-SEM-001", path, f"Ossie model name must match {ns}")
+            errors = schema_violations(OSSIE, doc, path, "SL-SEM-002",
+                                       lambda error: canonical_ns and error.validator == "type" and list(error.path) == ["name"])
+            if errors is None or errors or not canonical_ns:
+                continue
 
             def extensions(node, where):
                 """The data of each of node's nonportable extensions that carry this estate's vendor name."""
@@ -1019,10 +1087,17 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                    "a file in events/_shared/")
             continue
         with reading(path):
-            resolved(path, read)
-            for at, message in schema_errors(written(path, read)):
-                broken.add(path)
-                report("SL-EVT-002", path, message, at)
+            raw = written(path, read)
+            if errors := written_errors(path, raw):
+                broken[path] = errors
+            else:
+                resolved(path, read_schema, document=raw)
+    # The former Makefile metaschema step also checked loose schemas and sink payloads that no mapping uses.
+    for path in visible("events/*.schema.yaml"):
+        if not shared(path):
+            with reading(path):
+                if inside_estate(path):
+                    written_errors(path, written(path, read))
     current, folders, majors = set(), set(), defaultdict(set)
     # (file, JSON Pointer, whether the key is a string) of each property name and personal-data label checked: a shared
     # definition is checked once, where it is written.
@@ -1034,6 +1109,11 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         match = EVENT_FILE.fullmatch(path.name)
         require(match, "SL-EVT-001", path, "expected <entity>.<action>.v<major>.schema.yaml")
         if not match:
+            with reading(path):
+                if inside_estate(path):
+                    raw = written(path, read)
+                    written_errors(path, raw)
+                    schema_violations(EVENT_META, raw, path, "SL-EVT-016")
             continue
         name, major = match[1], int(match[2])
         # The ID comes from the path, so references to an event whose schema cannot be read do not dangle.
@@ -1046,10 +1126,40 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         # What the history checks below need, in case this schema cannot be read or checked.
         schema, errors, usable, state = None, False, None, None
         with reading(path):
+            if not Path(os.path.realpath(path)).is_relative_to(Path.cwd()):
+                raise Invalid("resolves outside the estate", code="SL-READ-004")
+            raw = written(path, read)
+            problems = written_errors(path, raw)
+            errors = bool(problems)
+            if not isinstance(raw, dict):
+                if errors:
+                    at, message = problems[0]
+                    raise Invalid(message, str(path), "SL-EVT-002", at or None)
+                raise Invalid("an event needs an object with an x-event block", code="SL-EVT-016", path="")
+            meta = raw.get("x-event")
+            schema_violations(EVENT_META, raw, path, "SL-EVT-016", lambda error:
+                              list(error.path) == ["x-event", "status"] or
+                              list(error.path) == ["x-event"] and error.validator == "required"
+                              and error.message == "'status' is a required property")
+            if isinstance(meta, dict):
+                state = meta.get("status")
+                require(state in ("draft", "active", "retired"), "SL-EVT-013", path,
+                        "must be draft, active or retired", "x-event.status")
             # Each schema the event inlines, where it is written: its own and the shared definitions it reaches.
             reached = []
-            schema = as_mapping(resolved(path, read, visit=lambda *node: reached.append(node)), "the schema")
-            errors = unusable(path, schema)
+            if not errors:
+                schema = resolved(path, read_schema, visit=lambda *node: reached.append(node), document=raw)
+                errors = unusable(path, schema, raw)
+            else:
+                # Naming, references and fixture parsing still give useful diagnostics against an invalid schema.
+                schema = raw
+                with reading(path):
+                    try:
+                        resolved(path, read_schema, visit=lambda *node: reached.append(node), document=raw)
+                    except Invalid as error:
+                        if not (error.code == "SL-EVT-002" and error.file == str(path) and
+                                any(at == error.path for at, _ in problems)):
+                            raise
             title = schema.get("title")
             canonical = f"{ns}.{name}"
             require(title == canonical, "SL-EVT-003", path, f"title must be {canonical}")
@@ -1063,16 +1173,14 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             usable = None if errors else schema
             events[id_][major] = title, usable
             event_files[id_, major] = path
-            meta = as_mapping(schema.get("x-event", {}), "x-event")
+            meta = meta if isinstance(meta, dict) else {}
             for field, kind in (("owner", OWNER), ("producer", "component"), ("concept", "concept")):
-                link(path, f"x-event.{field}", meta.get(field), kind)
+                if isinstance(meta.get(field), str):
+                    link(path, f"x-event.{field}", meta[field], kind)
             concept = meta.get("concept")
             if isinstance(concept, str) and concept in concepts:
                 require(concepts[concept].get("type") == "EntityType", "SL-ONT-007", path,
                         "an event concept must be an EntityType", "x-event.concept")
-            state = meta.get("status")
-            require(state in ("draft", "active", "retired"), "SL-EVT-013", path, "must be draft, active or retired",
-                    "x-event.status")
             event_facts[id_][major] = {"file": str(path), "title": title, "owner": meta.get("owner"),
                                        "producer": meta.get("producer"), "status": meta.get("status")}
 
@@ -1084,7 +1192,8 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                     names_checked.add((str(file), at, True))
                     require(node["x-personal-data"] in LABELS, "SL-EVT-015", file,
                             "x-personal-data must be none, indirect or direct", at)
-                for prop in node.get("properties", {}):
+                properties = node.get("properties", {})
+                for prop in properties if isinstance(properties, dict) else ():
                     # A key that is no string is reported at the map, as its text may match a string key's.
                     at = f"{where}/properties" + (f"/{escaped(prop)}" if isinstance(prop, str) else "")
                     if (str(file), at, isinstance(prop, str)) not in names_checked:
@@ -1173,7 +1282,13 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     profiles = {}
     for path in visible("sinks/*.yaml"):
         with reading(path):
-            profile = profiles[path] = as_mapping(load(path), "the document")
+            if not inside_estate(path):
+                continue
+            profile = load(path)
+            if not isinstance(profile, dict):
+                schema_violations(SINK_PROFILE, profile, path, "SL-SNK-022")
+                continue
+            profiles[path] = profile
             mappings = profile.get("mappings", [])
             if profile.get("enabled") is not False and isinstance(mappings, list):
                 live.update(m["payload_schema"] for m in mappings if isinstance(m, dict) and "payload_schema" in m
@@ -1183,18 +1298,19 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         """Whether fields, at at in a sink profile, is a non-empty list of distinct [first, target] pairs of names; what
         is not is reported."""
         if not (isinstance(fields, list) and fields):
-            report("SL-READ-005", file, f"must be a non-empty list of [{first}, target] pairs", at)
+            report("SL-READ-005", file, f"must be a non-empty list of [{first}, target] pairs", at, off=False)
             return False
         readable = True
         for j, pair in enumerate(fields):
             if not (isinstance(pair, list) and len(pair) == 2):
-                report("SL-READ-005", file, f"must be a [{first}, target] pair", f"{at}[{j}]")
+                report("SL-READ-005", file, f"must be a [{first}, target] pair", f"{at}[{j}]", off=False)
                 readable = False
-            elif not all([named(file, f"{at}[{j}][{k}]", part) for k, part in enumerate(pair)]):
+            elif not all([named(file, f"{at}[{j}][{k}]", part, off=False) for k, part in enumerate(pair)]):
                 readable = False
             else:
                 # The pair is not printed: a field may hold any text.
-                require(pair not in fields[:j], "SL-READ-005", file, f"repeats {at}[{fields.index(pair)}]", f"{at}[{j}]")
+                if pair in fields[:j]:
+                    report("SL-READ-005", file, f"repeats {at}[{fields.index(pair)}]", f"{at}[{j}]", off=False)
         return readable
 
     # The event majors that sinks copy from, each $ref kept apart from the keywords beside it: merged, a label beside
@@ -1248,29 +1364,74 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     for path, profile in profiles.items():
         sink_off = False
         with reading(path):
+            def sharper(error):
+                at = list(error.path)
+                key = error.validator
+                if at == ["sink"] or not at and error.message == "'sink' is a required property":
+                    # The name must match the filename, which may itself need the schema's pattern check.
+                    return profile.get("sink") != path.stem
+                if at[:1] != ["mappings"] or len(at) < 2:
+                    return False
+                mapping = profile["mappings"][at[1]]
+                if not isinstance(mapping, dict):
+                    return False
+                if key == "oneOf" and len(at) == 2:
+                    return True  # SL-SNK-013 identifies the conflicting inputs.
+                reads_event = "event" in mapping
+                if reads_event == ("dataset" in mapping):
+                    return False
+                if len(at) == 3 and at[2] == "name":
+                    return True  # named() can explain when YAML turned a name into a number or boolean.
+                if not isinstance(mapping.get("name"), str) or not mapping["name"]:
+                    return False
+                if not reads_event:
+                    return "fields" in mapping and len(at) >= 3 and at[2] in ("dataset", "fields")
+                major = mapping.get("major")
+                if (len(at) == 3 and at[2] == "major" or len(at) == 2 and
+                        error.message == "'major' is a dependency of 'event'"):
+                    return type(major) is not int or major < 1
+                if not isinstance(mapping["event"], str) or type(major) not in (int, type(None)):
+                    return False
+                if len(at) == 2:
+                    return error.message == "'fixtures' is a required property"
+                return at[2] == "fields" or at[2] == "fixtures" and key == "minItems"
+
+            violations = schema_violations(SINK_PROFILE, profile, path, "SL-SNK-022", sharper)
+            if violations is None:
+                continue
             # A sink that is off gets every check; enabled: false keeps it out of the export alone.
             sink_off = profile.get("enabled") is False
-            require(profile.get("sink") == path.stem, "SL-SNK-001", path, "sink must match filename")
+            if profile.get("sink") != path.stem:
+                malformed = any(list(error.path) == ["sink"] or
+                                not error.path and error.message == "'sink' is a required property" for error in violations)
+                report("SL-SNK-001", path, "sink must match filename", off=False if malformed else None)
+            invalid_paths = {tuple(error.path) for error in violations if error.validator in ("pattern", "type")}
             # What a sink changed while it was off was a warning, so turning it on is what a reviewer sees.
             if str(path) in was_off and profile.get("enabled") is True:
                 report("SL-EVO-008", path, "was off at the merge base (enabled: false); turning a sink on requires "
                        "schema-change-reviewed", "enabled")
             # The names each mapped event gets; one event may map several majors while they run side by side.
             mapped, keys, rows, copying = {}, set(), [], False
-            for i, mapping in enumerate(profile.get("mappings", [])):
+            mappings = profile.get("mappings", [])
+            if not isinstance(mappings, list):
+                continue
+            for i, mapping in enumerate(mappings):
                 with reading(path, f"mappings[{i}]"):
-                    mapping = as_mapping(mapping, "the mapping")
+                    if not isinstance(mapping, dict):
+                        continue
                     # The [source, target] pairs an event mapping copies, and whether its event major was draft at
                     # the merge base.
                     copies, draft = [], False
                     if ("event" in mapping) == ("dataset" in mapping):
-                        report("SL-SNK-013", path, f"mappings[{i}] needs either event or dataset")
+                        report("SL-SNK-013", path, f"mappings[{i}] needs either event or dataset", off=False)
                         continue
-                    if not named(path, f"mappings[{i}].name", mapping["name"]):
+                    if "name" not in mapping or not named(path, f"mappings[{i}].name", mapping["name"], off=False):
                         continue
                     if "dataset" in mapping:
+                        if "fields" not in mapping:
+                            continue
                         dataset, name, fields = mapping["dataset"], mapping["name"], mapping["fields"]
-                        readable = named(path, f"mappings[{i}].dataset", dataset)
+                        readable = named(path, f"mappings[{i}].dataset", dataset, off=False)
                         if readable:
                             link(path, f"mappings[{i}].dataset", dataset, "dataset")
                         if not listed(path, f"mappings[{i}].fields", fields, "column") or not readable:
@@ -1292,10 +1453,12 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                                      "implemented_by": mapping.get("implemented_by"), "fields": sorted(fields)})
                     else:
                         event, major = mapping["event"], mapping.get("major")
-                        link(path, f"mappings[{i}].event", event, "event")
                         if type(major) is not int or major < 1:
-                            report("SL-SNK-002", path, f"mappings[{i}] needs major, the event major it maps")
-                        elif event in majors and major not in majors[event]:
+                            report("SL-SNK-002", path, f"mappings[{i}] needs major, the event major it maps", off=False)
+                        if not isinstance(event, str) or type(major) not in (int, type(None)):
+                            continue
+                        link(path, f"mappings[{i}].event", event, "event")
+                        if type(major) is int and major >= 1 and event in majors and major not in majors[event]:
                             report("SL-SNK-003", path, f"mappings[{i}] maps {event} v{major}, which no events/ file declares")
                         require(("event", event, major) not in keys, "SL-SNK-004", path, f"duplicate explicit mapping for {event}")
                         keys.add(("event", event, major))
@@ -1347,11 +1510,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                     if "implemented_by" in mapping:
                         link(path, f"mappings[{i}].implemented_by", mapping["implemented_by"], "component")
                     output_file = mapping.get("payload_schema")
-                    if "payload_schema" not in mapping:
-                        report("SL-READ-003", path, "missing key 'payload_schema'", f"mappings[{i}]")
-                    elif not (isinstance(output_file, str) and output_file):
-                        report("SL-READ-005", path, f"payload_schema must be a file path (got {output_file!r})",
-                               f"mappings[{i}].payload_schema")
+                    if ("mappings", i, "payload_schema") in invalid_paths:
                         output_file = None
                     # A mapping whose event major was draft at the merge base may change what it sends freely.
                     if sink_history and not draft:
@@ -1368,10 +1527,15 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                                    "schema change requires schema-change-reviewed", f"mappings[{i}].payload_schema")
                         compared[output_file] = compared.get(output_file, True) and sink_off
                     pairs = mapping.get("fixtures", [])
-                    require(pairs, "SL-SNK-005", path, f"mappings[{i}] lacks a fixture pair")
+                    if "event" in mapping and isinstance(pairs, list) and not pairs:
+                        report("SL-SNK-005", path, f"mappings[{i}] lacks a fixture pair", off=False)
+                    if not isinstance(pairs, list):
+                        continue
                     # The sources some fixture pair of this mapping holds.
                     held = set()
-                    for pair in pairs:
+                    for j, pair in enumerate(pairs):
+                        if ("mappings", i, "fixtures", j) in invalid_paths:
+                            continue
                         input_file, expected_file = (Path(pair) / name for name in ("input.json", "expected.json"))
                         if not (input_file.is_file() and expected_file.is_file()):
                             report("SL-SNK-005", path, f"mappings[{i}] lacks a fixture pair at {pair}")
@@ -1420,16 +1584,19 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 isinstance(mapping, dict) and "dataset" in mapping for mapping in profile["mappings"])
             selected = profile.get("events", [] if reads_datasets else "all")
             if selected != "all":
+                if not isinstance(selected, list) or not all(isinstance(target, str) for target in selected):
+                    continue
                 for i, target in enumerate(selected):
                     link(path, f"events[{i}]", target, "event")
-            if not isinstance(profile["enabled"], bool):
-                report("SL-READ-005", path, "must be true or false", "enabled")
+            if not isinstance(profile.get("enabled"), bool):
                 continue
             if profile["enabled"]:
                 sink_rows += rows
             if selected == [] and not mapped:
                 continue  # the profile maps no events, so it names none
-            mode, constraints = profile["name_transform"], as_mapping(profile.get("constraints", {}), "constraints")
+            mode, constraints = profile.get("name_transform"), profile.get("constraints", {})
+            if not isinstance(mode, str) or not isinstance(constraints, dict):
+                continue
             seen = {}
             for event in sorted(events if selected == "all" else set(selected) | mapped.keys()):
                 if event not in events:
@@ -1453,6 +1620,8 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 for name in names:
                     # The names are not printed: a name_transform may hold any text.
                     limit = constraints.get("max_name", len(name))
+                    if not isinstance(limit, (int, float)):
+                        continue
                     require(len(name) <= limit, "SL-SNK-010", path,
                             f"the name {event} maps to has {len(name)} characters, over max_name {limit}")
                     previous = seen.setdefault(name, event)
@@ -1514,6 +1683,9 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 if len(shown) < len(changes) or not changes and not same(asserted(old), asserted(new)):
                     report("SL-EVO-007", name, "changed in more than descriptions and other annotations" + needs)
     sink_off = False
+    for path in visible("sinks/schemas/*.schema.yaml"):
+        if str(path) not in payload_schemas:
+            payload_schema(str(path))
     # A payload schema a mapping named at the merge base may not disappear either; whether each sink that named it
     # is off now.
     gone = defaultdict(list)

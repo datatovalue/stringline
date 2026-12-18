@@ -13,6 +13,9 @@ history:
     properties:
       customer_id: {type: string, x-personal-data: indirect}
   contracts/commerce/customers.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
     id: dataset:commerce/customers
     domain: commerce
     name: customers
@@ -34,6 +37,9 @@ files:
     properties:
       customer_id: {type: string, x-personal-data: direct}
   contracts/commerce/customers.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
     id: dataset:commerce/customers
     domain: commerce
     name: customers

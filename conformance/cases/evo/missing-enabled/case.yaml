@@ -12,4 +12,4 @@ files:
 expect:
   exit: 1
   diagnostics:
-    - {code: SL-READ-003, path: sinks/log.yaml}
+    - {code: SL-SNK-022, path: sinks/log.yaml, field: ''}

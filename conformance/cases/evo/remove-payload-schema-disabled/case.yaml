@@ -10,7 +10,7 @@ history:
   sinks/fixtures/off/basic/expected.json: |
     {"order_id": "ord_1"}
   sinks/off.yaml: |
-    sink: off
+    sink: "off"
     enabled: false
     name_transform: explicit
     events: [event:commerce/order.placed]
@@ -23,7 +23,7 @@ history:
 files:
   sinks/schemas/off.order.schema.yaml: null
   sinks/off.yaml: |
-    sink: off
+    sink: "off"
     enabled: false
     name_transform: explicit
     events: []

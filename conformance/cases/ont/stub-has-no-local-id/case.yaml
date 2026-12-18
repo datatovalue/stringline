@@ -7,9 +7,17 @@ files:
     concepts:
       - {name: Order, type: EntityType, annotations: {x-acme-concept: concept:commerce/order}}
   semantic/shop.ossie.yaml: |
+    version: 0.3.0.dev0
     name: shop
+    datasets:
+      - name: orders
+        source: {kind: table, identifier: [acme, commerce, orders]}
+        fields: [{name: order_id, expression: {sql: order_id}, datatype: String}]
+        nonportable_extensions:
+          - {vendor_name: acme, data: {dataset: "dataset:commerce/orders"}}
     metrics:
       - name: orders
+        expression: {sql: "count(*)"}
         nonportable_extensions:
           - vendor_name: acme
             data: {owner: group:default/commerce, concept: concept:shop/order}

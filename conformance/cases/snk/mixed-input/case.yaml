@@ -19,3 +19,7 @@ expect:
   diagnostics:
   - code: SL-SNK-013
     path: sinks/segment_spec.yaml
+  - code: SL-SNK-022
+    path: sinks/segment_spec.yaml
+    field: /mappings/0
+    contains: "'fields' is a dependency of 'dataset'"

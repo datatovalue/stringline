@@ -4,6 +4,7 @@ files:
   events/commerce/order.schema.yaml: |
     title: commerce.order.placed
     x-event:
+      category: domain
       owner: group:default/commerce
       producer: component:commerce/checkout
       concept: concept:commerce/order

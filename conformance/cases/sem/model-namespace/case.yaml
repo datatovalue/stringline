@@ -2,7 +2,12 @@ description: An Ossie model file must be named after a valid namespace.
 base: commerce
 files:
   semantic/Bad_NS.ossie.yaml: |
+    version: 0.3.0.dev0
     name: Bad_NS
+    datasets:
+      - name: orders
+        source: {kind: table, identifier: [acme, commerce, orders]}
+        fields: [{name: order_id, expression: {sql: order_id}, datatype: String}]
 expect:
   exit: 1
   diagnostics:

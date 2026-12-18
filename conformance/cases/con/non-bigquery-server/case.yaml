@@ -10,7 +10,7 @@ files:
     id: dataset:shop/orders
     status: active
     servers:
-      - {server: prod, type: snowflake, account: acme}
+      - {server: prod, type: snowflake, account: acme, database: warehouse, schema: shop}
     schema:
       - name: orders
         properties:

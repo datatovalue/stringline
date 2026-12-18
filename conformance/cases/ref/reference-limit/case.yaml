@@ -4,6 +4,7 @@ files:
   events/commerce/order.shipped.v1.schema.yaml: |
     title: commerce.order.shipped
     x-event:
+      category: domain
       owner: group:default/commerce
       producer: component:commerce/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       concept: concept:commerce/order

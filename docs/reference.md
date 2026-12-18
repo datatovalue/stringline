@@ -728,6 +728,7 @@ A released code keeps its meaning.
 | `SL-CON-003` | two datasets declare the same address |
 | `SL-CON-004` | two columns of a dataset share a match name |
 | `SL-CON-005` | a column's personalData is not none, indirect or direct, or is given twice |
+| `SL-CON-006` | a contract does not match the packaged ODCS schema |
 | `SL-ONT-001` | an ontology name does not match its file or its file is not named after a namespace |
 | `SL-ONT-002` | an ontology lacks its default owner |
 | `SL-ONT-003` | a concept name has no reversible snake_case ID within the name limit |
@@ -736,6 +737,7 @@ A released code keeps its meaning.
 | `SL-ONT-006` | a mapping has the wrong namespace, name or references, lacks a sibling, or supplies object mappings for a derived concept |
 | `SL-ONT-007` | an event concept from an ontology is not an EntityType |
 | `SL-SEM-001` | an Ossie model name does not match its file, or the file is not named after a namespace |
+| `SL-SEM-002` | an Ossie model does not match the packaged schema |
 | `SL-POL-001` | a Cedar policy lacks @id |
 | `SL-POL-002` | a Cedar file cannot be split into policies |
 | `SL-EVT-001` | an event file name does not follow \<entity\>.\<action\>.v\<major\>.schema.yaml |
@@ -753,6 +755,7 @@ A released code keeps its meaning.
 | `SL-EVT-013` | x-event.status is not draft, active or retired |
 | `SL-EVT-014` | a CloudEvents fixture breaks the CloudEvents schema |
 | `SL-EVT-015` | an x-personal-data label is not none, indirect or direct |
+| `SL-EVT-016` | an event's x-event block does not match the packaged schema |
 | `SL-EVO-001` | an event schema change breaks payloads valid before |
 | `SL-EVO-002` | an event schema change needs the schema-change-reviewed label |
 | `SL-EVO-003` | an event major was removed |
@@ -784,6 +787,7 @@ A released code keeps its meaning.
 | `SL-SNK-019` | a personal event property lands in a column labelled lower or not labelled |
 | `SL-SNK-020` | no fixture pair exercises a field a sink mapping copies |
 | `SL-SNK-021` | a file or folder under sinks/ is a symbolic link |
+| `SL-SNK-022` | a sink profile does not match the packaged schema |
 | `SL-GIT-001` | there is no Git history, so breaking-change checks are skipped |
 | `SL-GIT-002` | the base has no stringline.yaml, so breaking-change checks compare nothing |
 | `SL-GIT-003` | Git history cannot be read |

@@ -1,0 +1,31 @@
+description: ODCS rejects a stray key in a flow mapping and an incomplete server declaration.
+base: minimal
+files:
+  contracts/shop/orders.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    id: dataset:shop/orders
+    domain: shop
+    name: orders
+    schema:
+      - name: orders
+        properties:
+          - {name: id, logicalType: string, description: First phrase, second phrase}
+  contracts/shop/returns.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    id: dataset:shop/returns
+    domain: shop
+    name: returns
+    servers:
+      - {server: prod, type: snowflake, account: acme}
+    schema: [{name: returns, properties: [{name: id, logicalType: string}]}]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-CON-006, path: contracts/shop/orders.odcs.yaml, field: /schema/0/properties/0, contains: second phrase}
+    - {code: SL-CON-006, path: contracts/shop/returns.odcs.yaml, field: /servers/0, contains: "'database' is a required property"}
+    - {code: SL-CON-006, path: contracts/shop/returns.odcs.yaml, field: /servers/0, contains: "'schema' is a required property"}
+    - {code: SL-CON-006, path: contracts/shop/returns.odcs.yaml, field: /servers/0, contains: "Unevaluated properties"}

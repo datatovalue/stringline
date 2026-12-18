@@ -7,7 +7,7 @@ from pathlib import Path
 import posixpath
 import re
 
-from jsonschema import Draft7Validator, Draft202012Validator, SchemaError, ValidationError, validators
+from jsonschema import Draft7Validator, Draft202012Validator, ValidationError, validators
 # jsonschema takes its reference registry from referencing, one of its own dependencies.
 from referencing import Registry
 import regress
@@ -62,7 +62,7 @@ def inert(key):
     return str(key).startswith("x-") or key in ("description", "title", "$comment", "examples")
 
 
-def resolved(path, read, label="", on_disk=True, visit=None, merges=inert):
+def resolved(path, read, label="", on_disk=True, visit=None, merges=inert, document=None):
     """Inline the references in the schema at path; label marks the files of another revision in errors, and visit,
     if given, is called with (file, JSON Pointer, schema as written) for each schema object that applies to path's
     instances. Definitions under a shared file's $defs apply only where a reference selects them, so a reference to
@@ -126,6 +126,8 @@ def resolved(path, read, label="", on_disk=True, visit=None, merges=inert):
         output = {key: value for key, value in schema.items() if key != "$ref"}
         # Sorted, so a schema with several problems reports the same one on every run.
         for key in sorted(output.keys() & set(MAPS)):
+            if not isinstance(output[key], dict):
+                raise Invalid(f"{key} must be a mapping", f"{file}{label}", "SL-EVT-002", f"{where}/{key}")
             # dependencies also maps a property to the names it requires, which are data.
             inside = visiting and not (key == "$defs" and file != path)
             output[key] = {n: v if key == "dependencies" and isinstance(v, list) else
@@ -133,6 +135,8 @@ def resolved(path, read, label="", on_disk=True, visit=None, merges=inert):
         for key in sorted(output.keys() & set(SINGLES)):
             output[key] = follow(output[key], file, f"{where}/{key}", seen, visiting)
         for key in sorted(output.keys() & set(ARRAYS)):
+            if not isinstance(output[key], list):
+                raise Invalid(f"{key} must be an array", f"{file}{label}", "SL-EVT-002", f"{where}/{key}")
             output[key] = [follow(v, file, f"{where}/{key}/{i}", seen, visiting) for i, v in enumerate(output[key])]
         if "$ref" not in schema:
             return output
@@ -160,7 +164,7 @@ def resolved(path, read, label="", on_disk=True, visit=None, merges=inert):
             output = node | output
         return output
 
-    return follow(load(path), path, "", set())
+    return follow(load(path) if document is None else document, path, "", set())
 
 
 def written(path, read):
@@ -174,6 +178,11 @@ def written(path, read):
 def escaped(key):
     """key as one JSON Pointer segment."""
     return str(key).replace("~", "~0").replace("/", "~1")
+
+
+def pointer(path):
+    """The JSON Pointer for a sequence of object keys and array indexes."""
+    return "".join(f"/{escaped(part)}" for part in path)
 
 
 def segments(source):
@@ -440,15 +449,30 @@ def regex_errors(schema, where=""):
             yield from regex_errors(child, f"{where}/{keyword}/{i}")
 
 
-def schema_errors(schema):
-    """Yield (schema pointer or None for the root, message) for why schema cannot validate payloads: patterns that do not
-    compile, then its first metaschema violation."""
-    yield from regex_errors(schema)
+def schema_errors(schema, *, declared=False):
+    """Yield all metaschema and pattern errors, ordered by JSON Pointer."""
+    problems = []
+    dialect = Draft202012Validator
+    if declared and isinstance(schema, dict) and isinstance(schema.get("$schema"), str):
+        dialect = validators.validator_for(schema, default=None)
+        if dialect is None:
+            yield "/$schema", "unknown JSON Schema metaschema"
+            return
+    # Stringline's resolver and compatibility checks use the 2020-12 subset. Check that shape as well when the schema
+    # declares another draft, before handing it to the resolver.
     try:
-        # Patterns are checked above as ECMAScript; the metaschema's format: regex would apply Python's dialect.
-        Draft202012Validator.check_schema(schema, format_checker=None)
-    except SchemaError as error:
-        yield "".join(f"/{escaped(part)}" for part in error.absolute_path) or None, f"invalid schema: {error.message}"
+        for version in dict.fromkeys((dialect, Draft202012Validator)):
+            meta = validators.validator_for(version.META_SCHEMA)
+            for error in meta(version.META_SCHEMA, registry=Registry()).iter_errors(schema):
+                at = pointer(error.absolute_path)
+                message = ("a schema must be a mapping or a boolean" if not at and not isinstance(schema, (dict, bool))
+                           else f"invalid schema: {error.message}")
+                problems.append((at, message))
+        if not problems:
+            problems.extend(regex_errors(schema))
+    except RecursionError:
+        problems.append(("", "cannot validate a recursive or deeply nested schema"))
+    yield from sorted(set(problems))
 
 
 def regex_format(instance):
