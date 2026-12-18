@@ -650,6 +650,25 @@ class Estate(unittest.TestCase):
         self.assertTrue(errors[0]["message"].endswith("[output truncated]"))
         self.assertLessEqual(len(json.dumps(errors[0]["message"])) - 2, 65536 + len("vacuum exited 1: "))
 
+    def test_full_runs_ossie_with_the_checked_mapping_and_its_siblings(self):
+        self.example()
+        semantic = self.estate / "semantic"
+        mapping = semantic / "commerce.mapping.yaml"
+        source = semantic / "archive/source.yaml"
+        source.parent.mkdir()
+        mapping.rename(source)
+        mapping.symlink_to("archive/source.yaml")
+        result = self.make("check", "CEDAR=true", "VACUUM=true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ossie: passed", result.stdout)
+
+        # A mapping whose IRI the core rejects must never reach the validator.
+        source.write_text(source.read_text().replace("./commerce.ontology.yaml", "./undeclared.yaml"))
+        result = self.make("check", "CEDAR=true", "VACUUM=true", "OSSIE=false")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("SL-ONT-006", result.stderr)
+        self.assertNotIn("SL-TOOL-", result.stderr)
+
     def test_contract_diff_uses_the_base_blob_and_disables_inline_references(self):
         self.example()
         path = self.estate / "contracts/commerce/orders.odcs.yaml"
@@ -1168,7 +1187,7 @@ class Estate(unittest.TestCase):
                 self.skipTest("current user can read directories without permission bits")
             result = self.make("check", "VACUUM=true", "CEDAR=true")
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("cannot list semantic", result.stderr)
+            self.assertIn("SL-READ-004 semantic:", result.stderr)
         finally:
             directory.chmod(0o755)
 

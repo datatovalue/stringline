@@ -37,6 +37,11 @@ ref for event and sink comparisons, and for API and contract comparisons with `-
 `HEAD` and that ref. It defaults to `HEAD`, which compares your uncommitted
 changes with the last commit.
 
+In an estate, `--full` also runs the external [checks](concepts.md#two-checks).
+Each failed validator reports up to 64 KiB of output. With `--full --json`, the
+tool output is in the diagnostic message. Linked repositories keep their offline
+check of `uses`.
+
 Check reads schema-validated declarations with YAML 1.2 core scalar types.
 Duplicate keys and violations of the packaged schemas are errors, including
 in disabled sinks.

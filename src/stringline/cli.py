@@ -14,7 +14,7 @@ import yaml
 
 from . import __version__, agents, federation
 from .checker import HANDLE, PIN, WORKFLOW, cedar_entities, check, from_disk, git, read_manifest, visible
-from .full import full_check
+from .full import full_check, semantic_reader
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
 
 TOKENS = {"@STRINGLINE_VERSION@": __version__, "@STRINGLINE_PIN@": PIN}
@@ -390,6 +390,9 @@ def run(argv):
     base, notes = merge_base("HEAD", note_clean=False) if args.command == "export" else merge_base(args.base)
     contracts = {}
     read = federation.contract_reader(contracts) if args.command == "export" else from_disk
+    documents = {}
+    if args.command == "check" and args.full:
+        read = semantic_reader(documents)
     diagnostics, index, cedar, estate = check(base, read=read, reviewed=os.getenv("SCHEMA_CHANGE_REVIEWED") == "1",
                                                parsed=(settings, problem))
     diagnostics = notes + diagnostics
@@ -399,7 +402,11 @@ def run(argv):
         failed = any(d.severity == "error" for d in diagnostics)
     steps = []
     if args.command == "check" and args.full:
-        extra, steps = full_check(base, data_dir())
+        # Ossie follows mapping IRIs. Only hand it the snapshot if the core could
+        # validate the semantic layer and its references to sibling files.
+        if any(d.severity == "error" and d.file and Path(d.file).parts[:1] == ("semantic",) for d in diagnostics):
+            documents.clear()
+        extra, steps = full_check(base, data_dir(), documents)
         diagnostics += extra
     emit(output(argv), diagnostics, index)
     if args.command == "index" and args.cedar and not failed:

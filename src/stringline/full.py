@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from . import agents
-from .checker import git, hidden
+from .checker import from_disk, git, hidden
 from .diagnostics import Diagnostic, Invalid, git_failure, reason
 
 DATACONTRACT = ["uvx", "--from", "datacontract-cli@1.2.12", "datacontract"]
@@ -82,14 +82,34 @@ def breaking(base, layer):
                 yield ["breaking", "--no-inline-references", previous.name, current], str(path)
 
 
-def semantic(data):
+def semantic_reader(documents):
+    """Keep the semantic documents read by the core, under their estate names."""
+    def read(path):
+        if path.parent != Path("semantic") or not path.name.endswith((".ossie.yaml", ".ontology.yaml", ".mapping.yaml")):
+            return from_disk(path)
+        # The core checks mapping IRIs against sibling names. Ossie must read the
+        # very same documents, even when a sibling was reached through a symlink.
+        if path.name not in documents:
+            documents[path.name] = inside(path).read_bytes()
+        return documents[path.name].decode()
+
+    return read
+
+
+def semantic(data, documents):
     vendor = data / "vendor/ossie"
-    # Check all siblings before Ossie can load any of them itself.
-    groups = {kind: inputs("semantic", f"*.{kind}.yaml") for kind in ("ossie", "ontology", "mapping")}
-    for kind, paths in groups.items():
-        if paths:
-            args = [*paths, "--report"] if kind == "ossie" else ["--schema", vendor / f"ontology/{kind}.json", *paths]
-            yield [vendor / "validation/validate.py", *args], None
+    if not documents:
+        return
+    with tempfile.TemporaryDirectory() as directory:
+        folder = Path(directory)
+        for name, content in documents.items():
+            (folder / name).write_bytes(content)
+        for kind in ("ossie", "ontology", "mapping"):
+            paths = sorted(folder.glob(f"*.{kind}.yaml"))
+            if paths:
+                schema = vendor / ("core-spec/ossie-schema.json" if kind == "ossie" else f"ontology/{kind}.json")
+                args = [vendor / "validation/validate.py", "--schema", schema, *paths]
+                yield args + (["--report"] if kind == "ossie" else []), None
 
 
 def cedar(action):
@@ -136,13 +156,13 @@ def run_tool(command):
     return status, detail[:low] + marker
 
 
-def full_check(base, data):
+def full_check(base, data, documents):
     diagnostics, summaries, missing = [], [], set()
     for name, tool, default, calls in (
         ("vacuum", "VACUUM", ["vacuum"], vacuum(data)),
         ("oasdiff breaking", "OASDIFF", ["oasdiff"], breaking(base, "services")),
         ("datacontract breaking", "DATACONTRACT", DATACONTRACT, breaking(base, "contracts")),
-        ("ossie", "OSSIE", ["uv", "run", "--no-project", "--with-requirements", data / "ossie-requirements.txt", "python"], semantic(data)),
+        ("ossie", "OSSIE", ["uv", "run", "--no-project", "--with-requirements", data / "ossie-requirements.txt", "python"], semantic(data, documents)),
         ("cedar validate", "CEDAR", ["cedar"], cedar("validate")),
         ("cedar format", "CEDAR", ["cedar"], cedar("format")),
     ):
