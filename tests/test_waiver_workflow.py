@@ -196,8 +196,8 @@ exit 1
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(exports, {})
 
-    def check_cli(self, exports):
-        return subprocess.run([sys.executable, "-m", "stringline.cli", "check", "--json", "--base", exports["BASE_REF"]],
+    def check_cli(self, exports, *args):
+        return subprocess.run([sys.executable, "-m", "stringline.cli", "check", *args, "--json", "--base", exports["BASE_REF"]],
                               cwd=self.repo, env=os.environ | exports, capture_output=True, text=True)
 
     def test_push_fallback_reports_clean_head(self):
@@ -251,7 +251,8 @@ exit 1
         checked = self.check_cli(exports)
         self.assertEqual(checked.returncode, 1, checked.stderr)
         self.assertIn("SL-EVO-003", {d["code"] for d in json.loads(checked.stdout)})
-        checked = subprocess.run(["make", "openapi", f"BASE_REF={before}", "VACUUM=true", "STRINGLINE=true", "OASDIFF=true"],
-                                 cwd=self.repo, env=os.environ | exports, capture_output=True, text=True)
-        self.assertNotEqual(checked.returncode, 0)
-        self.assertIn("Removed API: services/old/openapi.yaml", checked.stdout)
+        stubs = dict.fromkeys(["VACUUM", "OASDIFF", "DATACONTRACT", "CEDAR", "OSSIE"], "true")
+        checked = self.check_cli(exports | stubs, "--full")
+        self.assertEqual(checked.returncode, 1)
+        self.assertIn(("SL-TOOL-001", "services/old/openapi.yaml"),
+                      {(d["code"], d["file"]) for d in json.loads(checked.stdout)})

@@ -1,0 +1,15 @@
+description: A missing Cedar binary fails a policy check.
+base: commerce
+command: check --full
+files:
+  changed.txt: compared
+env:
+  VACUUM: pass
+  OASDIFF: pass
+  DATACONTRACT: pass
+  OSSIE: pass
+  CEDAR: missing
+expect:
+  exit: 1
+  diagnostics:
+  - {code: SL-TOOL-002, path: policies/commerce.cedar, contains: "cedar"}

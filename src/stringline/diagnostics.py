@@ -9,6 +9,8 @@ from yaml.reader import ReaderError
 CODES = {
     "SL-CLI-001": "the command line or the estate directory cannot be used",
     "SL-CLI-002": "an unexpected failure stopped the run",
+    "SL-TOOL-001": "a validator failed",
+    "SL-TOOL-002": "a pinned tool is missing",
     "SL-MAN-001": "stringline.yaml cannot be read or parsed",
     "SL-MAN-002": "the stringline pin is missing, malformed or another release",
     "SL-MAN-003": "org is not a GitHub organization handle",

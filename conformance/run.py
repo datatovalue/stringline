@@ -26,7 +26,8 @@ EXPECT_KEYS = {"exit", "diagnostics", "json_subset", "json_exact", "files", "tra
 FILE_KEYS = {"contains", "absent", "json_subset", "json_exact"}
 DIAG_KEYS = {"code", "path", "field", "severity", "contains"}
 BRANCH_NAME = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
-FEATURE_ENV = {"STRINGLINE_DEBUG"}
+TOOL_ENV = {"CEDAR", "VACUUM", "OASDIFF", "DATACONTRACT", "OSSIE"}
+FEATURE_ENV = {"STRINGLINE_DEBUG"} | TOOL_ENV
 
 
 def git(repo, env, *args):
@@ -196,6 +197,15 @@ def execute(case, source, tmp, cli):
 
     cli_env = {k: v for k, v in env.items() if k not in FEATURE_ENV} | case.get("env", {})
 
+    for tool in case.get("env", {}).keys() & TOOL_ENV:
+        # Cases select a runner-owned stand-in, never an arbitrary executable.
+        stub = tmp / tool
+        behaviour = cli_env[tool]
+        if behaviour != "missing":
+            stub.write_text(f"#!/bin/sh\necho simulated-{tool}-output\nexit {int(behaviour == 'fail')}\n")
+            stub.chmod(0o755)
+        cli_env[tool] = str(stub)
+
     def invoke():
         originals = {}
         try:
@@ -334,6 +344,8 @@ def validate_case(name, case, parser):
                                       for k, v in env.items()),
          "env must map environment variable names to strings")
     need(not (unsupported := env.keys() - FEATURE_ENV), f"unsupported env keys: {sorted(unsupported)}")
+    need(all(env[key] in {"pass", "fail", "missing"} for key in env.keys() & TOOL_ENV),
+         "tool env values must be pass, fail or missing")
     modes = case.get("modes", {})
     need(isinstance(modes, dict) and all(isinstance(name, str) and isinstance(mode, str)
          and re.fullmatch(r"[0-7]{3}", mode) for name, mode in modes.items()), "modes must map paths to quoted octal modes")

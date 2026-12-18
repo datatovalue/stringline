@@ -137,10 +137,10 @@ class Validators(unittest.TestCase):
 
 class Docs(unittest.TestCase):
     def test_concepts_lists_every_make_check_step(self):
-        steps = re.search(r"^check: (.+)$", (files("stringline") / "data/template/Makefile").read_text(), re.MULTILINE)[1]
+        steps = ["stringline", "vacuum", "oasdiff", "datacontract", "ossie", "cedar", "agents"]
         section = (ROOT / "docs/concepts.md").read_text().split("## Two checks\n", 1)[1].split("\n## ", 1)[0]
         rows = re.findall(r"^\| `([a-z-]+)` \|", section, re.MULTILINE)
-        self.assertEqual(rows, steps.split())
+        self.assertEqual(rows, steps)
 
     def test_the_skill_states_the_current_limits(self):
         skill = (files("stringline") / "data/skill/stringline/SKILL.md").read_text()
@@ -387,8 +387,6 @@ class Evolution(unittest.TestCase):
 
 # How check refuses a schema reference or keyword outside Stringline's JSON Schema subset.
 UNSUPPORTED = "is not supported in Stringline estates; use $defs in this file or events/_shared/"
-# How the estate Makefile runs Ossie's validator: pinned dependencies, no project.
-OSSIE = "--no-project --with jsonschema==4.26.0 --with pyyaml==6.0.5 --with sqlglot==30.29.0"
 
 
 class Estate(unittest.TestCase):
@@ -454,7 +452,7 @@ class Estate(unittest.TestCase):
 
     def test_make_inherits_no_override_from_the_caller(self):
         names = re.findall(r"^([A-Z_]+) \?=", (self.estate / "Makefile").read_text(), re.MULTILINE)
-        self.assertLessEqual({"BASE_REF", "CEDAR", "CEDAR_DIR", "OASDIFF", "OASDIFF_DIR", "STRINGLINE_SOURCE", "VERBOSE"},
+        self.assertLessEqual({"BASE_REF", "STRINGLINE_SOURCE", "VERBOSE"},
                              set(names))
         with mock.patch.dict(os.environ, {name: "from-the-caller" for name in names}):
             _, environ = self.make_command()
@@ -467,75 +465,21 @@ class Estate(unittest.TestCase):
         self.assertEqual((index["definitions"], [d["code"] for d in index["diagnostics"]]), ({}, ["SL-GIT-001"]))
 
     def test_make_recipes_are_quiet_unless_verbose(self):
-        quiet, verbose = self.make("openapi", "STRINGLINE=false"), self.make("openapi", "STRINGLINE=false", "VERBOSE=1")
-        self.assertEqual((quiet.returncode, quiet.stdout), (0, ""))
-        self.assertEqual(verbose.returncode, 0, verbose.stderr)
-        self.assertIn("shopt -s nullglob", verbose.stdout)
+        for verbose in ("0", "1"):
+            result = self.make("check", "STRINGLINE=true", f"VERBOSE={verbose}")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual("--full" in result.stdout, verbose == "1")
 
-    def test_semantic_runs_the_vendored_ossie_validator(self):
-        (self.estate / "semantic").mkdir(exist_ok=True)
-        shutil.copy(EXAMPLE / "semantic/commerce.ossie.yaml", self.estate / "semantic/commerce.ossie.yaml")
-        # uv prints what it would run; Git, which the step no longer needs, fails.
-        stand_in = self.tmp / "stand-in"
-        script(stand_in / "uv", '#!/bin/sh\necho uv "$@"\n')
-        script(stand_in / "git", "#!/bin/sh\nexit 1\n")
-        result = self.make("semantic", "JSONSCHEMA=true", env={"PATH": f"{stand_in}{os.pathsep}{os.environ['PATH']}",
-                                                               "XDG_CACHE_HOME": str(self.tmp / "cache")})
-        self.assertEqual(result.returncode, 0, result.stderr)
-        validator = files("stringline") / "data/vendor/ossie/validation/validate.py"
-        # Run by python with pinned dependencies, never as a uv script, which uv refuses inside its cache.
-        self.assertEqual(result.stdout, f"uv run {OSSIE} python {validator} semantic/commerce.ossie.yaml --report\n")
-        self.assertTrue(validator.is_file())
-        self.assertFalse((self.tmp / "cache").exists())
-        # install-ci fetches the same pinned tools and dependencies, so the step then runs offline.
-        script(stand_in / "pipx", "#!/bin/sh\n")
-        for tool in ("uv", "uvx"):
-            script(stand_in / tool, f'#!/bin/sh\necho {tool} "$@" >> {shlex.quote(str(self.tmp / "calls"))}\n')
-        result = self.make("install-ci", env={"PATH": f"{stand_in}{os.pathsep}{os.environ['PATH']}"})
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.tmp / "calls").read_text(), f"uv run {OSSIE} python --version\n")
-
-    @unittest.skipUnless(shutil.which("uv"), "needs uv")
-    def test_semantic_runs_from_a_package_in_uvs_cache(self):
-        # uvx installs Stringline into uv's cache, where uv runs no script.
-        (self.estate / "semantic").mkdir(exist_ok=True)
-        for name in ("commerce.ossie.yaml", "commerce.ontology.yaml", "commerce.mapping.yaml"):
-            shutil.copy(EXAMPLE / "semantic" / name, self.estate / "semantic")
-        cache = self.tmp / "uv-cache"
-        data = cache / "archive-v0/build/stringline/data"
-        shutil.copytree(files("stringline") / "data/vendor/ossie", data / "vendor/ossie")
-        stand_in = self.tmp / "stringline"
-        script(stand_in, f"#!/bin/sh\necho {shlex.quote(str(data))}\n")
-        result = self.make("semantic", "JSONSCHEMA=true", f"STRINGLINE={stand_in}", env={"UV_CACHE_DIR": str(cache)})
-        self.assertEqual(result.returncode, 0, result.stderr)
-        for name in ("commerce.ossie.yaml", "commerce.ontology.yaml", "commerce.mapping.yaml"):
-            self.assertIn(f"Validation PASSED: {name}", result.stdout)
-        self.assertEqual(list(data.rglob("__pycache__")), [])
-
-    @unittest.skipUnless(shutil.which("npx"), "needs npx")
     def test_the_example_api_lints_without_warnings(self):
-        shutil.copytree(EXAMPLE / "services", self.estate / "services", dirs_exist_ok=True)
-        # A path may name its segments in snake_case, as Stringline names fields.
-        (self.estate / "services/commerce.carts").mkdir()
-        (self.estate / "services/commerce.carts/openapi.yaml").write_text(
-            (EXAMPLE / "services/commerce.checkout/openapi.yaml").read_text().replace("  /orders:", "  /cart_orders:"))
-        # The openapi step's own Vacuum arguments, replayed with warnings as failures.
-        result = self.make("-s", "openapi", "VACUUM=echo")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        vacuum = re.search(r"^VACUUM := (.+)$", (self.estate / "Makefile").read_text(), re.MULTILINE)[1]
-        command = [*shlex.split(vacuum), *shlex.split(result.stdout), "--fail-severity", "warn"]
-        # npm writes its log of this run where the test can read it.
-        logs = self.tmp / "npm-logs"
-        run = {"cwd": self.estate, "capture_output": True, "text": True, "env": os.environ | {"npm_config_logs_dir": str(logs)}}
-        result = subprocess.run(command, **run)
-        if result.returncode and not result.stdout + result.stderr:
-            # Vacuum's npm package downloads its binary on install, unverified, and exits 1 without a word when the
-            # binary does not start. The test fails all the same; npm's log and a second run say what went wrong.
-            log = "".join(path.read_text() for path in sorted(logs.glob("*.log")))
-            again = subprocess.run(command, **run)
-            self.fail(f"npx exited {result.returncode} and printed nothing, so Vacuum's binary did not start. "
-                      f"A second run exited {again.returncode} and printed:\n{again.stdout}{again.stderr}\n"
-                      f"npm's log of the first run:\n{log}")
+        from stringline.full import vacuum
+        self.example()
+        original = self.estate / "services/commerce.checkout/openapi.yaml"
+        api = self.estate / "services/commerce.carts/openapi.yaml"
+        api.parent.mkdir()
+        api.write_text(original.read_text().replace("  /orders:", "  /cart_orders:"))
+        with contextlib.chdir(self.estate):
+            (args, _), = vacuum(files("stringline") / "data")
+            result = subprocess.run(["vacuum", *args, "--fail-severity", "warn"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_the_workflow_cancels_a_superseded_pull_request_run(self):
@@ -560,7 +504,7 @@ class Estate(unittest.TestCase):
     def test_the_example_runs_when_copied(self):
         self.assertEqual((EXAMPLE / "Makefile").read_text(), rendered(files("stringline") / "data/template/Makefile"))
         self.example()
-        result = self.make("stringline")
+        result = self.make("check")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_root_is_refused_where_it_does_nothing(self):
@@ -659,12 +603,12 @@ class Estate(unittest.TestCase):
     def test_make_check_fails_on_a_stale_skill_or_block(self):
         skill, agents_md = self.estate / ".claude/skills/stringline/SKILL.md", self.estate / "AGENTS.md"
         original = {path: path.read_text() for path in (skill, agents_md)}
-        result = self.make("agent-map", env={"HOME": str(self.tmp)})
+        result = self.make("check", env={"HOME": str(self.tmp)})
         self.assertEqual(result.returncode, 0, result.stderr)
         for path, before, after in ((skill, "estate", "state"), (agents_md, "then implement", "then build")):
             with self.subTest(path.name):
                 path.write_text(original[path].replace(before, after))
-                result = self.make("agent-map", env={"HOME": str(self.tmp)})
+                result = self.make("check", env={"HOME": str(self.tmp)})
                 self.assertEqual(result.returncode, 2)
                 self.assertIn(f"agents: {path.relative_to(self.estate)} differs from Stringline {stringline.__version__}", result.stderr)
                 path.write_text(original[path])
@@ -672,31 +616,26 @@ class Estate(unittest.TestCase):
     def test_agent_map_accepts_long_or_unlinted_agent_instructions(self):
         agents_md = self.estate / "AGENTS.md"
         with self.subTest("without markdownlint"):
-            result = self.make("agent-map", "MARKDOWNLINT=false")
+            result = self.make("check", "MARKDOWNLINT=false")
             self.assertEqual(result.returncode, 0, result.stderr)
         with agents_md.open("a") as out:
             out.write("\n" + "- Keep this instruction.\n" * 61)
         with self.subTest("over 60 lines"):
-            result = self.make("agent-map", "MARKDOWNLINT=true")
+            result = self.make("check", "MARKDOWNLINT=true")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_make_check_omits_the_backstage_validator(self):
+    def test_contract_diff_uses_the_base_blob_and_disables_inline_references(self):
         self.example()
-        result = self.make("-n", "check", "ROADIE=roadie-sentinel")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("roadie-sentinel", result.stdout)
-        self.assertIn("vacuum", result.stdout)
-
-    def test_contract_recipe_checks_breaking_changes(self):
-        self.example()
+        path = self.estate / "contracts/commerce/orders.odcs.yaml"
         commit(self.estate)
-        jsonschema, datacontract = self.tmp / "jsonschema", self.tmp / "datacontract"
-        script(jsonschema, '#!/bin/sh\nprintf "schema: %s\\n" "$*"\n')
-        script(datacontract, '#!/bin/sh\nprintf "contract: %s\\n" "$*"\ntest "$1" = breaking\n')
-        result = self.make("contracts", f"JSONSCHEMA={jsonschema}", f"DATACONTRACT={datacontract}")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn("schema:", result.stdout)
-        self.assertRegex(result.stdout, r"contract: breaking --no-inline-references \S+ contracts/commerce/orders\.odcs\.yaml")
+        path.write_text(path.read_text() + "# current\n")
+        tool = self.tmp / "datacontract"
+        script(tool, '#!/bin/sh\ntest "$1 $2" = "breaking --no-inline-references" && '
+               'cmp -s "$3" "$4" && exit 1\ntest "$1 $2" = "breaking --no-inline-references" && '
+               'test -s "$3" && ! grep -q "^# current" "$3" && grep -q "^# current" "$4"\n')
+        result = self.make("check", f"DATACONTRACT={tool}", "VACUUM=true", "OASDIFF=true", "OSSIE=true", "CEDAR=true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("datacontract breaking: passed", result.stdout)
 
     def test_estate_mk_sets_variables_and_adds_checks(self):
         env = {"HOME": str(self.tmp)}
@@ -873,10 +812,8 @@ class Estate(unittest.TestCase):
         self.assertIn("check: 0 definitions", result.stdout)
         result = cli("index", "--root", str(self.estate), cwd=self.tmp)
         self.assertEqual(json.loads(result.stdout), {"definitions": {}, "diagnostics": []}, result.stderr)
-        for args in (["openapi", "OASDIFF=false"], ["contracts", "DATACONTRACT=false"],
-                     ["policy", "CEDAR=false"]):
-            result = self.make(*args)
-            self.assertEqual(result.returncode, 0, (args, result.stdout, result.stderr))
+        result = self.make("check", "VACUUM=false", "OASDIFF=false", "DATACONTRACT=false")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_org_is_required_and_well_formed(self):
         manifest = self.estate / "stringline.yaml"
@@ -999,7 +936,7 @@ class Estate(unittest.TestCase):
 
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stderr)
-        result = self.make("semantic")
+        result = self.make("check", "VACUUM=true", "CEDAR=true")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         with contextlib.chdir(self.estate):
             _, index, *_ = check(None)
@@ -1013,8 +950,8 @@ class Estate(unittest.TestCase):
                 (page, "title: Customer", "x-acme-owner: group:default/commerce", self.check, "page owner differs"),
                 (ontology, "concept:crm/customer", "concept:commerce/customer", self.check, "another namespace"),
                 (ontology, "concept:crm/customer", "concept:crm/buyer", self.check, "same concept"),
-                (mapping, "relationship: buyer", "relationship: seller", lambda: self.make("semantic"), "seller"),
-                (mapping, "orders.buyer_id", "orders.client_id", lambda: self.make("semantic"), "orders.client_id")):
+                (mapping, "relationship: buyer", "relationship: seller", lambda: self.make("check", "VACUUM=true", "CEDAR=true"), "seller"),
+                (mapping, "orders.buyer_id", "orders.client_id", lambda: self.make("check", "VACUUM=true", "CEDAR=true"), "orders.client_id")):
             with self.subTest(file=file.name, after=after):
                 original = file.read_text()
                 file.write_text(original.replace(before, after))
@@ -1096,7 +1033,7 @@ class Estate(unittest.TestCase):
                           [(d.code, d.file, d.path) for d in findings])
 
     def test_check_summary_points_to_ossie_rules(self):
-        hint = "make semantic checks Ossie's rules"
+        hint = "stringline check --full checks Ossie's rules"
         self.assertNotIn(hint, self.check().stdout)
         self.example()
         for has_mapping in (True, False):
@@ -1156,9 +1093,9 @@ class Estate(unittest.TestCase):
         self.example()
         model = self.estate / "semantic/commerce.ossie.yaml"
         model.write_text(model.read_text().replace("net_minor", "net_cents"))
-        result = self.make("semantic")
+        result = self.make("check", "VACUUM=true", "CEDAR=true")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("orders.net_minor", result.stdout)
+        self.assertIn("orders.net_minor", result.stderr)
 
     def test_checker_confines_semantic_files_and_directory(self):
         self.example()
@@ -1193,7 +1130,7 @@ class Estate(unittest.TestCase):
             findings, index, *_ = check(None)
         self.assertNotIn("concept:commerce/order", index)
         self.assertIn(("SL-READ-004", "semantic"), [(d.code, d.file) for d in findings])
-        result = self.make("semantic")
+        result = self.make("check", "VACUUM=true", "CEDAR=true")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("resolves outside the estate", result.stderr)
 
@@ -1204,7 +1141,7 @@ class Estate(unittest.TestCase):
         try:
             if os.access(directory, os.R_OK):
                 self.skipTest("current user can read directories without permission bits")
-            result = self.make("semantic")
+            result = self.make("check", "VACUUM=true", "CEDAR=true")
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("cannot list semantic", result.stderr)
         finally:
@@ -1228,35 +1165,34 @@ class Estate(unittest.TestCase):
     def test_semantic_validates_ontology_and_mapping_offline(self):
         # Empty semantic/ skips the step without invoking any tool.
         (self.estate / "semantic").mkdir(exist_ok=True)
-        self.assertEqual(self.make("semantic", "STRINGLINE=false").returncode, 0)
+        self.assertEqual(self.make("check", "OSSIE=false").returncode, 0)
         self.example()
         offline = {"HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9",
                    "ALL_PROXY": "http://127.0.0.1:9", "NO_PROXY": ""}
-        result = self.make("semantic", env=offline)
+        result = self.make("check", "VACUUM=true", "CEDAR=true", env=offline)
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        for name in ("commerce.ossie.yaml", "commerce.ontology.yaml", "commerce.mapping.yaml"):
-            self.assertIn(f"Validation PASSED: {name}", result.stdout)
+        self.assertIn("ossie: passed", result.stdout)
         self.assertNotIn("ok -- validation done", result.stdout)
         # Cross-file $ref in ontology.json (AIContext in ossie-schema.json) fails offline.
         ontology = self.estate / "semantic/commerce.ontology.yaml"
         original_ontology = ontology.read_text()
         ontology.write_text(original_ontology + "ai_context: 123\n")
-        result = self.make("semantic", env=offline)
+        result = self.make("check", "VACUUM=true", "CEDAR=true", env=offline)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("[Schema] ai_context:", result.stdout)
+        self.assertIn("[Schema] ai_context:", result.stderr)
         ontology.write_text(original_ontology)
         # Cross-file $ref in mapping.json (ConceptMapping in ontology.json) fails offline.
         mapping = self.estate / "semantic/commerce.mapping.yaml"
         mapping.write_text(mapping.read_text().replace("  - concept: Order", "  - bad_key: 1"))
-        result = self.make("semantic", env=offline)
+        result = self.make("check", "VACUUM=true", "CEDAR=true", env=offline)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("[Schema] concept_mappings -> 0:", result.stdout)
+        self.assertIn("[Schema] concept_mappings -> 0:", result.stderr)
         # Ontology-only semantic/ runs validate.py directly.
         mapping.unlink()
         (self.estate / "semantic/commerce.ossie.yaml").unlink()
-        result = self.make("semantic", env=offline)
+        result = self.make("check", "VACUUM=true", "CEDAR=true", env=offline)
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertIn("Validation PASSED: commerce.ontology.yaml", result.stdout)
+        self.assertIn("ossie: passed", result.stdout)
 
     def test_ossie_indexes_dataset_metrics_and_foreign_datasets(self):
         self.example()
@@ -1512,7 +1448,7 @@ class Estate(unittest.TestCase):
             with self.subTest(keyword):
                 schema.write_text(original.replace("additionalProperties: true",
                                                    f"{keyword}: false\npatternProperties:\n  '^custom_\\w+$': {{type: integer}}"))
-                check, make = self.check(), self.make("stringline")
+                check, make = self.check(), self.make("check")
                 self.assertEqual((check.returncode, make.returncode), (1, 2))
                 for result in (check, make):
                     self.assertIn("basic.json: $['custom_é']: fails type: \"integer\"", result.stderr)
@@ -1866,35 +1802,33 @@ class Estate(unittest.TestCase):
                 self.assertIn("policies/commerce.cedar: invalid escape \\u", self.errors(self.check())[0])
 
     def test_make_policy_needs_cedar_unless_turned_off(self):
-        (self.estate / "policies").mkdir(exist_ok=True)
-        (self.estate / "policies/commerce.cedar").write_text('@id("commerce.read")\npermit (principal, action, resource);\n')
-        result = self.make("policy", "CEDAR=/nonexistent/cedar")
+        self.example()
+        args = ["check", "VACUUM=true", "OSSIE=true"]
+        result = self.make(*args, "CEDAR=/nonexistent/cedar")
         self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("/nonexistent/cedar not found: run make install-cedar, or set CEDAR=false", result.stderr)
-        result = self.make("policy", "CEDAR=false")
+        self.assertIn("SL-TOOL-002", result.stderr)
+        result = self.make(*args, "CEDAR=false")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("NOT RUN: Cedar validation is off (CEDAR=false)", result.stdout)
 
-    def test_make_policy_prints_nothing_for_formatted_policies(self):
-        (self.estate / "policies").mkdir(exist_ok=True)
-        (self.estate / "policies/commerce.cedar").write_text('@id("commerce.read")\npermit (principal, action, resource);\n')
-        (self.estate / "policies/schema.cedarschema").write_text("")
-        # cedar format --check prints the formatted policies whether they pass or not, and no reason when they fail.
+    def test_format_output_prints_only_on_failure(self):
+        self.example()
         stand_in = self.tmp / "cedar"
-        script(stand_in, '#!/bin/sh\n[ "$1" = format ] && cat "$4" && exit "${UNFORMATTED:-0}"\nexit 0\n')
-        result = self.make("policy", f"CEDAR={stand_in}")
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
-        result = self.make("policy", f"CEDAR={stand_in}", env={"UNFORMATTED": "1"})
-        self.assertEqual((result.returncode, result.stdout), (2, ""))
-        self.assertIn(f"policies/commerce.cedar is not in Cedar's format; run {stand_in} format --write --policies "
-                      "policies/commerce.cedar\n", result.stderr)
+        script(stand_in, '#!/bin/sh\n[ "$1" = format ] && echo format-output && exit "${UNFORMATTED:-0}"\nexit 0\n')
+        args = ["check", "VACUUM=true", "OSSIE=true", f"CEDAR={stand_in}"]
+        result = self.make(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("format-output", result.stdout + result.stderr)
+        result = self.make(*args, env={"UNFORMATTED": "1"})
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("cedar format exited 1: format-output", result.stderr)
 
     def test_install_oasdiff_takes_the_pinned_release_binary(self):
         # CI installs oasdiff as Cedar: a release archive checked against its pinned SHA-256, with no Go toolchain.
         fake = self.tmp / "fake"
         script(fake / "curl", '#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\n'
                'printf tampered > "$2"; printf %s "$3" > "$(dirname "$0")/url"\n')
-        result = self.make("install-oasdiff", f"OASDIFF_DIR={self.tmp / 'bin'}",
+        result = self.make("-f", str(files("stringline") / "data/install.mk"), "install-oasdiff", f"OASDIFF_DIR={self.tmp / 'bin'}",
                            env={"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"})
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertFalse((self.tmp / "bin/oasdiff").exists())
@@ -3097,7 +3031,7 @@ class Estate(unittest.TestCase):
             with self.subTest(major=value):
                 sink.write_text(original.replace("major: 1", f"major: {value}"))
                 self.assertEqual(self.check().returncode, int(value == "0"))
-                result = self.make("stringline")
+                result = self.make("check")
                 self.assertEqual(result.returncode, 2 if value == "0" else 0, result.stderr)
                 if value == "0":
                     self.assertIn("SL-SNK-002", result.stderr)
@@ -3107,7 +3041,7 @@ class Estate(unittest.TestCase):
             with self.subTest(code=code):
                 schema.write_text(content)
                 self.assertEqual(self.check().returncode, 1)
-                result = self.make("stringline")
+                result = self.make("check")
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn(code, result.stderr)
                 self.assertNotIn(f"warning: {code}", result.stderr)
@@ -3729,29 +3663,14 @@ class Estate(unittest.TestCase):
             result = self.check("--base", "main")
             self.assertEqual(result.returncode, 1)
             self.assertIn("--base main needs Git history", result.stderr)
-            for target in ("openapi", "contracts"):
-                result = self.make(target)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                result = self.make(target, "BASE_REF=main")
-                self.assertEqual(result.returncode, 2, target)
-                self.assertIn("BASE_REF needs Git history", result.stderr)
 
     def test_unreadable_git_fails(self):
         commit(self.estate)
-        result = self.make("openapi", "contracts")
-        self.assertEqual(result.returncode, 0, result.stderr)
         # Git's own words are never printed; they may hold a configured URL and its token.
         result = cli("check", "--json", "--root", str(self.estate), "--base", "nosuch", cwd=self.tmp)
         self.assertEqual([(d["code"], d["message"]) for d in json.loads(result.stdout)],
                          [("SL-GIT-003", "cannot find the merge base of HEAD and nosuch: unknown revision")])
 
-        def said(result):
-            """What a make run printed on stderr besides make's own lines."""
-            return [line for line in result.stderr.splitlines() if not line.startswith("make")]
-
-        for target in ("openapi", "contracts"):
-            result = self.make(target, "BASE_REF=nosuch")
-            self.assertEqual((result.returncode, said(result)), (2, ["cannot find the merge base of HEAD and BASE_REF"]))
         missing = str(self.tmp / "missing")
         # A missing GIT_DIR, a missing object store and a directory that is no object store.
         cases = [{"GIT_DIR": missing}, {"GIT_OBJECT_DIRECTORY": missing}, {"GIT_OBJECT_DIRECTORY": str(self.tmp)}]
@@ -3762,9 +3681,6 @@ class Estate(unittest.TestCase):
             result = cli("check", "--root", str(self.estate), cwd=self.tmp, env=env)
             self.assertEqual(result.returncode, 1, env)
             self.assertIn("cannot read Git history", result.stderr)
-            for target in ("openapi", "contracts"):
-                result = self.make(target, env=env)
-                self.assertEqual((result.returncode, said(result)), (2, ["cannot read Git history"]), (target, env))
 
     def test_the_core_example_step_echoes_no_base_ref(self):
         result = subprocess.run(["make", "-n", "-C", str(ROOT), "example",
@@ -3823,7 +3739,7 @@ class Estate(unittest.TestCase):
                 self.assertIn("--base takes a Git revision, such as origin/main or HEAD~1", result.stderr)
                 self.assertNotIn("secret", result.stdout + result.stderr)
             # Echoed recipes name the variable, never its value.
-            for target, verbose in itertools.product(("openapi", "contracts", "stringline", "index"), ("", "1")):
+            for target, verbose in itertools.product(("check", "index"), ("", "1")):
                 result = self.make(target, f"BASE_REF={value}", f"VERBOSE={verbose}")
                 self.assertNotEqual(result.returncode, 0, (target, value))
                 self.assertNotIn("secret", result.stdout + result.stderr, (target, value, verbose))
@@ -3864,7 +3780,7 @@ class Estate(unittest.TestCase):
         # Git warns about a missing alternate on every command, naming its absolute path.
         missing = str(self.tmp / "missing")
         tools = ["VACUUM=true", "DATACONTRACT=true", "JSONSCHEMA=true", "OASDIFF=true"]
-        result = self.make("openapi", "contracts", *tools, env={"GIT_ALTERNATE_OBJECT_DIRECTORIES": missing})
+        result = self.make("check", "OSSIE=true", "CEDAR=true", *tools, env={"GIT_ALTERNATE_OBJECT_DIRECTORIES": missing})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn(missing, result.stdout + result.stderr)
 
@@ -4240,9 +4156,9 @@ class Estate(unittest.TestCase):
         self.assertNotIn("SECRET", result.stderr)
         # A stand-in for each validator prints every file it is handed.
         tool = self.tmp / "tool"
-        script(tool, '#!/bin/sh\nfor arg; do if [ -f "$arg" ]; then cat "$arg"; fi; done\n')
-        tools = [f"{variable}={tool}" for variable in ("VACUUM", "DATACONTRACT")]
-        result = self.make("stringline", *tools)
+        script(tool, '#!/bin/sh\nfor arg; do if [ -f "$arg" ]; then cat "$arg"; fi; done\nexit 1\n')
+        tools = [f"{variable}={tool}" for variable in ("VACUUM", "DATACONTRACT", "OASDIFF")]
+        result = self.make("check", *tools)
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertNotIn("U0VDUkVU", result.stdout + result.stderr)
         # A file that resolves outside the estate fails its step before any tool reads it.
@@ -4257,7 +4173,7 @@ class Estate(unittest.TestCase):
                 path = self.estate / link
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.symlink_to(outside)
-                result = self.make(target, *tools, "CEDAR=false")
+                result = self.make("check", *tools, f"OSSIE={tool}", f"CEDAR={tool}")
                 path.unlink()
                 self.assertEqual(result.returncode, 2, result.stdout)
                 self.assertNotIn("SENTINEL", result.stdout + result.stderr)
@@ -4270,12 +4186,12 @@ class Estate(unittest.TestCase):
                 kept = path.read_bytes()
                 path.unlink()
                 path.symlink_to(outside)
-                result = self.make(target, *tools, f"CEDAR={tool}")
+                result = self.make("check", *tools, f"OSSIE={tool}", f"CEDAR={tool}")
                 path.unlink()
                 path.write_bytes(kept)
                 self.assertEqual(result.returncode, 2, result.stdout)
                 self.assertNotIn("SENTINEL", result.stdout + result.stderr)
-                self.assertIn(f"{link} resolves outside the estate or to no file; no check reads it", result.stderr)
+                self.assertIn(f"{link}: resolves outside the estate", result.stderr)
 
     def test_payload_diagnostics_name_the_rule_not_the_value(self):
         self.example()

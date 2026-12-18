@@ -1,0 +1,15 @@
+description: The API comparison reports its tool output on failure.
+base: commerce
+command: check --full
+files:
+  changed.txt: compared
+env:
+  VACUUM: pass
+  OASDIFF: fail
+  DATACONTRACT: pass
+  OSSIE: pass
+  CEDAR: pass
+expect:
+  exit: 1
+  diagnostics:
+  - {code: SL-TOOL-001, path: services/commerce.checkout/openapi.yaml, contains: "simulated-OASDIFF-output"}

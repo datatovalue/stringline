@@ -13,7 +13,7 @@ ESTATE_STRINGLINE := uv run --python 3.12 --project $(CURDIR) --locked stringlin
 check: unit example init conformance producer
 
 install-ci:
-	$(MAKE) -C examples/commerce install-ci
+	$(MAKE) -C examples/commerce install-ci STRINGLINE="$(ESTATE_STRINGLINE)"
 
 # Fixture estates exercise their own review state.
 unit: export SCHEMA_CHANGE_REVIEWED := 0
