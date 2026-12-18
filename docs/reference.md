@@ -552,8 +552,11 @@ Removing the label from a column that was assessed at the merge base also
 needs `schema-change-reviewed` (`SL-EVO-011`). An accepted removal is
 reported as a note.
 
-When a logical column name repeats in either version, the comparison also
-requires the same match name.
+When a logical column name repeats in either version, Stringline first
+matches columns by unique property `id`, then matches the remaining columns
+by their unchanged match names. Each current column still unmatched is
+compared with the strongest assessment among the unmatched merge-base
+columns with that logical name.
 
 ## Sinks
 
