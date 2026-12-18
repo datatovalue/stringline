@@ -175,10 +175,57 @@ def quoted(text, otherwise):
     return repr(text) if plain(text) else otherwise
 
 
+def field_pair(field):
+    return [field, field] if isinstance(field, str) else field
+
+
 def pairs_of(fields):
     """The [first, target] pairs a mapping lists, in no order; what is no pair of names is left out."""
-    return {tuple(pair) for pair in fields if isinstance(pair, list) and len(pair) == 2
+    return {tuple(pair) for pair in map(field_pair, fields) if isinstance(pair, list) and len(pair) == 2
             and all(isinstance(part, str) for part in pair)} if isinstance(fields, list) else set()
+
+
+def column_schema(column):
+    """Translate a validated ODCS column's JSON-compatible constraints."""
+    logical = column.get("logicalType")
+    kind = {"date": "string", "timestamp": "string", "time": "string", "map": "object", "vector": "array"}.get(
+        logical, logical)
+    nullable = column.get("required") is not True
+    schema = {"type": [kind, "null"] if nullable else kind} if kind else {}
+    options = column.get("logicalTypeOptions", {})
+    keywords = {
+        "string": ("minLength", "maxLength", "pattern", "format"),
+        "integer": ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"),
+        "number": ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"),
+        "object": ("minProperties", "maxProperties", "required"),
+        "array": ("minItems", "maxItems", "uniqueItems"),
+    }
+    schema.update({key: options[key] for key in keywords.get(logical, ()) if key in options})
+    if "enum" in column:
+        schema["enum"] = [entry["value"] for entry in column["enum"]]
+        if nullable and None not in schema["enum"]:
+            schema["enum"].append(None)
+    if logical == "object" and "properties" in column:
+        schema["properties"] = {field.get("physicalName", field["name"]): column_schema(field)
+                                for field in column["properties"]}
+    if logical == "array" and "items" in column:
+        schema["items"] = column_schema(column["items"])
+    if logical == "map":
+        schema["additionalProperties"] = column_schema(column["map"]["value"])
+    if logical == "vector" and "dimensions" in options:
+        schema["minItems"] = schema["maxItems"] = options["dimensions"]
+    return schema
+
+
+def copied_payload(copies, source_schemas):
+    """A closed object of the copied targets. Fixture checks enforce presence when the source holds a value."""
+    properties = {}
+    for source, target in copies:
+        nodes = source_schemas(source)
+        if not nodes:
+            return None  # The source declaration or the missing field is reported separately.
+        properties[target] = nodes[0] if len(nodes) == 1 else {"allOf": nodes}
+    return {"type": "object", "properties": properties, "additionalProperties": False}
 
 
 def copied(document, names):
@@ -1139,6 +1186,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             return not named(path, f"servers[{at[1]}].{at[2]}", error.instance)
         return False
 
+    column_sources = {}
     for path in visible("contracts/*/*.odcs.yaml"):
         ns, name = path.parent.name, path.name.removesuffix(".odcs.yaml")
         id_ = f"dataset:{ns}/{name}"
@@ -1158,7 +1206,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 continue
             custom = list(mapping_rows(doc.get("customProperties")))
             if isinstance(tables, list) and len(tables) == 1 and isinstance(tables[0], dict):
-                table, columns, matched = tables[0], [], {}
+                table, columns, matched, sources = tables[0], [], {}, {}
                 previous = base_column_labels(path) if str(path) in contract_history else []
                 fields = table.get("properties", [])
                 assessments = prior_assessments(fields, previous) if previous and isinstance(fields, list) else {}
@@ -1188,6 +1236,9 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                               "physicalType": field.get("physicalType"),
                               "required": field.get("required", False), "personalData": personal}
                     matched.setdefault(match, column)
+                    sources.setdefault(match, field)
+                if not errors and not unnamed:
+                    column_sources[id_] = sources
                 contract_rows.append((id_, columns))
                 # BigQuery first: other server types have no address yet.
                 physical, located = table.get("physicalName", table.get("name")), set()
@@ -1502,11 +1553,11 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                     payload_live[name] = payload_live.get(name, False) or profile.get("enabled") is not False
 
     def listed(file, at, fields, first):
-        """Whether fields, at at in a sink profile, is a non-empty list of distinct [first, target] pairs of names; what
-        is not is reported."""
+        """Normalize a sink's fields to [first, target] pairs and report malformed entries."""
         if not (isinstance(fields, list) and fields):
             report("SL-READ-005", file, f"must be a non-empty list of [{first}, target] pairs", at, off=False)
-            return False
+            return []
+        fields = list(map(field_pair, fields))
         readable = True
         for j, pair in enumerate(fields):
             if not (isinstance(pair, list) and len(pair) == 2):
@@ -1518,7 +1569,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 # The pair is not printed: a field may hold any text.
                 if pair in fields[:j]:
                     report("SL-READ-005", file, f"repeats {at}[{fields.index(pair)}]", f"{at}[{j}]", off=False)
-        return readable
+        return fields if readable else []
 
     # The event majors that sinks copy from, each $ref kept apart from the keywords beside it: merged, a label beside
     # a $ref hides the label of the definition it names.
@@ -1543,7 +1594,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
 
     # The payload schema and the fields each mapping named at the merge base, by sink profile and mapping_key(), and
     # the profiles that were off there; a profile YAML cannot read there names none and was not off.
-    base_payloads, base_fields, was_off = {}, {}, set()
+    base_payloads, base_fields, base_derived, was_off = {}, {}, set(), set()
     base_payload_off = {}
     for name in sorted(p for p in sink_history if Path(p).parent == Path("sinks") and p.endswith(".yaml")):
         try:
@@ -1566,6 +1617,8 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                     base_payloads[name, key] = payload_name
             if key and "fields" in mapping:
                 base_fields[name, key] = pairs_of(mapping["fields"])
+                if "payload_schema" not in mapping:
+                    base_derived.add((name, key))
     # The payload schemas to compare with the merge base, each with whether only sinks that are off name it.
     compared = {}
     for path, profile in profiles.items():
@@ -1582,6 +1635,9 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 mapping = profile["mappings"][at[1]]
                 if not isinstance(mapping, dict):
                     return False
+                if key == "anyOf" and len(at) == 2:
+                    report("SL-SNK-022", path, "needs fields or payload_schema", pointer(at), off=False)
+                    return True
                 if key == "oneOf" and len(at) == 2:
                     return True  # SL-SNK-013 identifies the conflicting inputs.
                 reads_event = "event" in mapping
@@ -1632,9 +1688,9 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 with reading(path, f"mappings[{i}]"):
                     if not isinstance(mapping, dict):
                         continue
-                    # The [source, target] pairs an event mapping copies, and whether its event major was draft at
-                    # the merge base.
+                    # The copies to check in fixtures, and whether the source event major was draft at the merge base.
                     copies, draft = [], False
+                    derive = "fields" in mapping and "payload_schema" not in mapping
                     if ("event" in mapping) == ("dataset" in mapping):
                         report("SL-SNK-013", path, f"mappings[{i}] needs either event or dataset", off=False)
                         continue
@@ -1647,7 +1703,8 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                         readable = named(path, f"mappings[{i}].dataset", dataset, off=False if not isinstance(dataset, str) else None)
                         if readable:
                             link(path, f"mappings[{i}].dataset", dataset, "dataset")
-                        if not listed(path, f"mappings[{i}].fields", fields, "column") or not readable:
+                        fields = listed(path, f"mappings[{i}].fields", fields, "column")
+                        if not fields or not readable:
                             continue
                         require(("dataset", dataset, name) not in keys, "SL-SNK-012", path,
                                 f"duplicate mapping {name!r} for {dataset}")
@@ -1662,6 +1719,13 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
 
                         for j, (column, _) in enumerate(fields):
                             unknown(column, path, f"mappings[{i}].fields[{j}]")
+                        if derive:
+                            copies = fields
+                            sources = column_sources.get(dataset, {})
+
+                            def source_schemas(source):
+                                return [column_schema(sources[source])] if source in sources else []
+
                         rows.append({"sink": path.stem, "name": name, "dataset": dataset,
                                      "implemented_by": mapping.get("implemented_by"), "fields": sorted(fields)})
                     else:
@@ -1688,22 +1752,16 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                         # The columns of the dataset the mapping lands in; None when it names none, or one that is
                         # not declared or whose contract cannot be read, which is reported.
                         landed = facts.get(landing, {}).get("columns") if isinstance(landing, str) else None
-                        if "fields" in mapping and listed(path, f"mappings[{i}].fields", mapping["fields"], "source"):
-                            copies = mapping["fields"]
+                        if "fields" in mapping:
+                            copies = listed(path, f"mappings[{i}].fields", mapping["fields"], "source")
                             # A pointer that escapes neither ~0 nor ~1 names nothing.
                             for j, (source, _) in enumerate(copies):
                                 if source.startswith("/") and re.search("~(?![01])", source):
                                     report("SL-READ-005", path, "a JSON Pointer writes ~ as ~0 and / as ~1",
                                            f"mappings[{i}].fields[{j}][0]")
                                     copies = []
-                        copying = copying or bool(copies)
-                        # The first source each target takes.
-                        taken = {}
                         for j, (source, target) in enumerate(copies):
                             at = f"mappings[{i}].fields[{j}]"
-                            if taken.setdefault(target, source) != source:
-                                report("SL-SNK-016", path, "copies a second property to "
-                                       f"{quoted(target, 'a target another pair has')}", at)
                             # An event major whose schema cannot be read or checked is reported there.
                             if schema is None:
                                 continue
@@ -1724,6 +1782,19 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                                        f"labelled {carried}, in " + (f"column {target!r}" if plain(target) else "its column") +
                                        f" of {landing}, which " + ("is unassessed, without a personalData label"
                                                                    if column == UNASSESSED else f"is labelled {column}"), at)
+
+                        def source_schemas(source):
+                            *parents, leaf = segments(source)
+                            return [node["properties"][leaf] for node in schemas_at(schema, parents)
+                                    if isinstance(node, dict) and leaf in node.get("properties", {})]
+
+                    # Each copied target has one source. Explicit dataset mappings may transform their fields.
+                    taken = {}
+                    for j, (source, target) in enumerate(copies):
+                        if taken.setdefault(target, source) != source:
+                            report("SL-SNK-016", path, "copies a second property to "
+                                   f"{quoted(target, 'a target another pair has')}", f"mappings[{i}].fields[{j}]")
+                    copying = copying or bool(copies)
                     if "implemented_by" in mapping:
                         link(path, f"mappings[{i}].implemented_by", mapping["implemented_by"], "component")
                     output_file = mapping.get("payload_schema")
@@ -1737,19 +1808,31 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                         if key in base_fields and base_fields[key] != pairs_of(mapping.get("fields")):
                             report("SL-EVO-009", path, "lists other pairs than at the merge base; a change in what a "
                                    "sink copies requires schema-change-reviewed", f"mappings[{i}].fields")
+                        if (derive and copies and key in base_payloads) or (output_file and key in base_derived):
+                            report("SL-EVO-007", path, "switches between a derived and an authored payload schema; "
+                                   "a payload schema change requires schema-change-reviewed", f"mappings[{i}].payload_schema")
                     if sink_history and output_file and not draft:
                         was = base_payloads.get(key)
                         if was not in (None, output_file):
                             report("SL-EVO-007", path, "names another payload schema than at the merge base; a payload "
                                    "schema change requires schema-change-reviewed", f"mappings[{i}].payload_schema")
                         compared[output_file] = compared.get(output_file, True) and sink_off
+                    derived = copied_payload(copies, source_schemas) if derive and copies else None
+                    if derived is not None and "dataset" in mapping:
+                        errors = list(schema_errors(derived))
+                        for at, message in errors:
+                            report("SL-EVT-002", path, f"{message} in the derived payload schema at {at or '/'}",
+                                   f"mappings[{i}].fields", off=False)
+                        if errors:
+                            derived = None
                     pairs = mapping.get("fixtures", [])
                     if isinstance(pairs, list) and not pairs:
-                        report("SL-SNK-005", path, f"mappings[{i}] lacks a fixture pair", off=False)
-                    if not isinstance(pairs, list):
+                        if "fixtures" in mapping or "fields" not in mapping:
+                            report("SL-SNK-005", path, f"mappings[{i}] lacks a fixture pair", off=False)
+                    if not isinstance(pairs, list) or not pairs:
                         continue
                     # The sources some fixture pair of this mapping holds.
-                    held = set()
+                    held, read_pair = set(), False
                     for j, pair in enumerate(pairs):
                         if ("mappings", i, "fixtures", j) in invalid_paths:
                             continue
@@ -1763,6 +1846,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                                 documents[file] = json.loads(read(file))
                         if len(documents) < 2:
                             continue
+                        read_pair = True
                         input_, expected = documents[input_file], documents[expected_file]
                         if "dataset" in mapping:
                             # The input is one row of the dataset.
@@ -1773,9 +1857,11 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                             payload(schema, input_, input_file, "SL-SNK-006")
                         if output_file:
                             payload(payload_schema(output_file), expected, expected_file, "SL-SNK-006")
+                        elif derived is not None:
+                            payload(derived, expected, expected_file, "SL-SNK-006")
                         # Each listed field whose source input.json holds, null included, arrives as an equal value.
                         for j, (source, target) in enumerate(copies):
-                            value = copied(input_, segments(source))
+                            value = copied(input_, [source] if "dataset" in mapping else segments(source))
                             if value is ABSENT:
                                 continue
                             held.add(source)
@@ -1788,7 +1874,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                             require(same(input_, expected), "SL-SNK-007", pair,
                                     "expected.json differs from input.json under property_transform: identity")
                     for j, (source, _) in enumerate(copies):
-                        if source not in held:
+                        if read_pair and source not in held:
                             report("SL-SNK-020", path, "no fixture pair of this mapping holds "
                                    f"{quoted(source, 'the source of this pair')} in input.json, so the copy is not checked",
                                    f"mappings[{i}].fields[{j}]", "warning")

@@ -2058,11 +2058,11 @@ class Estate(unittest.TestCase):
             ({sink: sink_text.replace("      - [net_minor, net_minor]\n", ""),
               expected: row.replace('"net_minor": 2000', '"net_minor": 1')}, []),
             # The same pair twice is one finding, as in a dataset mapping.
-            ({sink: sink_text.replace("      - [currency, currency]\n", "      - [currency, currency]\n      - [currency, currency]\n")},
+            ({sink: sink_text.replace("      - currency\n", "      - currency\n      - [currency, currency]\n")},
              [f"SL-READ-005 {at}[3]: repeats mappings[0].fields[2]"]),
-            ({sink: sink_text.replace("      - [currency, currency]\n", "      - [currency]\n")},
+            ({sink: sink_text.replace("      - currency\n", "      - [currency]\n")},
              [f"SL-READ-005 {at}[2]: must be a [source, target] pair"]),
-            ({sink: sink_text.replace("      - [currency, currency]\n", "      - [currency, 010]\n")},
+            ({sink: sink_text.replace("      - currency\n", "      - [currency, 010]\n")},
              [f"SL-READ-005 {at}[2][1]: must be a string; quote it (YAML reads 10)"]),
         ]
         for edits, errors in cases:
@@ -2208,7 +2208,7 @@ class Estate(unittest.TestCase):
         def refused(changed):
             return bool(list(meta.iter_errors(profile | {"mappings": [changed]})))
 
-        # Each alone is fine; fields stay pairs of names, and only an event mapping lands in a dataset.
+        # Only an event mapping lands in a dataset.
         self.assertFalse(refused({key: value for key, value in mapping.items() if key != "fields"}))
         self.assertFalse(refused({key: value for key, value in mapping.items() if key != "lands_in"}))
         self.assertTrue(refused(mapping | {"fields": []}))
@@ -3314,7 +3314,7 @@ class Estate(unittest.TestCase):
              "SL-READ-005 sinks/crm.yaml:mappings[1].dataset: must be a non-empty string"),
             (second.format(name="other", fields="[]"), "SL-READ-005 sinks/crm.yaml:mappings[1].fields: "
              "must be a non-empty list of [column, target] pairs"),
-            (second.format(name="other", fields="[ab]"), "SL-READ-005 sinks/crm.yaml:mappings[1].fields[0]: "
+            (second.format(name="other", fields="[[ab]]"), "SL-READ-005 sinks/crm.yaml:mappings[1].fields[0]: "
              "must be a [column, target] pair"),
             (second.format(name="other", fields="[[order_id, columns.id], [order_id, 1]]"),
              "SL-READ-005 sinks/crm.yaml:mappings[1].fields[1][1]: must be a string; quote it (YAML reads 1)"),
@@ -3701,7 +3701,7 @@ class Estate(unittest.TestCase):
         wrong_type = 'sinks/segment_spec.yaml: /mappings/0/payload_schema: fails type: "string"'
         for after, message in (("    payload_schema: null\n", wrong_type),
                                ("    payload_schema: 123\n", wrong_type),
-                               ("", "sinks/segment_spec.yaml: /mappings/0: 'payload_schema' is a required property")):
+                               ("", "sinks/segment_spec.yaml: /mappings/0: needs fields or payload_schema")):
             with self.subTest(after):
                 sink.write_text((EXAMPLE / "sinks/segment_spec.yaml").read_text().replace(line, after))
                 self.assertEqual(self.errors(self.check()), [message])

@@ -1,0 +1,17 @@
+description: A transform without fields still needs a payload schema.
+base: commerce
+files:
+  sinks/sample.yaml: |
+    sink: sample
+    enabled: true
+    name_transform: explicit
+    events: [event:commerce/order.placed]
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: orders
+        fixtures: [sinks/fixtures/bigquery/order.basic]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-SNK-022, path: sinks/sample.yaml, field: /mappings/0, contains: needs fields or payload_schema}

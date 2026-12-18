@@ -30,7 +30,14 @@ properties:
     items:
       type: object
       additionalProperties: false
-      required: [name, payload_schema, fixtures]
+      required: [name]
+      anyOf:
+        - required: [fields]
+        - required: [payload_schema]
+      if:
+        not: {required: [fields]}
+      then:
+        required: [fixtures]
       # A mapping reads an event major or a dataset's columns, never both.
       oneOf:
         - required: [event]
@@ -48,6 +55,7 @@ properties:
         implemented_by: {type: string}
         # The dataset an event mapping fills, as dataset:<namespace>/<name>.
         lands_in: {type: string}
+        # A bare name is shorthand for [name, name].
         # In a dataset mapping, [column, target] pairs: the column's match name and the key the consumer reads it under.
         # In an event mapping, [source, target] pairs the sink copies unchanged: an event property, or a JSON Pointer
         # to a nested one, and the payload key it arrives under.
@@ -56,10 +64,12 @@ properties:
           minItems: 1
           uniqueItems: true
           items:
-            type: array
-            minItems: 2
-            maxItems: 2
-            items: {type: string, minLength: 1}
+            oneOf:
+              - {type: string, minLength: 1}
+              - type: array
+                minItems: 2
+                maxItems: 2
+                items: {type: string, minLength: 1}
         payload_schema: {type: string, pattern: '^sinks/schemas/[a-z][a-z0-9_.-]*\.schema\.yaml$'}
         fixtures:
           type: array

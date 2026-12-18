@@ -1,0 +1,20 @@
+description: A bare name is the same copy as a same-name pair, including in history.
+base: commerce
+files:
+  sinks/bigquery.yaml: |
+    sink: bigquery
+    enabled: true
+    name_transform: explicit
+    events: [event:commerce/order.placed]
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: orders
+        lands_in: dataset:commerce/orders
+        fields: [order_id, customer_id, currency, net_minor, tax_minor, shipping_minor, placed_at]
+        payload_schema: sinks/schemas/bigquery.order.schema.yaml
+        fixtures: [sinks/fixtures/bigquery/order.basic]
+expect:
+  exit: 0
+  diagnostics: []
+  absent: [SL-EVO-009, SL-SNK-017, SL-SNK-020]
