@@ -117,6 +117,19 @@ another repository, use the schemas from `sync`.
 The [producer example](../examples/producer/) runs an emitter and validates
 the JSON it prints. Run `make producer` from the Stringline checkout.
 
+## Test a dataset
+
+Where you have warehouse access, install datacontract-cli with the adapter
+for your server and configure its credentials. Run the contract test against
+the server named in the synced contract:
+
+```sh
+datacontract test --server warehouse stringline/contracts/shop/orders.odcs.yaml
+```
+
+The test reads the warehouse. Offline `stringline check` verifies the
+contract file's SHA-256 against the lock.
+
 ## Move the pin
 
 When the estate changes:

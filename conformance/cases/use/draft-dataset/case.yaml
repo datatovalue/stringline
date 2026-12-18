@@ -6,14 +6,16 @@ files:
     estate: acme/estate@1111111111111111111111111111111111111111
     uses: [{dataset: dataset:commerce/orders}]
   stringline.lock.json: |
-    {"format": 2, "external": {"estate": {
+    {"format": 3, "external": {"estate": {
       "repo": "acme/estate", "rev": "1111111111111111111111111111111111111111", "path": ".",
       "committed": "2026-01-01T00:00:00+00:00", "org": "acme", "stringline": "0.1", "sinks": [],
       "definitions": {"dataset:commerce/orders": {
+        "version": "1.0.0", "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
         "file": "contracts/commerce/orders.odcs.yaml", "owner": "group:default/commerce",
         "status": "draft", "address": [], "columns": {}
       }}
     }}}
+  stringline/contracts/commerce/orders.odcs.yaml: '{}'
 expect:
   exit: 0
   diagnostics: []

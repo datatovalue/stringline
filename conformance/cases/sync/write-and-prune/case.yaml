@@ -32,7 +32,7 @@ expect:
           order_id: {type: string}
     stringline.lock.json:
       json_subset:
-        format: 2
+        format: 3
         external:
           estate:
             repo: acme/estate

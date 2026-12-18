@@ -19,7 +19,7 @@ files:
           "stringline": "0.1"
         }
       },
-      "format": 2
+      "format": 3
     }
 expect:
   exit: 2

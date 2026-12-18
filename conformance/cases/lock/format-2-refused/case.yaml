@@ -1,0 +1,20 @@
+description: A format-2 lock reports the earlier-release upgrade message.
+base: empty
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@1111111111111111111111111111111111111111
+    uses: [{dataset: dataset:commerce/orders}]
+  stringline.lock.json: |
+    {"format": 2, "external": {"estate": {
+      "repo": "acme/estate", "rev": "1111111111111111111111111111111111111111", "path": ".",
+      "committed": "2026-01-01T00:00:00+00:00", "org": "acme", "stringline": "0.1", "sinks": [],
+      "definitions": {"dataset:commerce/orders": {
+        "file": "contracts/commerce/orders.odcs.yaml", "owner": "group:default/commerce",
+        "status": "draft", "address": [], "columns": {}
+      }}
+    }}}
+expect:
+  exit: 2
+  diagnostics:
+    - {code: SL-LOCK-002, path: stringline.lock.json, contains: 'was written in format 2 by an earlier release; sync rewrites it in format 3; run `stringline sync`'}

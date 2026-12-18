@@ -1,0 +1,22 @@
+description: Sync copies the entire pinned contract even for a use that lists just one column.
+base: empty
+estate: {}
+command: sync
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@@ESTATE_REV@
+    uses: [{dataset: dataset:commerce/orders, columns: [order_id]}]
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    stringline/contracts/commerce/orders.odcs.yaml:
+      contains: ["description: Single-currency model", "name: placed_at"]
+    stringline.lock.json:
+      json_subset:
+        format: 3
+        external:
+          estate:
+            definitions:
+              dataset:commerce/orders: {version: 1.0.0, sha256: 82c56a035653ac56781eaa68ec02676efbafd85336c02578d06de41ca3bd5510}

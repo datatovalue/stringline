@@ -1,0 +1,19 @@
+description: A symlink at the contract root stops sync before any writes.
+base: empty
+estate: {}
+command: sync
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@@ESTATE_REV@
+    uses: [{dataset: dataset:commerce/orders}, {event: event:commerce/order.placed, major: 1}]
+  outside/marker: keep
+  stringline/contracts: {symlink: ../outside}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-LOCK-007, path: stringline/contracts, contains: symlink}
+  files:
+    outside/marker: keep
+    outside/commerce/orders.odcs.yaml: null
+    stringline.lock.json: null

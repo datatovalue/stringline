@@ -4161,9 +4161,13 @@ class Link(unittest.TestCase):
         self.assertEqual([d for d in found if d.severity == "error"], [])
         committed = git(self.source, "show", "-s", "--format=%cI", self.rev)
         digest = hashlib.sha256((self.app / self.V1).read_bytes()).hexdigest()
-        definitions = {"dataset:commerce/orders": exported["definitions"]["dataset:commerce/orders"],
+        contract = Path("contracts/commerce/orders.odcs.yaml")
+        data = (self.source / contract).read_bytes()
+        self.assertEqual((self.app / "stringline" / contract).read_bytes(), data)
+        definitions = {"dataset:commerce/orders": exported["definitions"]["dataset:commerce/orders"] |
+                       {"sha256": hashlib.sha256(data).hexdigest()},
                        self.EVENT: {"majors": {"1": exported["definitions"][self.EVENT]["majors"]["1"] | {"sha256": digest}}}}
-        expected = {"format": 2, "external": {"estate": {"url": self.source.as_uri(), "rev": self.rev, "path": ".",
+        expected = {"format": 3, "external": {"estate": {"url": self.source.as_uri(), "rev": self.rev, "path": ".",
                                                          "committed": committed, **exported, "definitions": definitions}}}
         written = self.lock.read_bytes()
         self.assertEqual(written, dumps(expected).encode())
@@ -4230,7 +4234,7 @@ class Link(unittest.TestCase):
         self.assertEqual(self.sync().returncode, 0)
         self.assertEqual(self.lock.read_text(), original)
         # --check passes only where sync writes nothing: not a boolean as a number, nor other key order or spacing.
-        reordered = {"format": 2, "external": json.loads(original)["external"]}
+        reordered = {"format": 3, "external": json.loads(original)["external"]}
         for text, summary in ((original.replace('"required": true', '"required": 1', 1),
                                "  dataset:commerce/orders: column currency changed\n"),
                               (json.dumps(reordered, indent=2) + "\n", ", unchanged\n"),
@@ -4297,11 +4301,11 @@ class Link(unittest.TestCase):
 
         url = "https://user:hunter2@example.invalid/estate"
         cases = [
-            (dumps(lock | {"format": 3}), "SL-LOCK-002", "has a format this release does not read (format 2)"),
-            (dumps(lock | {"format": True}), "SL-LOCK-002", "has a format this release does not read (format 2)"),
+            (dumps(lock | {"format": 4}), "SL-LOCK-002", "has a format this release does not read (format 3)"),
+            (dumps(lock | {"format": True}), "SL-LOCK-002", "has a format this release does not read (format 3)"),
             # An earlier release wrote format 1, where a column without a label read as none: sync rewrites it.
             (dumps(lock | {"format": 1}), "SL-LOCK-002",
-             "was written in format 1 by an earlier release; sync rewrites it in format 2; run `stringline sync`"),
+             "was written in format 1 by an earlier release; sync rewrites it in format 3; run `stringline sync`"),
             (original.replace(f'"rev": "{self.rev}"', f'"rev": "{self.rev}",\n      "rev": "{self.rev}"'),
              "SL-LOCK-003", "has a key twice in one object"),
             (original.replace('"name": "currency",', '"name": "currency",\n "name": "currency",'),
@@ -4497,7 +4501,7 @@ class Link(unittest.TestCase):
         for source in ({"url": urls[0]}, {"url": urls[-3]}, {"url": urls[-2]},
                        {"repo": f"https://x-access-token:{secret}@github.com/acme/estate"}):
             entry = {key: value for key, value in lock["external"]["estate"].items() if key not in ("repo", "url")}
-            self.lock.write_text(dumps({"format": 2, "external": {"estate": entry | source}}))
+            self.lock.write_text(dumps({"format": 3, "external": {"estate": entry | source}}))
             for command in (("index",), ("sync", "--check"), ("check",)):
                 with self.subTest(source=source, command=command):
                     result = self.run_cli(*command)
@@ -4949,6 +4953,7 @@ class Link(unittest.TestCase):
         for old, new in (("stringline/events/commerce", "stringline/events/COMMERCE"),
                          (self.V1, self.V1.replace("order.placed", "Order.placed")),
                          ("stringline/events", "stringline/Events"),
+                         ("stringline/contracts", "stringline/Contracts"),
                          ("stringline.lock.json", "Stringline.lock.json")):
             with self.subTest(new=new, insensitive=insensitive):
                 (self.app / old).rename(self.app / new)
@@ -5383,7 +5388,7 @@ class Link(unittest.TestCase):
         major = entry["definitions"][self.EVENT]["majors"]["1"]
 
         def lock(definitions=None, sinks=None):
-            return dumps({"format": 2, "external": {"estate": entry | {
+            return dumps({"format": 3, "external": {"estate": entry | {
                 "definitions": entry["definitions"] | (definitions or {}), "sinks": entry["sinks"] if sinks is None else sinks}}})
 
         row = entry["sinks"][0]
@@ -5400,6 +5405,8 @@ class Link(unittest.TestCase):
                 "owner": major["producer"], "producer": major["owner"]}}}}),
             "major key of 4,301 digits": lock({self.EVENT: {"majors": {"1" * 4301: major}}}),
             "file-only dataset": lock({"dataset:commerce/orders": {"file": orders["file"]}}),
+            "non-text contract version": lock({"dataset:commerce/orders": orders | {"version": 1}}),
+            "invalid contract digest": lock({"dataset:commerce/orders": orders | {"sha256": "abc"}}),
             "unnamed column": lock({"dataset:commerce/orders": orders | {"columns": {"x": {}}}}),
             # A personal-data label is one of the three, or unassessed.
             **{f"personalData {label!r}": lock({"dataset:commerce/orders": orders | {"columns": orders["columns"] | {

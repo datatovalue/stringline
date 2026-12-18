@@ -1,0 +1,17 @@
+description: Removing a dataset use prunes its contract while preserving files outside the managed directories.
+base: empty
+estate: {}
+command: sync
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@@ESTATE_REV@
+    uses: [{event: event:commerce/order.placed, major: 1}]
+  stringline/contracts/commerce/orders.odcs.yaml: "formerly synced"
+  stringline/notes.txt: keep
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    stringline/contracts/commerce/orders.odcs.yaml: null
+    stringline/notes.txt: keep

@@ -5,7 +5,7 @@ files:
     stringline: "0.1"
     estate: acme/estate@1111111111111111111111111111111111111111
     uses: [{dataset: dataset:shop/tags}]
-  stringline.lock.json: '{"format":2,"external":{},"extra":1}'
+  stringline.lock.json: '{"format":3,"external":{},"extra":1}'
 expect:
   exit: 2
   diagnostics:

@@ -5,7 +5,7 @@ files:
     stringline: "0.1"
     estate: acme/estate@1111111111111111111111111111111111111111
     uses: [{dataset: dataset:commerce/orders}]
-  stringline.lock.json: '{"format":3}'
+  stringline.lock.json: '{"format":4}'
 expect:
   exit: 2
   diagnostics:

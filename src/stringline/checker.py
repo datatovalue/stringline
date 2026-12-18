@@ -396,8 +396,8 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             reason = unwritable(value)
             require(reason is None, "SL-READ-005", file, f"{key} has no strict JSON form: {reason}", at)
 
-    def status(file, at, values, key):
-        """A status the export carries is a string or absent, never null; linked repositories compare it as written."""
+    def optional_text(file, at, values, key):
+        """A text field the export carries is a string or absent, never null; linked repositories compare it as written."""
         # A value with no JSON form is reported once, by exported().
         value = values.get(key)
         require(key not in values or isinstance(value, str) or unwritable(value), "SL-READ-005", file,
@@ -596,7 +596,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                     spec = as_mapping(doc["spec"], "spec")
                     if kind in EXPORTED:
                         exported(path, f"doc[{i}].spec", {key: spec.get(key) for key in ("owner", "lifecycle")})
-                        status(path, f"doc[{i}].spec.lifecycle", spec, "lifecycle")
+                        optional_text(path, f"doc[{i}].spec.lifecycle", spec, "lifecycle")
                         facts[f"{kind}:{ns}/{name}"] = {"owner": spec.get("owner"), "status": spec.get("lifecycle")}
                     if kind in OWNER:
                         if kind == "group":
@@ -920,9 +920,11 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                     other = addresses.setdefault(address, id_)
                     require(other == id_, "SL-CON-003", path, f"address {address} is also declared by {other}")
                 owner = next((field["value"] for field in doc.get("customProperties", []) if field["property"] == "owner"), None)
-                exported(path, None, {"owner": owner, "status": doc.get("status")})
-                status(path, "status", doc, "status")
-                facts[id_] = {"owner": owner, "status": doc.get("status"), "address": sorted(located),
+                exported(path, None, {"owner": owner, "status": doc.get("status"), "version": doc.get("version")})
+                optional_text(path, "status", doc, "status")
+                optional_text(path, "version", doc, "version")
+                facts[id_] = {"owner": owner, "status": doc.get("status"), "version": doc.get("version"),
+                              "address": sorted(located),
                               # Sinks check no columns against a contract whose columns cannot all be read.
                               "columns": None if unnamed else matched}
             # ODCS makes description optional.

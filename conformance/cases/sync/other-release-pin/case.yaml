@@ -31,7 +31,7 @@ files:
           "stringline": "9.9"
         }
       },
-      "format": 2
+      "format": 3
     }
 expect:
   exit: 0

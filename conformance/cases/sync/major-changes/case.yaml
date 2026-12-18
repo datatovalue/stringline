@@ -13,7 +13,7 @@ files:
       - {event: event:commerce/order.placed, major: 1}
       - {event: event:commerce/order.placed, major: 3}
   stringline.lock.json: |
-    {"format":2,"external":{"estate":{
+    {"format":3,"external":{"estate":{
       "committed":"","org":"acme","path":".","repo":"acme/estate","rev":"@ESTATE_REV@","stringline":"0.1","sinks":[],
       "definitions":{"event:commerce/order.placed":{"majors":{"1":{
         "file":"events/commerce/order.placed.v1.schema.yaml","title":"commerce.order.placed","owner":"group:default/commerce",
