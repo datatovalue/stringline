@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Copy the new workflow and Makefile into existing estates, keeping the
+  workflow's estate directory. After each push to a pull request, remove
+  and re-add `schema-change-reviewed` to review the new commit. The commit
+  status records who added the label. Fork pull requests run without a waiver.
+- A push to `main` compares with the commit it replaced when that commit
+  is available. If the base is `HEAD` and the estate is clean,
+  `stringline check` reports `SL-GIT-004`.
+
 - `stringline check` reports each change accepted by the
   `schema-change-reviewed` label as a note in text and JSON output.
 

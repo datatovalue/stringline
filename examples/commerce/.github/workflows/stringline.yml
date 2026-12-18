@@ -1,0 +1,99 @@
+name: Stringline
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+# A new push to a pull request cancels its running check; every push to main is checked, in a group of its own,
+# since GitHub replaces a run waiting in a group with the next.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  waiver:
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'labeled' &&
+      github.event.label.name == 'schema-change-reviewed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      statuses: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record review on this commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REVIEWER: ${{ github.event.sender.login }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$PR_HEAD" \
+            -f state=success -f context="stringline/waiver/pr-$PR_NUMBER" \
+            -f description="schema-change-reviewed added by $REVIEWER" --silent
+
+  check:
+    needs: waiver
+    if: always()
+    permissions:
+      contents: read
+      statuses: read
+    runs-on: ubuntu-latest
+    # The estate's directory in the repository.
+    defaults:
+      run:
+        working-directory: "."
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select comparison and verify review
+        shell: bash
+        env:
+          WAIVER_RESULT: ${{ needs.waiver.result }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'schema-change-reviewed') }}
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$WAIVER_RESULT" in
+            success|skipped) ;;
+            *) echo "Waiver job did not complete successfully" >&2; exit 1 ;;
+          esac
+          reviewed=0
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            base=HEAD
+            if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && "$(git cat-file -t "$BEFORE" 2>/dev/null)" == commit ]]; then
+              base="$BEFORE"
+              echo "STRINGLINE_PUSH_BEFORE=$base" >> "$GITHUB_ENV"
+            fi
+            reviewed=1
+          else
+            base="${PR_BASE:?missing pull request base}"
+            if [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" && "$HAS_LABEL" == true ]]; then
+              if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$PR_HEAD/statuses?per_page=100" |
+                jq -e --arg context "stringline/waiver/pr-$PR_NUMBER" \
+                  'first(.[][] | select(.context == $context)).state == "success"' >/dev/null; then
+                echo "No verified schema-change-reviewed label on this commit; remove it and add it again" >&2
+                exit 1
+              fi
+              reviewed=1
+            fi
+          fi
+          echo "BASE_REF=$base" >> "$GITHUB_ENV"
+          echo "SCHEMA_CHANGE_REVIEWED=$reviewed" >> "$GITHUB_ENV"
+      - name: Install pinned validators
+        shell: bash
+        run: make install-ci
+      - name: Install the Stringline core
+        shell: bash
+        run: make install-stringline
+      - name: Check declarations
+        shell: bash
+        run: make check STRINGLINE="$(uv tool dir --bin)/stringline"

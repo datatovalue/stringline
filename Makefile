@@ -16,6 +16,8 @@ check: unit selftest example init conformance
 install-ci:
 	$(MAKE) -C examples/commerce install-ci
 
+# Fixture estates exercise their own review state.
+unit: export SCHEMA_CHANGE_REVIEWED := 0
 unit:
 	uv run --python 3.12 --locked python -m unittest discover -s tests
 

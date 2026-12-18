@@ -51,7 +51,9 @@ HISTORY := if git rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null 2>&1; th
 		test "$$BASE_REF" = HEAD || { echo "BASE_REF needs Git history" >&2; exit 1; }; false; \
 	else echo "cannot read Git history" >&2; exit 1; fi
 # The commit a breaking-change diff starts from. Neither Git's own words nor BASE_REF are printed: either may hold a URL.
-MERGE_BASE := base=$$(git merge-base HEAD "$$BASE_REF" 2>/dev/null) || \
+MERGE_BASE := if [[ "$$BASE_REF" =~ ^[0-9a-f]{40}$$ && "$$BASE_REF" == "$${STRINGLINE_PUSH_BEFORE:-}" ]]; then \
+	base=$$(git rev-parse --verify "$$BASE_REF^{commit}" 2>/dev/null); \
+	else base=$$(git merge-base HEAD "$$BASE_REF" 2>/dev/null); fi || \
 	{ echo "cannot find the merge base of HEAD and BASE_REF" >&2; exit 1; }
 # `$(call LISTED,<dir>)` sets listed to the files under dir at the merge base, one per line.
 LISTED = listed=$$(git ls-tree -r --name-only "$$base" -- $(1) 2>/dev/null) || \

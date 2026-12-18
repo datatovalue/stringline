@@ -70,7 +70,11 @@ def merge_base(ref):
             raise Invalid(f"--base {ref} needs Git history", code="SL-GIT-003")
         return None, [Diagnostic("SL-GIT-001", "no Git history; breaking-change checks skipped", severity="note")]
     try:
-        base = git("merge-base", "HEAD", ref).strip()
+        # A force push can replace a commit outside the new branch's ancestry.
+        if ref == os.getenv("STRINGLINE_PUSH_BEFORE") and re.fullmatch(r"[a-f0-9]{40}", ref):
+            base = git("rev-parse", "--verify", ref + "^{commit}").strip()
+        else:
+            base = git("merge-base", "HEAD", ref).strip()
         listed = git("ls-tree", "--name-only", base, "--", "stringline.yaml").strip()
         # The estate's place in its repository, never on this machine.
         prefix = git("rev-parse", "--show-prefix").strip()
@@ -79,6 +83,15 @@ def merge_base(ref):
     if not listed:
         return base, [Diagnostic("SL-GIT-002", f"{ref} has no {prefix}stringline.yaml; breaking-change checks compare nothing",
                                  severity="note")]
+    if base == git("rev-parse", "HEAD").strip():
+        # Git can warn about an unreadable directory while reporting a successful, empty status.
+        status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=normal", "--", "."],
+                                capture_output=True, check=True)
+        if status.stderr:
+            raise Invalid("cannot read the estate's Git status", code="SL-GIT-003")
+        if not status.stdout:
+            return base, [Diagnostic("SL-GIT-004", "base is HEAD and the estate is clean; no changes to compare",
+                                     severity="note")]
     return base, []
 
 
