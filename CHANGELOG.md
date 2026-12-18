@@ -12,6 +12,8 @@
 - **Property names that are no strings.** An unquoted key such as `on` under
   `properties` no longer stops the schema comparison; `SL-EVT-007` reports
   it, and every other change is still reported.
+- `stringline check` reports each change accepted by the
+  `schema-change-reviewed` label as a note in text and JSON output.
 - **Estate checks.** Drop the Roadie validator, Markdown lint and line cap
   for `AGENTS.md`, and `datacontract lint` from `make check`.
 - **CLI.** Remove `stringline selftest` in favor of the conformance suite

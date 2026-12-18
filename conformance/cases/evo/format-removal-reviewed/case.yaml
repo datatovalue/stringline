@@ -26,4 +26,9 @@ files:
         type: string
 expect:
   exit: 0
-  diagnostics: []
+  diagnostics:
+  - code: SL-EVO-002
+    severity: note
+    path: events/commerce/order.placed.v2.schema.yaml
+    field: /properties/value
+    contains: accepted by schema-change-reviewed

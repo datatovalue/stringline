@@ -374,7 +374,9 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     sink_off = False
 
     def report(code, file, message, path=None, severity="error", off=None):
-        if severity == "error" and code != "SL-SYNC-002" and (sink_off if off is None else off):
+        if reviewed and code in {"SL-EVO-002", "SL-EVO-007", "SL-EVO-008", "SL-EVO-009", "SL-EVO-010"}:
+            severity, message = "note", f"{message}; accepted by schema-change-reviewed"
+        elif severity == "error" and code != "SL-SYNC-002" and (sink_off if off is None else off):
             severity, message = "warning", f"{message} (a warning while the sink is off, enabled: false)"
         found.append(Diagnostic(code, message, str(file), path, severity))
 
@@ -441,11 +443,10 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     cedar = identifier.capitalize()
     history = {p for p in git("ls-tree", "-r", "--name-only", base, "--", "events").splitlines()
                if not hidden(p) and Path(p).parent != SHARED_DIR} if base else set()
-    # The files under sinks/ at the merge base, read only where the label has not accepted every change to what a sink
-    # sends. A symbolic link there is set apart: Git holds the link, not what it led to, so it is never read.
+    # Set symbolic links apart: Git holds the link, not what it led to, so it is never read.
     sink_history, base_links = set(), set()
     contract_history = set()
-    if base and not reviewed:
+    if base:
         contract_history.update(git("ls-tree", "-r", "--name-only", base, "--", "contracts").splitlines())
         for line in git("ls-tree", "-r", base, "--", "sinks").splitlines():
             entry, _, p = line.partition("\t")
@@ -474,11 +475,11 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         except (ValueError, OverflowError, yaml.YAMLError, AttributeError, RecursionError):
             return None
 
-    def merge_base_schema(path, **how):
+    def merge_base_schema(path, read=at_base, **how):
         """The schema at path as the merge base resolves it; None, with a note, if it is written outside the JSON
         Schema subset there, so that it can be converted in one change."""
         try:
-            return resolved(path, at_base, " (merge-base)", on_disk=False, **how)
+            return resolved(path, read, " (merge-base)", on_disk=False, **how)
         except Invalid as error:
             if error.code != "SL-EVT-012":
                 raise
@@ -1111,7 +1112,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             with reading(path):
                 old = merge_base_schema(path)
                 if old is not None and schema is not None and not errors and not any(schema_errors(old)):
-                    compatibility(old, schema, "", change, reviewed)
+                    compatibility(old, schema, "", change)
             # A 0.1 base kept a major's fixtures at events/fixtures/<entity>.<action>.v<major>/ and checked them
             # against that major in every namespace; each namespace keeps them as its own history.
             legacy = f"events/fixtures/{name}.v{major}/"
@@ -1203,6 +1204,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     # The payload schema and the fields each mapping named at the merge base, by sink profile and mapping_key(), and
     # the profiles that were off there; a profile YAML cannot read there names none and was not off.
     base_payloads, base_fields, was_off = {}, {}, set()
+    base_payload_off = {}
     for name in sorted(p for p in sink_history if Path(p).parent == Path("sinks") and p.endswith(".yaml")):
         try:
             old = yaml.load(at_base(name), Loader=EstateLoader)
@@ -1216,8 +1218,12 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         rows = old.get("mappings") if isinstance(old, dict) else None
         for mapping in rows if isinstance(rows, list) else []:
             key = mapping_key(mapping) if isinstance(mapping, dict) else None
-            if key and isinstance(mapping.get("payload_schema"), str):
-                base_payloads[name, key] = mapping["payload_schema"]
+            if isinstance(mapping, dict) and isinstance(mapping.get("payload_schema"), str):
+                payload_name = mapping["payload_schema"]
+                canonical = os.path.normpath(payload_name)
+                base_payload_off[canonical] = base_payload_off.get(canonical, True) and name in was_off
+                if key:
+                    base_payloads[name, key] = payload_name
             if key and "fields" in mapping:
                 base_fields[name, key] = pairs_of(mapping["fields"])
     # The payload schemas to compare with the merge base, each with whether only sinks that are off name it.
@@ -1435,21 +1441,51 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                     previous = seen.setdefault(name, event)
                     require(not constraints.get("unique_after_mapping", True) or previous == event, "SL-SNK-011", path,
                             f"sink name collision: {previous} and {event} map to the same name")
+    def read_base_payload(path):
+        # A reference to a file absent from the tree is a defect in the old schema. A listed blob that Git
+        # fails to read is missing evidence, even when the schema belonged only to disabled sinks.
+        try:
+            return at_base(path)
+        except OSError as error:
+            if isinstance(error, FileNotFoundError) and str(path) not in sink_history and not git(
+                    "ls-tree", "--name-only", base, "--", str(path)):
+                raise
+            raise Invalid("Git could not read it at the merge base; run the check again",
+                          f"{path} (merge-base)", "SL-READ-004") from None
+
+    def base_payload_schema(name, needs):
+        """Read the comparison schema after validating the current one. Only a schema used exclusively by
+        disabled sinks at the base can be repaired under review when that comparison is impossible."""
+        reviewed_repair = reviewed and base_payload_off[name]
+        try:
+            old = merge_base_schema(Path(name), read_base_payload, merges=annotation)
+            if old is None or not any(schema_errors(old)):
+                return old
+        except (Invalid, ValueError, TypeError, AttributeError, KeyError, IndexError, RecursionError, OverflowError) as error:
+            if isinstance(error, Invalid) and error.code == "SL-READ-004":
+                report(error.code, error.file, str(error), off=False)
+                return None
+            if not reviewed_repair:
+                raise
+        if reviewed_repair:
+            report("SL-EVO-007", name, "cannot compare the repaired payload schema with its invalid merge-base schema" + needs)
+        return None
+
     # Without the label, every change in a payload schema fails, breaking or not: a payload schema has no majors to
-    # move to. A schema a mapping names that the merge base has is compared with it once; a change the comparison
-    # does not report, such as a property a closed object gains, is reported once, unless only annotations changed.
+    # move to. Compare a file once if mappings name it in both revisions. A change the comparison does not report,
+    # such as a property a closed object gains, is reported once, unless only annotations changed.
     for name, off in sorted(compared.items()):
         sink_off = off
-        if name in sink_history and payload_schema(name) is not None:
+        if name in sink_history and payload_schema(name) is not None and name in base_payload_off:
             needs = "; a payload schema change requires schema-change-reviewed"
             with reading(name):
                 # Every annotation beside a $ref merges here, so that adding one is no change of form.
                 new = resolved(Path(name), read, merges=annotation)
-                old = merge_base_schema(Path(name), merges=annotation)
-                if old is None or any(schema_errors(old)):
+                old = base_payload_schema(name, needs)
+                if old is None:
                     continue
                 changes = []
-                compatibility(old, new, "", lambda where, message, review=False: changes.append((where, message)), False)
+                compatibility(old, new, "", lambda where, message, review=False: changes.append((where, message)))
                 # A change quotes property names and keywords, at the merge base too: one that is no plain name is
                 # not printed, and the change it stands in is told in fixed words.
                 unsafe = {text for schema in (old, new) for text in names_in(schema) if not plain(text)}

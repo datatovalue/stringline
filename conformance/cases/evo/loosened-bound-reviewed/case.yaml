@@ -23,4 +23,9 @@ files:
       amount: {type: integer, minimum: 1}
 expect:
   exit: 0
-  diagnostics: []
+  diagnostics:
+  - code: SL-EVO-002
+    severity: note
+    path: events/commerce/order.placed.v2.schema.yaml
+    field: /properties/amount
+    contains: accepted by schema-change-reviewed
