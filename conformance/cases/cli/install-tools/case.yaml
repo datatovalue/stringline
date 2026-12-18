@@ -1,0 +1,8 @@
+description: The tool installer is available outside an estate.
+base: empty
+command: install-tools --help
+expect:
+  exit: 0
+  diagnostics: []
+  stdout_contains:
+    - "usage: stringline install-tools"

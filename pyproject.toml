@@ -13,7 +13,18 @@ readme = "README.md"
 license = "MIT AND Apache-2.0"
 license-files = ["LICENSE", "src/stringline/data/vendor/LICENSE-APACHE-2.0", "src/stringline/data/vendor/NOTICE-OSSIE"]
 requires-python = ">=3.12"
-dependencies = ["pyyaml==6.0.5", "jsonschema==4.26.0", "rfc3339-validator==0.1.4", "regress==2026.9.1"]
+dependencies = [
+    "attrs==26.1.0",
+    "jsonschema==4.26.0",
+    "jsonschema-specifications==2025.9.1",
+    "pyyaml==6.0.5",
+    "referencing==0.37.0",
+    "regress==2026.9.1",
+    "rfc3339-validator==0.1.4",
+    "rpds-py==2026.9.1",
+    "six==1.17.0",
+    "typing-extensions==4.16.0; python_version < '3.13'",
+]
 
 [project.urls]
 Homepage = "https://stringline.org"

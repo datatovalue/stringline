@@ -33,7 +33,7 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)
           [[ "v$version" == "$TAG" ]] || { echo "pyproject.toml says $version, tag is $TAG" >&2; exit 1; }
-          pipx install "uv==$(sed -n 's/^UV_VERSION := //p' examples/commerce/Makefile)"
+          pipx install "uv==$(cat src/stringline/data/uv-version.txt)"
           uv build
           sha256sum dist/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
