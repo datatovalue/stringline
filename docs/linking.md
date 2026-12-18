@@ -123,8 +123,8 @@ the JSON it prints. Run `make producer` from the Stringline checkout.
 ## Test a dataset
 
 Where you have warehouse access, follow the [warehouse test recipe](recipes.md#test-against-a-warehouse)
-to run the pinned contract tool against the server named in the synced
-contract.
+to set up the pinned tool and configure credentials.
+Run the contract test against the server named in the synced contract.
 
 The test reads the warehouse. Offline `stringline check` verifies the
 contract file's SHA-256 against the lock.
