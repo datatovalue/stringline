@@ -837,6 +837,40 @@ exit 1
             self.assertEqual([d["code"] for d in errors], ["SL-TOOL-001"])
             self.assertIn("could not read contract", errors[0]["message"])
 
+        path.write_text(original.replace("1.0.0", "2.0.0").replace(", {name: total}", ""))
+        script(tool, """#!/usr/bin/env python3
+import json
+import sys
+
+entry = {"level": "error", "message": "removed total " + "x" * 100}
+print(json.dumps({"entries": [entry] * 1000, "is_breaking": True}, indent=2))
+sys.exit(1)
+""")
+        for reviewed, severity in (("0", "error"), ("1", "note")):
+            with self.subTest("large breaking report", reviewed=reviewed):
+                result = cli("check", "--full", "--json", "--base", base, str(self.estate), cwd=self.tmp,
+                             env={"DATACONTRACT": str(tool), "SCHEMA_CHANGE_REVIEWED": reviewed})
+                self.assertEqual(result.returncode, int(severity == "error"))
+                diagnostic, = json.loads(result.stdout)
+                self.assertEqual((diagnostic["code"], diagnostic["severity"]), ("SL-EVO-012", severity))
+                message = diagnostic["message"]
+                for detail in ('"1.0.0" -> "2.0.0"', "removed total", "[output truncated]"):
+                    self.assertIn(detail, message)
+                self.assertLessEqual(len(json.dumps(message)) - 2, 64 * 1024 + 128)
+
+        path.write_text(original.replace("1.0.0", '"1.0"'))
+        base = commit(self.estate)
+        script(tool, "#!/bin/sh\n" + report)
+        for version, severity in (("2.0", "note"), ("2.0.0", "note"), ("1.2", "error")):
+            with self.subTest("two-component merge-base version", version=version):
+                path.write_text(original.replace("1.0.0", json.dumps(version)).replace(", {name: total}", ""))
+                result = cli("check", "--full", "--json", "--base", base, str(self.estate), cwd=self.tmp,
+                             env={"DATACONTRACT": str(tool), "SCHEMA_CHANGE_REVIEWED": "1"})
+                diagnostic, = json.loads(result.stdout)
+                self.assertEqual((diagnostic["code"], diagnostic["severity"]), ("SL-EVO-012", severity))
+                self.assertEqual(result.returncode, int(severity == "error"))
+                self.assertIn(f'"1.0" -> "{version}"', diagnostic["message"])
+
     def test_contract_removal_requires_retirement_at_the_base_and_review(self):
         manifest = self.estate / "stringline.yaml"
         manifest.write_text(manifest.read_text().replace('org: ""', "org: acme"))

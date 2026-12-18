@@ -20,7 +20,7 @@ from .federation import read_file
 DATACONTRACT = ["uvx", "--from", "datacontract-cli@1.2.12", "datacontract"]
 OUTPUT_LIMIT = 64 * 1024
 CONTRACT_VERSION = re.compile(
-    r"(0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    r"(0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))?"
     r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
 )
 
@@ -91,6 +91,7 @@ def contract_breaking(file, before, after, detail, reviewed):
         left, right = old_match[1], new_match[1]
         bumped = (len(right), right) > (len(left), left)
     accepted = reviewed and bumped
+    detail = " ".join(line.strip() for line in detail.splitlines())
     message = f"breaking contract change ({version_text(old)} -> {version_text(new)}): {detail}"
     rule = ("accepted by schema-change-reviewed" if accepted else
             "requires a higher version major and schema-change-reviewed")
@@ -197,24 +198,35 @@ def read_agent_file(target, name):
     return agents.read(target, name)
 
 
-def run_tool(command):
-    """Drain both streams while retaining only the first 64 KiB, even for a noisy successful validator."""
-    output = bytearray()
-    truncated = False
-    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          env=os.environ | {"PYTHONDONTWRITEBYTECODE": "1"}) as child:
-        while chunk := child.stdout.read(65536):
-            room = OUTPUT_LIMIT - len(output)
-            output.extend(chunk[:room])
-            truncated |= len(chunk) > room
-        status = child.wait()
-    if not status:
-        return status, ""
+def run_tool(command, *, contract=False):
+    """Bound displayed output. Keep the complete contract report for the breaking decision."""
+    breaking_report = False
+    with (tempfile.TemporaryFile() if contract else contextlib.nullcontext()) as report:
+        output = bytearray()
+        truncated = False
+        with subprocess.Popen(command, stdout=report if contract else subprocess.PIPE, stderr=subprocess.STDOUT,
+                              env=os.environ | {"PYTHONDONTWRITEBYTECODE": "1"}) as child:
+            if not contract:
+                while chunk := child.stdout.read(65536):
+                    room = OUTPUT_LIMIT - len(output)
+                    output.extend(chunk[:room])
+                    truncated |= len(chunk) > room
+            status = child.wait()
+        if not status:
+            return status, "", False
+        if contract:
+            report.seek(0)
+            if status == 1:
+                breaking_report = reported_breaking(report.read().decode("utf-8", "replace"))
+                report.seek(0)
+            output = report.read(OUTPUT_LIMIT + 1)
+            truncated = len(output) > OUTPUT_LIMIT
+            output = output[:OUTPUT_LIMIT]
     detail = output.decode("utf-8", "replace").strip()
     # JSON escapes can expand binary or non-ASCII output. Budget the serialized
     # characters, including the truncation notice, so text and JSON both fit.
     if not truncated and len(json.dumps(detail)) - 2 <= OUTPUT_LIMIT:
-        return status, detail
+        return status, detail, breaking_report
     marker = " [output truncated]"
     low, high = 0, len(detail)
     while low < high:
@@ -223,7 +235,7 @@ def run_tool(command):
             low = middle
         else:
             high = middle - 1
-    return status, (detail[:low] + marker).lstrip()
+    return status, (detail[:low] + marker).lstrip(), breaking_report
 
 
 def tool_command(override, default):
@@ -265,11 +277,11 @@ def full_check(base, data, documents, *, reviewed):
                 except ValueError as error:
                     raise Invalid(f"{name}: {error}", file, "SL-TOOL-001") from None
                 try:
-                    status, detail = run_tool([*command, *args])
+                    status, detail, breaking_report = run_tool([*command, *args], contract=tool == "DATACONTRACT")
                 except FileNotFoundError:
                     missing.add(tool)
                     raise Invalid(f"{name}: pinned tool missing; run make install-ci", file, "SL-TOOL-002") from None
-                if tool == "DATACONTRACT" and status == 1 and reported_breaking(detail):
+                if breaking_report:
                     diagnostics.append(contract_breaking(file, args[2], args[3], detail, reviewed))
                 elif status:
                     message = f"{name} exited {status}" + (f": {detail}" if detail else "")

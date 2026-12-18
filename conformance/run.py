@@ -205,7 +205,7 @@ def execute(case, source, tmp, cli):
             output = f"simulated-{tool}-output"
             unchanged = ""
             if tool == "DATACONTRACT" and behaviour == "fail":
-                output = json.dumps({"is_breaking": True, "entries": [{"level": "error", "message": output}]})
+                output = json.dumps({"entries": [{"level": "error", "message": output}], "is_breaking": True}, indent=2)
                 unchanged = 'cmp -s "$3" "$4" && exit 0\n'
             stub.write_text(f"#!/bin/sh\n{unchanged}printf '%s\\n' {shlex.quote(output)}\nexit {int(behaviour == 'fail')}\n")
             stub.chmod(0o755)

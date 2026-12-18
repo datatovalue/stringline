@@ -9,7 +9,7 @@ history:
     id: dataset:commerce/legacy
     domain: commerce
     name: legacy
-    version: 1.0.0
+    version: "1.0"
     status: active
     schema:
       - name: legacy
@@ -36,5 +36,5 @@ expect:
   exit: 0
   diagnostics:
     - {code: SL-EVO-012, path: contracts/commerce/legacy.odcs.yaml, severity: note, contains: schema-change-reviewed}
-  stderr_contains: [simulated-DATACONTRACT-output, '"1.0.0" -> "2.0.0"']
+  stderr_contains: [simulated-DATACONTRACT-output, '"1.0" -> "2.0.0"']
   stdout_contains: ["agents install: passed"]
