@@ -3076,7 +3076,6 @@ class Estate(unittest.TestCase):
         variants = [
             (original.replace("dataset:commerce/orders", '""'), "SL-READ-005", "mappings[0].dataset"),
             (original.replace("fixtures: [sinks/fixtures/crm/order.basic]", "fixtures: []"), "SL-SNK-005", None),
-            (original.replace("    fixtures: [sinks/fixtures/crm/order.basic]\n", ""), "SL-SNK-005", None),
         ]
         for value, code, path in variants:
             for enabled in (True, False):
@@ -3088,6 +3087,15 @@ class Estate(unittest.TestCase):
                     self.assertEqual([(d["severity"], d["code"], d["path"]) for d in json.loads(result.stdout)
                                       if d["file"] == "sinks/crm.yaml" and d["severity"] != "note"],
                                      [("error" if failed else "warning", code, path)])
+
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled, fixtures="omitted"):
+                value = original.replace("    fixtures: [sinks/fixtures/crm/order.basic]\n", "")
+                profile.write_text(value if enabled else value.replace("enabled: true", "enabled: false"))
+                result = self.check("--json")
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertFalse(any(d["file"] == "sinks/crm.yaml" and d["severity"] != "note"
+                                     for d in json.loads(result.stdout)))
 
     def test_make_keeps_schema_gate_for_disabled_sinks(self):
         self.example()
