@@ -135,8 +135,8 @@ one line. A failing validator prints its output. CI runs this command through `m
 An estate adds steps of its own in [`estate.mk`](reference.md#estatemk).
 
 Run `stringline check` while you edit and `make check` before you push.
-Only `make check` runs the external validators, including Ossie's mapping
-checks against semantic model fields, so run its `make semantic` step after editing `semantic/`.
+Run `stringline check --full` after editing `semantic/` to check Ossie's
+mappings against semantic model fields.
 
 Every finding from `stringline check` has a stable code, such as
 `SL-REF-004`, that keeps its meaning across releases. The
