@@ -1,5 +1,6 @@
 """What the checker reports: diagnostics with stable codes, and the exception for unreadable declarations."""
 from dataclasses import dataclass
+import re
 
 import yaml
 from yaml.reader import ReaderError
@@ -46,6 +47,7 @@ CODES = {
     "SL-CON-003": "two datasets declare the same address",
     "SL-CON-004": "two columns of a dataset share a match name",
     "SL-CON-005": "a column's personalData is not none, indirect or direct, or is given twice",
+    "SL-CON-006": "a contract does not match the packaged ODCS schema",
     "SL-ONT-001": "an ontology name does not match its file or its file is not named after a namespace",
     "SL-ONT-002": "an ontology lacks its default owner",
     "SL-ONT-003": "a concept name has no reversible snake_case ID within the name limit",
@@ -54,6 +56,7 @@ CODES = {
     "SL-ONT-006": "a mapping has the wrong namespace, name or references, lacks a sibling, or supplies object mappings for a derived concept",
     "SL-ONT-007": "an event concept from an ontology is not an EntityType",
     "SL-SEM-001": "an Ossie model name does not match its file, or the file is not named after a namespace",
+    "SL-SEM-002": "an Ossie model does not match the packaged schema",
     "SL-POL-001": "a Cedar policy lacks @id",
     "SL-POL-002": "a Cedar file cannot be split into policies",
     "SL-EVT-001": "an event file name does not follow <entity>.<action>.v<major>.schema.yaml",
@@ -71,6 +74,7 @@ CODES = {
     "SL-EVT-013": "x-event.status is not draft, active or retired",
     "SL-EVT-014": "a CloudEvents fixture breaks the CloudEvents schema",
     "SL-EVT-015": "an x-personal-data label is not none, indirect or direct",
+    "SL-EVT-016": "an event's x-event block does not match the packaged schema",
     "SL-EVO-001": "an event schema change breaks payloads valid before",
     "SL-EVO-002": "an event schema change needs the schema-change-reviewed label",
     "SL-EVO-003": "an event major was removed",
@@ -103,6 +107,7 @@ CODES = {
     "SL-SNK-019": "a personal event property lands in a column labelled lower or not labelled",
     "SL-SNK-020": "no fixture pair exercises a field a sink mapping copies",
     "SL-SNK-021": "a file or folder under sinks/ is a symbolic link",
+    "SL-SNK-022": "a sink profile does not match the packaged schema",
     "SL-GIT-001": "there is no Git history, so breaking-change checks are skipped",
     "SL-GIT-002": "the base has no stringline.yaml, so breaking-change checks compare nothing",
     "SL-GIT-003": "Git history cannot be read",
@@ -239,6 +244,73 @@ class EstateLoader(SafeLoader):
     """The safe loader, except that plain dates stay strings, as datacontract-cli reads them and as JSON has them."""
     yaml_implicit_resolvers = {first: [(tag, pattern) for tag, pattern in resolvers if tag != "tag:yaml.org,2002:timestamp"]
                                for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()}
+
+
+class DuplicateKey(Unreadable):
+    """Two explicit keys in a declaration mapping would overwrite each other."""
+
+
+class SchemaLoader(EstateLoader):
+    """Read schema-gated declarations with YAML 1.2 core scalar types."""
+
+    core_bool = re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$")
+    core_int = re.compile(r"^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$")
+    core_float = re.compile(r"^(?:[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?|"
+                            r"[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$")
+
+    yaml_implicit_resolvers = {
+        first: [(tag, pattern) for tag, pattern in resolvers
+                if tag.rsplit(":", 1)[1] not in {"bool", "int", "float", "value"}]
+        for first, resolvers in EstateLoader.yaml_implicit_resolvers.items()
+    }
+
+    def __init__(self, stream):
+        super().__init__(stream)
+        self.checked_keys = set()
+
+    def flatten_mapping(self, node):
+        if node in self.checked_keys:
+            return super().flatten_mapping(node)
+        self.checked_keys.add(node)
+        seen = set()
+        for key_node, _ in node.value:
+            # A local key can override a key inherited through a YAML merge.
+            key = (key_node.tag, key_node.value) if key_node.tag.endswith(":merge") else self.construct_object(key_node)
+            try:
+                if key in seen:
+                    raise DuplicateKey(None, None, "duplicate mapping key", key_node.start_mark)
+                seen.add(key)
+            except TypeError:
+                # The underlying constructor reports an unhashable key with its location.
+                pass
+        return super().flatten_mapping(node)
+
+    def core_scalar(self, node, pattern):
+        value = self.construct_scalar(node)
+        if not pattern.fullmatch(value):
+            raise ValueError("invalid YAML 1.2 core scalar")
+        return value
+
+    def construct_core_bool(self, node):
+        return self.core_scalar(node, self.core_bool).lower() == "true"
+
+    def construct_core_int(self, node):
+        value = self.core_scalar(node, self.core_int)
+        if value.startswith(("0o", "0x")):
+            return int(value, 0)
+        return int(value, 10)
+
+    def construct_core_float(self, node):
+        self.core_scalar(node, self.core_float)
+        return self.construct_yaml_float(node)
+
+
+SchemaLoader.add_implicit_resolver("tag:yaml.org,2002:bool", SchemaLoader.core_bool, "tTfF")
+SchemaLoader.add_implicit_resolver("tag:yaml.org,2002:int", SchemaLoader.core_int, "-+0123456789")
+SchemaLoader.add_implicit_resolver("tag:yaml.org,2002:float", SchemaLoader.core_float, "-+0123456789.")
+SchemaLoader.add_constructor("tag:yaml.org,2002:bool", SchemaLoader.construct_core_bool)
+SchemaLoader.add_constructor("tag:yaml.org,2002:int", SchemaLoader.construct_core_int)
+SchemaLoader.add_constructor("tag:yaml.org,2002:float", SchemaLoader.construct_core_float)
 
 
 def place(error):

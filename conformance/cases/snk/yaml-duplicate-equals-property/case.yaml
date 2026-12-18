@@ -1,0 +1,12 @@
+description: Plain and quoted equals signs name the same property.
+base: minimal
+files:
+  sinks/schemas/wire.schema.yaml: |
+    type: object
+    properties:
+      =: {type: string}
+      "=": {type: integer}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-READ-001, path: sinks/schemas/wire.schema.yaml, contains: "line 4, column 3: duplicate mapping key"}

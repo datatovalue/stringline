@@ -1,0 +1,12 @@
+description: A sink profile rejects extra keys even with its sink switched off.
+base: minimal
+files:
+  sinks/log.yaml: |
+    sink: log
+    enabled: false
+    name_transform: identity
+    unsupported: true
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-SNK-022, path: sinks/log.yaml, field: '', contains: unsupported}

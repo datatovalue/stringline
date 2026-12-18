@@ -4,6 +4,8 @@ command: export --to out
 files:
   contracts/shop/orders.odcs.yaml: &contract |
     # Uncommitted contract for the application test.
+    apiVersion: v3.2.0
+    kind: DataContract
     version: 1.1.0
     id: dataset:shop/orders
     domain: shop

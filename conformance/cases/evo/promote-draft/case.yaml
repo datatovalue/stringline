@@ -3,12 +3,12 @@ base: commerce
 history:
   events/commerce/order.placed.v2.schema.yaml: |
     title: commerce.order.placed
-    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: draft}
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: draft}
     type: string
 files:
   events/commerce/order.placed.v2.schema.yaml: |
     title: commerce.order.placed
-    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
     type: integer
 expect:
   exit: 0

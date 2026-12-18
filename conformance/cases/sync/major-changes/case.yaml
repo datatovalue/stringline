@@ -3,7 +3,7 @@ base: empty
 estate:
   events/commerce/order.placed.v3.schema.yaml: |
     title: commerce.order.placed
-    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
 command: sync
 files:
   stringline.yaml: |

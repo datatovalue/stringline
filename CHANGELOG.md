@@ -13,6 +13,10 @@
 - A push to `main` compares with the commit it replaced when that commit
   is available. If the base is `HEAD` and the estate is clean,
   `stringline check` reports `SL-GIT-004`.
+- Use YAML 1.2 core scalar types and reject duplicate keys in schema-checked declarations.
+  Write plain `true` or `false` for booleans and plain integers without separators, such as `1000`.
+- `stringline check` enforces the same packaged schemas as `make check`, including for disabled sinks.
+  Other disabled-sink findings such as missing payload files and unresolved references still warn.
 - Sink payload schema diagnostics preserve the detail of changes that do not
   reference unsafe names, even when other changes in the same schema do.
 - **Patterns on closed objects.** A property added to an object with
@@ -22,7 +26,7 @@
   the property imposes no constraint beyond the matching patterns. Such a
   property could reject payloads that were valid before, and `check` passed
   it.
-- **Property names that are no strings.** An unquoted key such as `on` under
+- **Property names that are no strings.** An unquoted key such as `true` under
   `properties` no longer stops the schema comparison; `SL-EVT-007` reports
   it, and every other change is still reported.
 - `stringline check` reports each change accepted by the

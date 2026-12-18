@@ -2,6 +2,9 @@ description: Raising an assessment during a physical rename needs no review.
 base: minimal
 history:
   contracts/shop/customers.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
     id: dataset:shop/customers
     domain: shop
     name: customers
@@ -11,6 +14,9 @@ history:
           - {name: contact, id: contact-id, physicalName: slot_a, customProperties: [{property: personalData, value: indirect}]}
 files:
   contracts/shop/customers.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
     id: dataset:shop/customers
     domain: shop
     name: customers

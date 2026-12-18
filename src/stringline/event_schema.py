@@ -8,13 +8,13 @@ from pathlib import Path
 import posixpath
 import re
 
-from jsonschema import Draft7Validator, Draft202012Validator, SchemaError, ValidationError, validators
+from jsonschema import Draft7Validator, Draft202012Validator, ValidationError, validators
 # jsonschema takes its reference registry from referencing, one of its own dependencies.
 from referencing import Registry
 import regress
 import yaml
 
-from .diagnostics import EstateLoader, Invalid, reason, yaml_problem
+from .diagnostics import SchemaLoader, Invalid, reason, yaml_problem
 
 MAPS = ("properties", "patternProperties", "dependentSchemas", "$defs", "dependencies")
 SINGLES = ("items", "additionalProperties", "contains", "propertyNames", "not",
@@ -63,12 +63,13 @@ def inert(key):
     return str(key).startswith("x-") or key in ("description", "title", "$comment", "examples")
 
 
-def resolved(path, read, label="", on_disk=True, visit=None, merges=inert):
+def resolved(path, read, label="", on_disk=True, visit=None, merges=inert, documents=None):
     """Inline the references in the schema at path; label marks the files of another revision in errors, and visit,
     if given, is called with (file, JSON Pointer, schema as written) for each schema object that applies to path's
     instances. Definitions under a shared file's $defs apply only where a reference selects them, so a reference to
     the whole file checks them but does not visit them. merges tells which keywords beside a $ref merge into the
     schema it names, the keyword beside it winning; beside any other keyword the two stand apart, in an allOf.
+    documents can hold the parsed files already read by the caller, including the root schema.
 
     Each file is checked as written, from its own root, so every diagnostic points into its source. A $ref is
     #/$defs/<name> in its own file, or a shared schema by relative path, whole or at #/$defs/<name>; on disk, the
@@ -76,9 +77,12 @@ def resolved(path, read, label="", on_disk=True, visit=None, merges=inert):
     $schema below the root and the keywords in UNSUPPORTED are SL-EVT-012 at their JSON Pointer.
     """
     root = Path(os.path.realpath("."))
+    documents = {} if documents is None else documents
 
     def load(file, source=None, ref=None, at=None):
         """Parse file; a file that a reference names and that cannot be read is reported against the reference."""
+        if file in documents:
+            return documents[file]
         try:
             text = read(file)
         except (OSError, UnicodeDecodeError) as error:
@@ -89,7 +93,8 @@ def resolved(path, read, label="", on_disk=True, visit=None, merges=inert):
             raise Invalid(f"$ref {ref}: {problem} at {file}", f"{source}{label}", "SL-EVT-011", at) from None
         try:
             # A schema is JSON, which has no date type.
-            return yaml.load(text, Loader=EstateLoader)
+            documents[file] = yaml.load(text, Loader=SchemaLoader)
+            return documents[file]
         except yaml.YAMLError as error:
             raise Invalid(yaml_problem(error), f"{file}{label}", "SL-READ-001") from None
 
@@ -127,6 +132,8 @@ def resolved(path, read, label="", on_disk=True, visit=None, merges=inert):
         output = {key: value for key, value in schema.items() if key != "$ref"}
         # Sorted, so a schema with several problems reports the same one on every run.
         for key in sorted(output.keys() & set(MAPS)):
+            if not isinstance(output[key], dict):
+                raise Invalid(f"{key} must be a mapping", f"{file}{label}", "SL-EVT-002", f"{where}/{key}")
             # dependencies also maps a property to the names it requires, which are data.
             inside = visiting and not (key == "$defs" and file != path)
             output[key] = {n: v if key == "dependencies" and isinstance(v, list) else
@@ -134,6 +141,8 @@ def resolved(path, read, label="", on_disk=True, visit=None, merges=inert):
         for key in sorted(output.keys() & set(SINGLES)):
             output[key] = follow(output[key], file, f"{where}/{key}", seen, visiting)
         for key in sorted(output.keys() & set(ARRAYS)):
+            if not isinstance(output[key], list):
+                raise Invalid(f"{key} must be an array", f"{file}{label}", "SL-EVT-002", f"{where}/{key}")
             output[key] = [follow(v, file, f"{where}/{key}/{i}", seen, visiting) for i, v in enumerate(output[key])]
         if "$ref" not in schema:
             return output
@@ -165,16 +174,21 @@ def resolved(path, read, label="", on_disk=True, visit=None, merges=inert):
 
 
 def written(path, read):
-    """The schema at path as written, its references not followed, after resolved() has read it.
+    """The schema at path as written, before following references.
 
     Checked against the metaschema, a $ref is a string, so its errors point into this file alone.
     """
-    return yaml.load(read(path), Loader=EstateLoader)
+    return yaml.load(read(path), Loader=SchemaLoader)
 
 
 def escaped(key):
     """key as one JSON Pointer segment."""
     return str(key).replace("~", "~0").replace("/", "~1")
+
+
+def pointer(path):
+    """The JSON Pointer for a sequence of object keys and array indexes."""
+    return "".join(f"/{escaped(part)}" for part in path)
 
 
 def segments(source):
@@ -429,30 +443,53 @@ def regex_errors(schema, where=""):
             ecmascript(schema["pattern"])
         except regress.RegressError as error:
             yield f"{where}/pattern", f"invalid regular expression {schema['pattern']!r}: {error}"
-    for key in schema.get("patternProperties", {}):
-        try:
-            re.compile(key)
-        except (re.error, OverflowError) as error:
-            yield f"{where}/patternProperties/{escaped(key)}", f"invalid regular expression {key!r}: {error}"
     for keyword in MAPS:
-        for name, child in schema.get(keyword, {}).items():
-            yield from regex_errors(child, f"{where}/{keyword}/{escaped(name)}")
+        entries = schema.get(keyword)
+        if not isinstance(entries, dict):
+            continue
+        for name, child in entries.items():
+            at = f"{where}/{keyword}/{escaped(name)}"
+            if keyword == "patternProperties":
+                if not isinstance(name, str):
+                    yield f"{where}/patternProperties", "pattern names must be strings; quote YAML scalars"
+                else:
+                    try:
+                        re.compile(name)
+                    except (re.error, OverflowError) as error:
+                        yield at, f"invalid regular expression {name!r}: {error}"
+            yield from regex_errors(child, at)
     for keyword in SINGLES:
         yield from regex_errors(schema.get(keyword), f"{where}/{keyword}")
     for keyword in ARRAYS:
-        for i, child in enumerate(schema.get(keyword, [])):
-            yield from regex_errors(child, f"{where}/{keyword}/{i}")
+        values = schema.get(keyword)
+        if isinstance(values, list):
+            for i, child in enumerate(values):
+                yield from regex_errors(child, f"{where}/{keyword}/{i}")
 
 
-def schema_errors(schema):
-    """Yield (schema pointer or None for the root, message) for why schema cannot validate payloads: patterns that do not
-    compile, then its first metaschema violation."""
-    yield from regex_errors(schema)
+def schema_errors(schema, *, declared=False):
+    """Yield all metaschema and pattern errors, ordered by JSON Pointer."""
+    problems = []
+    dialect = Draft202012Validator
+    if declared and isinstance(schema, dict) and isinstance(schema.get("$schema"), str):
+        dialect = validators.validator_for(schema, default=None)
+        if dialect is None:
+            yield "/$schema", "unknown JSON Schema metaschema"
+            return
+    # Stringline's resolver and compatibility checks use the 2020-12 subset. Check that shape as well when the schema
+    # declares another draft, before handing it to the resolver.
     try:
-        # Patterns are checked above as ECMAScript; the metaschema's format: regex would apply Python's dialect.
-        Draft202012Validator.check_schema(schema, format_checker=None)
-    except SchemaError as error:
-        yield "".join(f"/{escaped(part)}" for part in error.absolute_path) or None, f"invalid schema: {error.message}"
+        for version in dict.fromkeys((dialect, Draft202012Validator)):
+            meta = validators.validator_for(version.META_SCHEMA)
+            for error in meta(version.META_SCHEMA, registry=Registry()).iter_errors(schema):
+                at = pointer(error.absolute_path)
+                message = ("a schema must be a mapping or a boolean" if not at and not isinstance(schema, (dict, bool))
+                           else f"invalid schema: {error.message}")
+                problems.append((at, message))
+        problems.extend(regex_errors(schema))
+    except RecursionError:
+        problems.append(("", "cannot validate a recursive or deeply nested schema"))
+    yield from sorted(set(problems))
 
 
 def regex_format(instance):

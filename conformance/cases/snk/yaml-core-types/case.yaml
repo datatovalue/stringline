@@ -1,0 +1,13 @@
+description: YAML boolean aliases and numbers with separators are strings.
+base: minimal
+files:
+  sinks/log.yaml: |
+    sink: log
+    enabled: off
+    name_transform: identity
+    constraints: {max_name: 1_000}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-SNK-022, path: sinks/log.yaml, field: /constraints/max_name}
+    - {code: SL-SNK-022, path: sinks/log.yaml, field: /enabled}

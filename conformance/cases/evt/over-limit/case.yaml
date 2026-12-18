@@ -4,6 +4,7 @@ files:
   events/shop/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.placed.v1.schema.yaml: |
     title: shop.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.placed
     x-event:
+      category: domain
       owner: group:default/commerce
       producer: component:commerce/checkout
       concept: concept:commerce/order

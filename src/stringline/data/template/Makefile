@@ -24,7 +24,6 @@ CEDAR_VERSION := 4.15.0
 CEDAR_DIR ?= $(HOME)/.local/bin
 OASDIFF_DIR ?= $(HOME)/.local/bin
 VACUUM := npx -y @quobix/vacuum@0.43.2
-JSONSCHEMA := uvx check-jsonschema@0.40.0
 DATACONTRACT := uvx --from datacontract-cli@1.2.12 datacontract
 # Ossie's validator's dependencies, pinned at or above what its script asks for.
 OSSIE := uv run --no-project --with jsonschema==4.26.0 --with pyyaml==6.0.5 --with sqlglot==30.29.0 python
@@ -57,8 +56,8 @@ MERGE_BASE := if [[ "$$BASE_REF" =~ ^[0-9a-f]{40}$$ && "$$BASE_REF" == "$${STRIN
 LISTED = listed=$$(git ls-tree -r --name-only "$$base" -- $(1) 2>/dev/null) || \
 	{ echo "cannot list the files at the merge base" >&2; exit 1; }
 
-.PHONY: check index install-ci install-stringline install-cedar install-oasdiff openapi events contracts semantic policy stringline agent-map
-check: openapi events contracts semantic policy stringline agent-map
+.PHONY: check index install-ci install-stringline install-cedar install-oasdiff openapi contracts semantic policy stringline agent-map
+check: openapi contracts semantic policy stringline agent-map
 check: $(ESTATE_CHECKS)
 .PHONY: $(ESTATE_CHECKS)
 
@@ -70,7 +69,7 @@ install-ci:
 	$(Q)pipx install uv==$(UV_VERSION)
 	$(Q)$(FILES) services/*/openapi.yaml; (( $$# )) || exit 0; $(MAKE) install-oasdiff
 	$(Q)$(FILES) policies/*.cedar; (( $$# )) || exit 0; $(MAKE) install-cedar
-	$(Q)$(FILES) semantic/*.{ossie,ontology,mapping}.yaml; (( $$# )) || exit 0; $(OSSIE) --version >/dev/null; $(JSONSCHEMA) --version >/dev/null
+	$(Q)$(FILES) semantic/*.{ossie,ontology,mapping}.yaml; (( $$# )) || exit 0; $(OSSIE) --version >/dev/null
 
 # Installs the pinned core as a uv tool; then run checks with STRINGLINE="$$(uv tool dir --bin)/stringline".
 install-stringline:
@@ -118,21 +117,8 @@ openapi:
 			"$(OASDIFF)" breaking "$$base:./$$file" "$$file" --fail-on WARN --allow-external-refs=false --fetch=false;; esac; \
 	done <<< "$$listed"
 
-# stringline check validates CloudEvents fixtures and event and sink fixtures against their schemas, printing no
-# payload value. events/_shared/ holds $ref targets, not events.
-events:
-	$(Q)$(FILES) events/*.schema.yaml events/*/*.schema.yaml sinks/schemas/*.schema.yaml sinks/*.yaml; \
-	$(INSIDE); (( $$# )) || exit 0; data=$$($(STRINGLINE) data-dir); \
-	$(FILES) events/*.schema.yaml events/*/*.schema.yaml sinks/schemas/*.schema.yaml; if (( $$# )); then \
-		$(JSONSCHEMA) --check-metaschema "$$@"; fi; \
-	$(FILES) events/*/*.schema.yaml; for file; do shift; [[ $$file == events/_shared/* ]] || set -- "$$@" "$$file"; done; \
-	if (( $$# )); then $(JSONSCHEMA) --schemafile "$$data/meta/x-event.meta.schema.yaml" "$$@"; fi; \
-	$(FILES) sinks/*.yaml; if (( $$# )); then \
-		$(JSONSCHEMA) --schemafile "$$data/meta/sink.meta.schema.yaml" "$$@"; fi
-
 contracts:
-	$(Q)$(FILES) contracts/*/*.odcs.yaml; $(INSIDE); (( $$# )) || exit 0; data=$$($(STRINGLINE) data-dir); \
-	$(JSONSCHEMA) --schemafile "$$data/vendor/odcs-v3.2.0.json" "$$@"
+	$(Q)$(FILES) contracts/*/*.odcs.yaml; $(INSIDE)
 	$(Q)$(HISTORY) || exit 0; $(MERGE_BASE); $(call LISTED,contracts); \
 	scratch=$$(mktemp -d .contract-diff.XXXXXXXX); trap 'rm -rf "$$scratch"' EXIT; \
 	while IFS= read -r file; do \
@@ -151,7 +137,6 @@ semantic:
 		(set -- semantic; $(INSIDE)); fi; \
 	$(FILES) semantic/*.{ossie,ontology,mapping}.yaml; $(INSIDE); (( $$# )) || exit 0; data=$$($(STRINGLINE) data-dir); \
 	$(FILES) semantic/*.ossie.yaml; if (( $$# )); then \
-		$(JSONSCHEMA) --schemafile "$$data/vendor/ossie/core-spec/ossie-schema.json" "$$@"; \
 		PYTHONDONTWRITEBYTECODE=1 $(OSSIE) "$$data/vendor/ossie/validation/validate.py" "$$@" --report; fi; \
 	$(FILES) semantic/*.ontology.yaml; if (( $$# )); then \
 		PYTHONDONTWRITEBYTECODE=1 $(OSSIE) "$$data/vendor/ossie/validation/validate.py" --schema "$$data/vendor/ossie/ontology/ontology.json" "$$@"; fi; \

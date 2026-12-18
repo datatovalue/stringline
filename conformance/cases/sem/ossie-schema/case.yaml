@@ -1,0 +1,12 @@
+description: An Ossie model reports each packaged schema violation.
+base: minimal
+files:
+  semantic/shop.ossie.yaml: |
+    name: shop
+    datasets: {}
+    version: invalid
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-SEM-002, path: semantic/shop.ossie.yaml, field: /datasets}
+    - {code: SL-SEM-002, path: semantic/shop.ossie.yaml, field: /version}

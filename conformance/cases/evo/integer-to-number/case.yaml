@@ -4,6 +4,7 @@ history:
   events/commerce/order.placed.v2.schema.yaml: |
     title: commerce.order.placed
     x-event:
+      category: domain
       owner: group:default/commerce
       producer: component:commerce/checkout
       concept: concept:commerce/order
@@ -14,6 +15,7 @@ files:
   events/commerce/order.placed.v2.schema.yaml: |
     title: commerce.order.placed
     x-event:
+      category: domain
       owner: group:default/commerce
       producer: component:commerce/checkout
       concept: concept:commerce/order

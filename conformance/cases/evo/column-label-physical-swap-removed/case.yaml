@@ -2,6 +2,9 @@ description: Exchanging physical names cannot hide a removed assessment on the s
 base: minimal
 history:
   contracts/shop/customers.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
     id: dataset:shop/customers
     domain: shop
     name: customers
@@ -12,6 +15,9 @@ history:
           - {name: status, id: status-id, physicalName: slot_b}
 files:
   contracts/shop/customers.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
     id: dataset:shop/customers
     domain: shop
     name: customers

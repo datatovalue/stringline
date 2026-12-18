@@ -1,0 +1,10 @@
+description: A plain equals sign is a string property name in a payload schema.
+base: minimal
+files:
+  sinks/schemas/wire.schema.yaml: |
+    type: object
+    properties:
+      =: {type: string}
+expect:
+  exit: 0
+  diagnostics: []

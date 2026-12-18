@@ -4,6 +4,7 @@ files:
   events/oteldata/order.placed.v1.schema.yaml: |
     title: oteldata.order.placed
     x-event:
+      category: domain
       owner: group:default/commerce
       producer: component:commerce/checkout
       concept: concept:commerce/order

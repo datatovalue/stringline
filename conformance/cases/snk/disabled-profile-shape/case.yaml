@@ -1,0 +1,22 @@
+description: Disabled mappings still fail the packaged profile schema.
+base: minimal
+files:
+  sinks/log.yaml: |
+    sink: log
+    enabled: false
+    name_transform: identity
+    mappings:
+      - name: bad_fixtures
+        event: event:shop/order.placed
+        major: 1
+        payload_schema: sinks/schemas/unused.schema.yaml
+        fixtures: 42
+      - name: no_payload
+        event: event:shop/order.placed
+        major: 2
+        fixtures: [sinks/fixtures/log/order]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-SNK-022, path: sinks/log.yaml, field: /mappings/0/fixtures}
+    - {code: SL-SNK-022, path: sinks/log.yaml, field: /mappings/1, contains: "'payload_schema' is a required property"}

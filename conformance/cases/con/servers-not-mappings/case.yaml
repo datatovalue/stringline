@@ -26,5 +26,5 @@ files:
 expect:
   exit: 1
   diagnostics:
-  - {code: SL-READ-006, path: contracts/shop/orders.odcs.yaml, field: "servers[0]", contains: must be a mapping}
-  - {code: SL-READ-005, path: contracts/shop/returns.odcs.yaml, field: servers, contains: must be a list}
+  - {code: SL-CON-006, path: contracts/shop/orders.odcs.yaml, field: /servers/0}
+  - {code: SL-CON-006, path: contracts/shop/returns.odcs.yaml, field: /servers}

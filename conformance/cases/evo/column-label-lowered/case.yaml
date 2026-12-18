@@ -2,6 +2,9 @@ description: Lowering a column label needs review.
 base: commerce
 history:
   contracts/commerce/customers.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
     id: dataset:commerce/customers
     domain: commerce
     name: customers
@@ -12,6 +15,9 @@ history:
             customProperties: [{property: personalData, value: direct}]
 files:
   contracts/commerce/customers.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
     id: dataset:commerce/customers
     domain: commerce
     name: customers

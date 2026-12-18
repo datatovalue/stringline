@@ -2,6 +2,9 @@ description: Repeated logical names with distinct physical names keep their own 
 base: minimal
 history:
   contracts/shop/customers.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
     id: dataset:shop/customers
     domain: shop
     name: customers

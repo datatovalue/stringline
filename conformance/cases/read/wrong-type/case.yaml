@@ -19,6 +19,6 @@ files:
 expect:
   exit: 1
   diagnostics:
-  - code: SL-READ-005
+  - code: SL-SNK-022
     path: sinks/crm.yaml
-    field: enabled
+    field: /enabled

@@ -5,7 +5,7 @@ files:
   events/commerce/order.placed.v2.schema.yaml: |
     title: commerce.order.placed
     examples: [{}]
-    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: draft}
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: draft}
     type: object
     properties:
       order_id: {$ref: ../_shared.schema.yaml#/$defs/order_id}

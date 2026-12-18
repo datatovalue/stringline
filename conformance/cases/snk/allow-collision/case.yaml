@@ -5,6 +5,7 @@ files:
   events/commerce/a.b.placed.v1.schema.yaml: |
     title: commerce.a.b.placed
     x-event:
+      category: domain
       owner: group:default/commerce
       producer: component:commerce/checkout
       concept: concept:commerce/order
@@ -12,6 +13,7 @@ files:
   events/commerce/a_b.placed.v1.schema.yaml: |
     title: commerce.a_b.placed
     x-event:
+      category: domain
       owner: group:default/commerce
       producer: component:commerce/checkout
       concept: concept:commerce/order

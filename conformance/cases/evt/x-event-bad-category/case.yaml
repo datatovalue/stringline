@@ -1,0 +1,8 @@
+description: The packaged event metadata schema restricts categories.
+base: commerce
+files:
+  events/commerce/order.placed.v1.schema.yaml: {from: event.invalid.yaml}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVT-016, path: events/commerce/order.placed.v1.schema.yaml, field: /x-event/category}

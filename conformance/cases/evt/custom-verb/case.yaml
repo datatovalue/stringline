@@ -9,6 +9,7 @@ files:
   events/commerce/order.clicked.v1.schema.yaml: |
     title: commerce.order.clicked
     x-event:
+      category: domain
       owner: group:default/commerce
       producer: component:commerce/checkout
       concept: concept:commerce/order
