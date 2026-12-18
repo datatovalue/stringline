@@ -3,7 +3,7 @@ base: empty
 origin: git@git.example:Team/App.git
 files:
   stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     estate: {url: "https://git.example/Team/App", rev: "1111111111111111111111111111111111111111"}
     uses: [{dataset: dataset:commerce/orders}]
 expect:
