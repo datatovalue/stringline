@@ -1,0 +1,156 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 340" width="760" height="340" role="img" aria-labelledby="title desc">
+  <title id="title">Stringline overview: data estate declarations in Git checked in CI</title>
+  <desc id="desc">An estate Git repository declares events, owners, services, concepts, contracts, ontology, metrics, sinks and policies on open standards joined by typed IDs. On a pull request, make check runs stringline check and pinned validators offline against the merge base, passing clean changes and failing broken references or incompatible schema edits with stable SL-* codes.</desc>
+  <style>
+    :root {
+      --bg: #fafaf8;
+      --surface: #ffffff;
+      --surface-muted: #f2f2ed;
+      --border: #dcdbd4;
+      --ink: #141517;
+      --ink-muted: #52555c;
+      --accent: #1d4ed8;
+      --accent-soft: rgba(29, 78, 216, 0.08);
+      --pass: #15803d;
+      --pass-soft: rgba(21, 128, 61, 0.08);
+      --fail: #b91c1c;
+      --fail-soft: rgba(185, 28, 28, 0.08);
+      --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111214;
+        --surface: #17191c;
+        --surface-muted: #1f2227;
+        --border: #2b2f37;
+        --ink: #eceef2;
+        --ink-muted: #9ca3af;
+        --accent: #60a5fa;
+        --accent-soft: rgba(96, 165, 250, 0.12);
+        --pass: #4ade80;
+        --pass-soft: rgba(74, 222, 128, 0.12);
+        --fail: #f87171;
+        --fail-soft: rgba(248, 113, 113, 0.12);
+      }
+    }
+    .canvas { fill: var(--bg); stroke: var(--border); stroke-width: 1; }
+    .group { fill: var(--surface-muted); stroke: var(--border); stroke-width: 1; }
+    .group-dashed { fill: none; stroke: var(--border); stroke-width: 1; stroke-dasharray: 4 3; }
+    .node { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
+    .node-accent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.25; }
+    .node-pass { fill: var(--pass-soft); stroke: var(--pass); stroke-width: 1.25; }
+    .node-fail { fill: var(--fail-soft); stroke: var(--fail); stroke-width: 1.25; }
+    .tag-surface { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
+    .edge { fill: none; stroke: var(--ink-muted); stroke-width: 1.25; }
+    .edge-ref { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+    .edge-pass { fill: none; stroke: var(--pass); stroke-width: 1.25; }
+    .edge-fail { fill: none; stroke: var(--fail); stroke-width: 1.25; }
+    .pin-accent { fill: var(--accent); }
+    .arrow-head { fill: none; stroke: var(--ink-muted); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+    .arrow-accent { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+    .arrow-pass { fill: none; stroke: var(--pass); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+    .arrow-fail { fill: none; stroke: var(--fail); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+    .icon-pass { fill: none; stroke: var(--pass); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .icon-fail { fill: none; stroke: var(--fail); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .kicker { font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; fill: var(--ink-muted); }
+    .title { font-family: var(--sans); font-size: 13px; font-weight: 600; fill: var(--ink); }
+    .body { font-family: var(--sans); font-size: 12px; font-weight: 400; fill: var(--ink-muted); }
+    .body-ink { font-family: var(--sans); font-size: 12px; font-weight: 500; fill: var(--ink); }
+    .code { font-family: var(--mono); font-size: 11.5px; font-weight: 500; fill: var(--ink); }
+    .code-sm { font-family: var(--mono); font-size: 11px; font-weight: 500; fill: var(--ink-muted); }
+    .code-accent { font-family: var(--mono); font-size: 11.5px; font-weight: 600; fill: var(--accent); }
+    .code-pass { font-family: var(--mono); font-size: 11.5px; font-weight: 600; fill: var(--pass); }
+    .code-fail { font-family: var(--mono); font-size: 11.5px; font-weight: 600; fill: var(--fail); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="arrow-head" d="M 1.5 1.25 L 6.5 4 L 1.5 6.75"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="arrow-accent" d="M 1.5 1.25 L 6.5 4 L 1.5 6.75"/>
+    </marker>
+    <marker id="arrow-pass" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="arrow-pass" d="M 1.5 1.25 L 6.5 4 L 1.5 6.75"/>
+    </marker>
+    <marker id="arrow-fail" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="arrow-fail" d="M 1.5 1.25 L 6.5 4 L 1.5 6.75"/>
+    </marker>
+  </defs>
+
+  <rect class="canvas" x="0.5" y="0.5" width="759" height="339" rx="6"/>
+
+  <!-- Left: Estate repository in Git -->
+  <rect class="group" x="16" y="18" width="436" height="256" rx="6"/>
+  <text class="kicker" x="32" y="38">DATA ESTATE IN GIT · OPEN STANDARDS</text>
+
+  <!-- Focal event schema node -->
+  <rect class="node-accent" x="32" y="50" width="160" height="156" rx="6"/>
+  <text class="title" x="44" y="70">Event declaration</text>
+  <rect class="tag-surface" x="44" y="78" width="96" height="18" rx="4"/>
+  <text class="code-sm" x="92" y="91" text-anchor="middle">JSON Schema</text>
+  <text class="code" x="44" y="114">order.placed.v1</text>
+  <text class="code-sm" x="44" y="136">x-event:</text>
+  <text class="code-accent" x="52" y="154">owner</text>
+  <text class="code-accent" x="52" y="173">producer</text>
+  <text class="code-accent" x="52" y="192">concept</text>
+
+  <!-- Target declarations joined by typed IDs -->
+  <rect class="node" x="216" y="50" width="220" height="46" rx="6"/>
+  <text class="code-sm" x="228" y="68">org/ + CODEOWNERS</text>
+  <text class="code-accent" x="228" y="86">group:default/commerce</text>
+
+  <rect class="node" x="216" y="105" width="220" height="46" rx="6"/>
+  <text class="code-sm" x="228" y="123">services/ (Backstage)</text>
+  <text class="code-accent" x="228" y="141">component:commerce/checkout</text>
+
+  <rect class="node" x="216" y="160" width="220" height="46" rx="6"/>
+  <text class="code-sm" x="228" y="178">context/ &amp; semantic/</text>
+  <text class="code-accent" x="228" y="196">concept:commerce/order</text>
+
+  <!-- Typed ID reference connectors -->
+  <circle class="pin-accent" cx="192" cy="150" r="2.5"/>
+  <path class="edge-ref" d="M 192 150 L 202 150 L 202 73 L 213 73" marker-end="url(#arrow-accent)"/>
+
+  <circle class="pin-accent" cx="192" cy="169" r="2.5"/>
+  <path class="edge-ref" d="M 192 169 L 206 169 L 206 128 L 213 128" marker-end="url(#arrow-accent)"/>
+
+  <circle class="pin-accent" cx="192" cy="188" r="2.5"/>
+  <line class="edge-ref" x1="192" y1="188" x2="213" y2="188" marker-end="url(#arrow-accent)"/>
+
+  <!-- Other layers strip -->
+  <rect class="node" x="32" y="218" width="404" height="42" rx="6"/>
+  <text class="code-sm" x="44" y="236">contracts/ · semantic/ · sinks/ · policies/ · AGENTS.md</text>
+  <text class="body" x="44" y="252">ODCS, Ossie, sink fixtures, Cedar &amp; coding-agent skill</text>
+
+  <!-- PR arrow -->
+  <line class="edge" x1="452" y1="112" x2="479" y2="112" marker-end="url(#arrow)"/>
+  <text class="code-sm" x="465" y="102" text-anchor="middle">PR</text>
+
+  <!-- Right: CI check -->
+  <rect class="group" x="478" y="18" width="266" height="256" rx="6"/>
+  <text class="kicker" x="494" y="38">CHECKED IN CI · make check</text>
+
+  <rect class="node" x="494" y="50" width="234" height="78" rx="6"/>
+  <text class="title" x="506" y="70">stringline check + validators</text>
+  <text class="body" x="506" y="89">Offline · compares vs merge base</text>
+  <text class="code-sm" x="506" y="108">refs · owners · fixtures · diff</text>
+
+  <path class="edge-pass" d="M 504 128 L 504 170 L 513 170" marker-end="url(#arrow-pass)"/>
+  <path class="edge-fail" d="M 504 170 L 504 232 L 513 232" marker-end="url(#arrow-fail)"/>
+
+  <rect class="node-pass" x="516" y="148" width="212" height="44" rx="6"/>
+  <path class="icon-pass" d="M 527 170 L 531 174 L 539 165"/>
+  <text class="code-pass" x="546" y="167">Declarations agree</text>
+  <text class="body" x="546" y="183">Pull request passes</text>
+
+  <rect class="node-fail" x="516" y="204" width="212" height="56" rx="6"/>
+  <path class="icon-fail" d="M 528 220 L 538 230 M 538 220 L 528 230"/>
+  <text class="code-fail" x="546" y="224">SL-EVO-001 · SL-REF-004</text>
+  <text class="body" x="546" y="241">Breaking edit or broken</text>
+  <text class="body" x="546" y="254">ID fails the pull request</text>
+
+  <!-- Bottom scope strip -->
+  <rect class="group-dashed" x="16" y="286" width="728" height="36" rx="6"/>
+  <text class="body" x="32" y="308">Code repos pin an estate commit with <tspan class="code">stringline sync</tspan> · Checks declarations in Git, not live traffic.</text>
+</svg>

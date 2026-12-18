@@ -363,6 +363,8 @@ names, a BigQuery `project` and `dataset`, and a sink mapping's `name`,
 
 ## Ontology
 
+![Diagram: Within a namespace, semantic/<namespace>.ontology.yaml defines concept IDs paired with optional context/<namespace>/<name>.md pages, while semantic/<namespace>.mapping.yaml binds concepts to dataset fields in semantic/<namespace>.ossie.yaml; other namespaces reference concepts via x-<org>-concept stubs.](images/ontology-mapping.svg)
+
 `semantic/<namespace>.ontology.yaml` takes its namespace as its Ossie `name`.
 Each local entity or value type defines a concept ID. Use PascalCase that converts
 to snake_case and back: `OrderLineItem` gives `concept:<namespace>/order_line_item`;

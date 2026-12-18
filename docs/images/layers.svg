@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 468" width="760" height="468" role="img" aria-labelledby="title desc">
+  <title id="title">Stringline estate layers, open standards and typed ID references</title>
+  <desc id="desc">Architecture of a Stringline estate repository: Ownership (org/ and CODEOWNERS, Backstage), Services and APIs (services/, Backstage and OpenAPI 3.1), Business context (context/, OKF v0.3), Events (events/, JSON Schema 2020-12 and CloudEvents 1.0), Data contracts (contracts/, ODCS v3.2.0), Ontology and Metrics (semantic/, Apache Ossie), Analytics sinks (sinks/ profiles and fixture pairs), Access policy (policies/, Cedar), and Agent map (AGENTS.md), joined by typed IDs.</desc>
+  <style>
+    :root {
+      --bg: #fafaf8;
+      --surface: #ffffff;
+      --surface-muted: #f2f2ed;
+      --border: #dcdbd4;
+      --ink: #141517;
+      --ink-muted: #52555c;
+      --accent: #1d4ed8;
+      --accent-soft: rgba(29, 78, 216, 0.08);
+      --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111214;
+        --surface: #17191c;
+        --surface-muted: #1f2227;
+        --border: #2b2f37;
+        --ink: #eceef2;
+        --ink-muted: #9ca3af;
+        --accent: #60a5fa;
+        --accent-soft: rgba(96, 165, 250, 0.12);
+      }
+    }
+    .canvas { fill: var(--bg); stroke: var(--border); stroke-width: 1; }
+    .group { fill: var(--surface-muted); stroke: var(--border); stroke-width: 1; }
+    .node { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
+    .node-accent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.25; }
+    .tag { fill: var(--surface-muted); stroke: var(--border); stroke-width: 1; }
+    .tag-surface { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
+    .divider { stroke: var(--border); stroke-width: 1; }
+    .edge-ref { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+    .pin-accent { fill: var(--accent); }
+    .arrow-accent { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+    .kicker { font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; fill: var(--ink-muted); }
+    .title { font-family: var(--sans); font-size: 13px; font-weight: 600; fill: var(--ink); }
+    .body { font-family: var(--sans); font-size: 12px; font-weight: 400; fill: var(--ink-muted); }
+    .code { font-family: var(--mono); font-size: 11.5px; font-weight: 500; fill: var(--ink); }
+    .code-sm { font-family: var(--mono); font-size: 11px; font-weight: 500; fill: var(--ink-muted); }
+    .code-accent { font-family: var(--mono); font-size: 11.5px; font-weight: 600; fill: var(--accent); }
+  </style>
+  <defs>
+    <marker id="arrow-accent" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="arrow-accent" d="M 1.5 1.25 L 6.5 4 L 1.5 6.75"/>
+    </marker>
+  </defs>
+
+  <rect class="canvas" x="0.5" y="0.5" width="759" height="467" rx="6"/>
+
+  <rect class="group" x="16" y="16" width="728" height="436" rx="6"/>
+  <text class="kicker" x="32" y="37">ESTATE REPOSITORY · stringline.yaml · Makefile · AGENTS.md (Agent map)</text>
+  <text class="body" x="728" y="37" text-anchor="end">Empty layers are skipped</text>
+
+  <!-- Band 1: Ownership, Services & APIs, Business context -->
+  <rect class="node" x="32" y="52" width="218" height="82" rx="6"/>
+  <text class="title" x="44" y="72">Ownership</text>
+  <rect class="tag" x="160" y="58" width="78" height="19" rx="4"/>
+  <text class="code-sm" x="199" y="71" text-anchor="middle">Backstage</text>
+  <text class="code" x="44" y="93">org/ · CODEOWNERS</text>
+  <text class="code-accent" x="44" y="114">group:* · user:* · system:*</text>
+
+  <rect class="node" x="271" y="52" width="218" height="82" rx="6"/>
+  <text class="title" x="283" y="72">Services &amp; APIs</text>
+  <rect class="tag" x="391" y="58" width="86" height="19" rx="4"/>
+  <text class="code-sm" x="434" y="71" text-anchor="middle">OpenAPI 3.1</text>
+  <text class="code" x="283" y="93">services/&lt;ns&gt;.&lt;name&gt;/</text>
+  <text class="code-accent" x="283" y="114">component:* · api:*</text>
+
+  <rect class="node" x="510" y="52" width="218" height="82" rx="6"/>
+  <text class="title" x="522" y="72">Business context</text>
+  <rect class="tag" x="652" y="58" width="64" height="19" rx="4"/>
+  <text class="code-sm" x="684" y="71" text-anchor="middle">OKF v0.3</text>
+  <text class="code" x="522" y="93">context/&lt;ns&gt;/*.md</text>
+  <text class="code-accent" x="522" y="114">concept:* (prose rules)</text>
+
+  <!-- Services -> Ownership (owner/system) -->
+  <circle class="pin-accent" cx="271" cy="93" r="2.5"/>
+  <line class="edge-ref" x1="271" y1="93" x2="253" y2="93" marker-end="url(#arrow-accent)"/>
+
+  <!-- Band 2: Events, Data contracts, Ontology & Metrics -->
+  <rect class="node-accent" x="32" y="168" width="218" height="96" rx="6"/>
+  <text class="title" x="44" y="188">Events</text>
+  <rect class="tag-surface" x="148" y="174" width="90" height="19" rx="4"/>
+  <text class="code-sm" x="193" y="187" text-anchor="middle">JSON Schema</text>
+  <text class="code" x="44" y="209">events/&lt;ns&gt;/*.schema.yaml</text>
+  <text class="code-sm" x="44" y="226">+ CloudEvents 1.0 fixtures</text>
+  <text class="code-accent" x="44" y="247">event:&lt;ns&gt;/&lt;name&gt;</text>
+
+  <rect class="node" x="271" y="168" width="218" height="96" rx="6"/>
+  <text class="title" x="283" y="188">Data contracts</text>
+  <rect class="tag" x="395" y="174" width="82" height="19" rx="4"/>
+  <text class="code-sm" x="436" y="187" text-anchor="middle">ODCS v3.2.0</text>
+  <text class="code" x="283" y="209">contracts/&lt;ns&gt;/*.odcs.yaml</text>
+  <text class="code-sm" x="283" y="226">columns &amp; personalData</text>
+  <text class="code-accent" x="283" y="247">dataset:&lt;ns&gt;/&lt;name&gt;</text>
+
+  <rect class="node" x="510" y="168" width="218" height="96" rx="6"/>
+  <text class="title" x="522" y="188">Ontology &amp; metrics</text>
+  <rect class="tag" x="662" y="174" width="54" height="19" rx="4"/>
+  <text class="code-sm" x="689" y="187" text-anchor="middle">Ossie</text>
+  <text class="code" x="522" y="209">semantic/&lt;ns&gt;.*</text>
+  <text class="code-sm" x="522" y="226">.ontology · .mapping · .ossie</text>
+  <text class="code-accent" x="522" y="247">concept:* · metric:*</text>
+
+  <!-- Events -> Ownership (owner), Events -> Services (producer) -->
+  <circle class="pin-accent" cx="116" cy="168" r="2.5"/>
+  <line class="edge-ref" x1="116" y1="168" x2="116" y2="137" marker-end="url(#arrow-accent)"/>
+  <text class="code-sm" x="72" y="155">owner</text>
+
+  <circle class="pin-accent" cx="212" cy="168" r="2.5"/>
+  <path class="edge-ref" d="M 212 168 L 212 151 L 340 151 L 340 137" marker-end="url(#arrow-accent)"/>
+  <text class="code-sm" x="244" y="147">producer</text>
+
+  <!-- Contracts -> Events (sourceEvent) -->
+  <circle class="pin-accent" cx="271" cy="216" r="2.5"/>
+  <line class="edge-ref" x1="271" y1="216" x2="253" y2="216" marker-end="url(#arrow-accent)"/>
+
+  <!-- Ontology & Metrics -> Contracts (datasets[]) -->
+  <circle class="pin-accent" cx="510" cy="216" r="2.5"/>
+  <line class="edge-ref" x1="510" y1="216" x2="492" y2="216" marker-end="url(#arrow-accent)"/>
+
+  <!-- Context <-> Ontology concept pairing -->
+  <circle class="pin-accent" cx="619" cy="168" r="2.5"/>
+  <line class="edge-ref" x1="619" y1="168" x2="619" y2="137" marker-end="url(#arrow-accent)"/>
+  <text class="code-sm" x="628" y="155">concept</text>
+
+  <!-- Band 3: Analytics sinks & Access policy -->
+  <rect class="node" x="32" y="298" width="336" height="88" rx="6"/>
+  <text class="title" x="44" y="318">Analytics sinks</text>
+  <rect class="tag" x="262" y="304" width="94" height="19" rx="4"/>
+  <text class="code-sm" x="309" y="317" text-anchor="middle">Sink profiles</text>
+  <text class="code" x="44" y="340">sinks/*.yaml + fixture pairs</text>
+  <text class="body" x="44" y="360">Maps <tspan class="code-accent">event:*</tspan> or <tspan class="code-accent">dataset:*</tspan> · optional <tspan class="code">lands_in</tspan></text>
+
+  <rect class="node" x="392" y="298" width="336" height="88" rx="6"/>
+  <text class="title" x="404" y="318">Access policy</text>
+  <rect class="tag" x="664" y="304" width="52" height="19" rx="4"/>
+  <text class="code-sm" x="690" y="317" text-anchor="middle">Cedar</text>
+  <text class="code" x="404" y="340">policies/*.cedar → <tspan class="code-accent">policy:&lt;ns&gt;/&lt;name&gt;</tspan></text>
+  <text class="body" x="404" y="360">Evaluates <tspan class="code-accent">Group</tspan> &amp; <tspan class="code-accent">User</tspan> access to <tspan class="code-accent">Dataset</tspan> &amp; <tspan class="code-accent">Column</tspan></text>
+
+  <!-- Sinks -> Events & Contracts -->
+  <circle class="pin-accent" cx="141" cy="298" r="2.5"/>
+  <line class="edge-ref" x1="141" y1="298" x2="141" y2="267" marker-end="url(#arrow-accent)"/>
+  <text class="code-sm" x="150" y="286">event</text>
+
+  <circle class="pin-accent" cx="298" cy="298" r="2.5"/>
+  <line class="edge-ref" x1="298" y1="298" x2="298" y2="267" marker-end="url(#arrow-accent)"/>
+  <text class="code-sm" x="306" y="286">lands_in</text>
+
+  <!-- Policy -> Contracts -->
+  <circle class="pin-accent" cx="444" cy="298" r="2.5"/>
+  <line class="edge-ref" x1="444" y1="298" x2="444" y2="267" marker-end="url(#arrow-accent)"/>
+  <text class="code-sm" x="452" y="286">Dataset / Column</text>
+
+  <!-- Footer legend -->
+  <line class="divider" x1="32" y1="402" x2="728" y2="402"/>
+  <circle class="pin-accent" cx="40" cy="425" r="2.5"/>
+  <line class="edge-ref" x1="40" y1="425" x2="76" y2="425" marker-end="url(#arrow-accent)"/>
+  <text class="body" x="86" y="429">Typed ID reference (<tspan class="code">&lt;kind&gt;:&lt;namespace&gt;/&lt;name&gt;</tspan>). Every declaration layer also names an <tspan class="code">owner</tspan> in <tspan class="code">org/</tspan>.</text>
+</svg>

@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 308" width="760" height="308" role="img" aria-labelledby="title desc">
+  <title id="title">Ontology, context pages, semantic model mappings and cross-namespace stubs</title>
+  <desc id="desc">Within a namespace, semantic/&lt;ns&gt;.ontology.yaml defines PascalCase EntityType and ValueType concepts as snake_case concept IDs paired with optional prose pages in context/&lt;ns&gt;/&lt;name&gt;.md. semantic/&lt;ns&gt;.mapping.yaml binds ontology concepts to dataset fields in semantic/&lt;ns&gt;.ossie.yaml, checked by make semantic. Another namespace reuses a concept through a matching PascalCase stub annotated with x-&lt;org&gt;-concept.</desc>
+  <style>
+    :root {
+      --bg: #fafaf8;
+      --surface: #ffffff;
+      --surface-muted: #f2f2ed;
+      --border: #dcdbd4;
+      --ink: #141517;
+      --ink-muted: #52555c;
+      --accent: #1d4ed8;
+      --accent-soft: rgba(29, 78, 216, 0.08);
+      --pass: #15803d;
+      --pass-soft: rgba(21, 128, 61, 0.08);
+      --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111214;
+        --surface: #17191c;
+        --surface-muted: #1f2227;
+        --border: #2b2f37;
+        --ink: #eceef2;
+        --ink-muted: #9ca3af;
+        --accent: #60a5fa;
+        --accent-soft: rgba(96, 165, 250, 0.12);
+        --pass: #4ade80;
+        --pass-soft: rgba(74, 222, 128, 0.12);
+      }
+    }
+    .canvas { fill: var(--bg); stroke: var(--border); stroke-width: 1; }
+    .group { fill: var(--surface-muted); stroke: var(--border); stroke-width: 1; }
+    .node { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
+    .node-accent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.25; }
+    .node-pass { fill: var(--pass-soft); stroke: var(--pass); stroke-width: 1.25; }
+    .edge { fill: none; stroke: var(--ink-muted); stroke-width: 1.25; }
+    .edge-ref { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+    .pin-accent { fill: var(--accent); }
+    .arrow-head { fill: none; stroke: var(--ink-muted); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+    .arrow-accent { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+    .kicker { font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; fill: var(--ink-muted); }
+    .title { font-family: var(--sans); font-size: 13px; font-weight: 600; fill: var(--ink); }
+    .body { font-family: var(--sans); font-size: 12px; font-weight: 400; fill: var(--ink-muted); }
+    .body-ink { font-family: var(--sans); font-size: 12px; font-weight: 500; fill: var(--ink); }
+    .code { font-family: var(--mono); font-size: 11.5px; font-weight: 500; fill: var(--ink); }
+    .code-sm { font-family: var(--mono); font-size: 11px; font-weight: 500; fill: var(--ink-muted); }
+    .code-accent { font-family: var(--mono); font-size: 11.5px; font-weight: 600; fill: var(--accent); }
+    .code-pass { font-family: var(--mono); font-size: 11.5px; font-weight: 600; fill: var(--pass); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="arrow-head" d="M 1.5 1.25 L 6.5 4 L 1.5 6.75"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="arrow-accent" d="M 1.5 1.25 L 6.5 4 L 1.5 6.75"/>
+    </marker>
+  </defs>
+
+  <rect class="canvas" x="0.5" y="0.5" width="759" height="307" rx="6"/>
+
+  <!-- Left: Primary namespace -->
+  <rect class="group" x="16" y="16" width="496" height="276" rx="6"/>
+  <text class="kicker" x="32" y="36">NAMESPACE: commerce</text>
+
+  <!-- Context page -->
+  <rect class="node" x="32" y="50" width="212" height="94" rx="6"/>
+  <text class="title" x="44" y="70">Context page (OKF)</text>
+  <text class="code" x="44" y="90">context/commerce/order.md</text>
+  <text class="body" x="44" y="110">Prose rules &amp; definitions;</text>
+  <text class="body" x="44" y="127">owner matches ontology</text>
+
+  <!-- Ontology -->
+  <rect class="node-accent" x="264" y="50" width="232" height="94" rx="6"/>
+  <text class="title" x="276" y="70">Ontology (Apache Ossie)</text>
+  <text class="code" x="276" y="90">commerce.ontology.yaml</text>
+  <text class="code-accent" x="276" y="111">concept:commerce/order</text>
+  <text class="body" x="276" y="130">Order (EntityType) &amp; ValueTypes</text>
+
+  <!-- Context -> Ontology local concept -->
+  <line class="edge" x1="244" y1="97" x2="261" y2="97" marker-end="url(#arrow)"/>
+
+  <!-- Semantic model -->
+  <rect class="node" x="32" y="176" width="212" height="100" rx="6"/>
+  <text class="title" x="44" y="196">Semantic model</text>
+  <text class="code" x="44" y="216">commerce.ossie.yaml</text>
+  <text class="code-sm" x="44" y="236">orders.net_minor, status</text>
+  <text class="code-accent" x="44" y="256">metric:…/net_revenue</text>
+
+  <!-- Mapping -->
+  <rect class="node" x="264" y="176" width="232" height="100" rx="6"/>
+  <text class="title" x="276" y="196">Mapping</text>
+  <text class="code" x="276" y="216">commerce.mapping.yaml</text>
+  <text class="code-sm" x="276" y="236">ontology &amp; semantic_model refs</text>
+  <text class="body" x="276" y="256">Order.net → orders.net_minor</text>
+
+  <!-- Mapping -> Ontology & Semantic model -->
+  <line class="edge" x1="380" y1="176" x2="380" y2="147" marker-end="url(#arrow)"/>
+  <text class="code-sm" x="388" y="164">ontology_ref</text>
+
+  <line class="edge" x1="264" y1="226" x2="247" y2="226" marker-end="url(#arrow)"/>
+
+  <!-- Right: Other namespace stub -->
+  <rect class="group" x="524" y="16" width="220" height="276" rx="6"/>
+  <text class="kicker" x="540" y="36">OTHER NAMESPACE: billing</text>
+
+  <rect class="node" x="538" y="50" width="192" height="122" rx="6"/>
+  <text class="title" x="550" y="70">Cross-namespace stub</text>
+  <text class="code" x="550" y="90">billing.ontology.yaml</text>
+  <text class="code-sm" x="550" y="110">name: Order</text>
+  <text class="code-accent" x="550" y="128">x-&lt;org&gt;-concept:</text>
+  <text class="code-accent" x="550" y="144">concept:commerce/order</text>
+  <text class="body" x="550" y="162">Defines no local ID</text>
+
+  <!-- Stub -> target concept -->
+  <circle class="pin-accent" cx="538" cy="111" r="2.5"/>
+  <line class="edge-ref" x1="538" y1="111" x2="499" y2="111" marker-end="url(#arrow-accent)"/>
+
+  <rect class="node-pass" x="538" y="190" width="192" height="86" rx="6"/>
+  <text class="code-pass" x="550" y="211">Checked together</text>
+  <text class="body-ink" x="550" y="232">SL-ONT-*: IDs &amp; stubs</text>
+  <text class="body-ink" x="550" y="252">make semantic: fields</text>
+</svg>
