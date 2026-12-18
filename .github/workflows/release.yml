@@ -1,6 +1,8 @@
 name: Release
 # Publishes a release tag to PyPI. Run it by hand after the GitHub release exists;
-# the pypi environment waits for a maintainer's approval.
+# the pypi environment waits for a maintainer's approval. Once PyPI has the
+# release, fast-forward stable to the release tag so the live site serves it:
+#   git push origin <tag>^{commit}:refs/heads/stable
 on:
   workflow_dispatch:
     inputs:
