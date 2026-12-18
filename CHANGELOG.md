@@ -4,7 +4,8 @@
 
 - Validate event metadata, sink profiles, ODCS contracts, Ossie models and payload schemas in `stringline check`.
 - Remove the external JSON Schema checks from the estate Makefile.
-
+- Sink payload schema diagnostics preserve the detail of changes that do not
+  reference unsafe names, even when other changes in the same schema do.
 - **Patterns on closed objects.** A property added to an object with
   `additionalProperties: false` needs the `schema-change-reviewed` label
   (`SL-EVO-002`) when a `patternProperties` pattern at the merge base matched

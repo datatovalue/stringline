@@ -208,9 +208,7 @@ class Codes(unittest.TestCase):
 
 def reported(old, new):
     """What compatibility() reports from old to new, each as (where, message, review)."""
-    changes = []
-    compatibility(old, new, "", lambda where, message, review=False: changes.append((where, message, review)))
-    return changes
+    return [(change.pointer or "", change.message, change.review) for change in compatibility(old, new)]
 
 
 class Evolution(unittest.TestCase):
@@ -251,14 +249,14 @@ class Evolution(unittest.TestCase):
         ]
         for old, new, change, kind in cases:
             with self.subTest(old=old, new=new):
-                errors = []
-                compatibility(old, new, "", lambda where, message, flag=False: errors.append((where, message, flag)))
+                errors = list(compatibility(old, new))
                 self.assertEqual(len(errors), 1, errors)
-                where, message, flag = errors[0]
-                self.assertEqual(where, "")
+                error = errors[0]
+                message = error.message
+                self.assertIsNone(error.pointer)
                 self.assertTrue(message.startswith(change), message)
                 # The review flag picks SL-EVO-002; anything else is SL-EVO-001, an incompatible change.
-                self.assertEqual(flag, kind == review)
+                self.assertEqual(error.review, kind == review)
                 if kind == review:
                     self.assertTrue(message.endswith(review), message)
                 else:
@@ -267,8 +265,7 @@ class Evolution(unittest.TestCase):
     def test_changes_are_located_by_json_pointer(self):
         # / and ~ in a property name are escaped, as RFC 6901 has it.
         old, new = ({"properties": {"a/b": {"type": type_}, "c~d": {"type": type_}}} for type_ in ("string", "integer"))
-        changes = []
-        compatibility(old, new, "", lambda where, message, flag=False: changes.append((where, message)))
+        changes = [(change.pointer, change.message) for change in compatibility(old, new)]
         self.assertEqual(changes, [("/properties/a~1b", "changed or narrowed type"),
                                    ("/properties/c~0d", "changed or narrowed type")])
 
@@ -2677,6 +2674,25 @@ class Estate(unittest.TestCase):
                 schema.write_text(changed)
                 self.assertEqual(self.found(), findings)
                 self.assertEqual(self.found(SCHEMA_CHANGE_REVIEWED="1"), [])
+
+    def test_payload_schema_change_hides_a_quoted_keyword_but_keeps_message_punctuation(self):
+        self.example()
+        name = "sinks/schemas/crm.order.schema.yaml"
+        schema = self.estate / name
+        data = yaml.safe_load(schema.read_text())
+        extra = data["properties"]["extra"] = {"type": "object", ":": 1}
+        schema.write_text(yaml.safe_dump(data))
+        commit(self.estate)
+
+        extra["required"] = ["detail"]
+        needs = "; a payload schema change requires schema-change-reviewed"
+        located = ("SL-EVO-007", name, "/properties/extra", f"new required properties: detail{needs}")
+        hidden = ("SL-EVO-007", name, None, f"changed in more than descriptions and other annotations{needs}")
+        for value, findings in [(1, [located]), (2, [located, hidden])]:
+            with self.subTest(value=value):
+                extra[":"] = value
+                schema.write_text(yaml.safe_dump(data))
+                self.assertEqual(self.found(), findings)
 
     def test_a_symbolic_link_under_sinks_is_refused(self):
         self.example()
