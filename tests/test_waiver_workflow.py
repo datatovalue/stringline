@@ -157,7 +157,7 @@ fi
         checked = self.check_cli(exports)
         self.assertEqual(checked.returncode, 1, checked.stderr)
         self.assertIn("SL-EVO-003", {d["code"] for d in json.loads(checked.stdout)})
-        checked = subprocess.run(["make", "openapi", "VACUUM=true", "STRINGLINE=true", "OASDIFF=true"],
+        checked = subprocess.run(["make", "openapi", f"BASE_REF={before}", "VACUUM=true", "STRINGLINE=true", "OASDIFF=true"],
                                  cwd=self.repo, env=os.environ | exports, capture_output=True, text=True)
         self.assertNotEqual(checked.returncode, 0)
         self.assertIn("Removed API: services/old/openapi.yaml", checked.stdout)

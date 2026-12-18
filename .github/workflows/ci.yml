@@ -84,4 +84,4 @@ jobs:
         run: make install-ci
       - name: Check declarations
         shell: bash
-        run: make check
+        run: make check BASE_REF="$BASE_REF"
