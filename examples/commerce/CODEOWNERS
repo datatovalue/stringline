@@ -6,6 +6,7 @@
 /semantic/ @acme/commerce
 /policies/ @acme/commerce
 /sinks/ @acme/commerce
+/.github/workflows/ @acme/commerce
 /AGENTS.md @acme/commerce
 /CODEOWNERS @acme/commerce
 /Makefile @acme/commerce

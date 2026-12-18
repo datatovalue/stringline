@@ -31,7 +31,9 @@ define standalone_example
 	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	cp -R examples/commerce "$$tmp/commerce"; \
 	if [[ "$$history" == 1 ]]; then \
-		base=$$(git merge-base -- HEAD "$(1)" 2>/dev/null) || \
+		if [[ "$(1)" =~ ^[0-9a-f]{40}$$ && "$(1)" == "$${STRINGLINE_PUSH_BEFORE:-}" ]]; then \
+			base=$$(git rev-parse --verify "$(1)^{commit}" 2>/dev/null); \
+		else base=$$(git merge-base -- HEAD "$(1)" 2>/dev/null); fi || \
 			{ echo "cannot find the merge base of HEAD and BASE_REF" >&2; exit 1; }; \
 		mkdir "$$tmp/base"; \
 		if git cat-file -e "$$base:examples/commerce" 2>/dev/null; then \

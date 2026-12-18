@@ -3681,6 +3681,29 @@ class Estate(unittest.TestCase):
         result = subprocess.run(command, cwd=root, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_the_core_example_step_uses_the_replaced_push_snapshot(self):
+        root = self.tmp / "core"
+        example = root / "examples/commerce"
+        example.mkdir(parents=True)
+        shutil.copyfile(ROOT / "Makefile", root / "Makefile")
+        # Inspect the baseline commit the core target hands to the standalone estate.
+        (example / "Makefile").write_text("check:\n\t@git show HEAD:version\n")
+        version = example / "version"
+        version.write_text("shared ancestor\n")
+        ancestor = commit(root)
+        version.write_text("replaced tip\n")
+        replaced = commit(root)
+        git(root, "checkout", "--detach", ancestor)
+        version.write_text("new tip\n")
+        commit(root)
+        command = ["make", "example", f"BASE_REF={replaced}", f"CORE_PYTHON={shlex.quote(sys.executable)}"]
+        for before, expected in (("", "shared ancestor"), (replaced, "replaced tip")):
+            with self.subTest(before=before):
+                result = subprocess.run(command, env=os.environ | {"STRINGLINE_PUSH_BEFORE": before}, cwd=root,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(expected, result.stdout.splitlines())
+
     def test_a_base_that_is_no_revision_is_refused_unprinted(self):
         commit(self.estate)
         # A URL in a rejected value may carry a token, an option would reach Git as one, and a path names a place.
@@ -4227,7 +4250,7 @@ class Estate(unittest.TestCase):
     def test_codeowners_must_be_under_three_megabytes(self):
         self.example()
         owners = self.estate / ".github/CODEOWNERS"
-        owners.parent.mkdir()
+        owners.parent.mkdir(exist_ok=True)
         rule = b"* @acme/commerce\n"
         owners.write_bytes(rule + b"#" * (2_999_999 - len(rule)))
         self.assertEqual(self.check().returncode, 0)
