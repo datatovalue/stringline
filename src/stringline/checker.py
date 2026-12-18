@@ -348,7 +348,7 @@ def covers(pattern, path):
     return pattern == "*" or path == pattern or path.startswith(pattern if pattern.endswith("/") else f"{pattern}/")
 
 
-def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=False, parsed=None, prefix=None,
+def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, prefix=None,
           read_owners=None):
     """Check the estate in the current directory; base None means no Git history to diff.
 
@@ -1010,7 +1010,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
     # definition is checked once, where it is written.
     names_checked = set()
     # events/_shared/ holds definitions for $ref, not events.
-    for path in sorted({p for p in visible("events/*/*.schema.yaml") if p.parent != SHARED_DIR}.union(extra_events)):
+    for path in sorted(p for p in visible("events/*/*.schema.yaml") if p.parent != SHARED_DIR):
         current.add(str(path))
         ns = path.parent.name
         match = EVENT_FILE.fullmatch(path.name)

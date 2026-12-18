@@ -15,12 +15,11 @@ import yaml
 from . import __version__, agents, federation
 from .checker import HANDLE, PIN, cedar_entities, check, git, read_manifest, visible
 from .diagnostics import Diagnostic, Invalid, git_failure, reason
-from .selftest import run as selftest
 
 TOKENS = {"@STRINGLINE_VERSION@": __version__, "@STRINGLINE_PIN@": PIN}
 # Variables that point Git at a repository; with one set, "not a git repository" means Git cannot read it.
 GIT_OVERRIDES = {"GIT_DIR", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_WORK_TREE"}
-COMMANDS = ("check", "index", "sync", "selftest", "init", "agents", "data-dir", "version")
+COMMANDS = ("check", "index", "sync", "init", "agents", "data-dir", "version")
 # The owner in a GitHub remote: scp-like git@github.com:OWNER/REPO, or an https or ssh URL, credentials and a port
 # allowed. A port is no owner, and an owner needs a repository after it.
 GITHUB_OWNER = re.compile(r"(?:[^/@:]+@(?ai:github\.com):|(?:https|ssh)://(?:[^/@]+@)?(?ai:github\.com)(?::[0-9]+)?/)"
@@ -221,7 +220,7 @@ def parse(argv):
     # Abbreviations would let --js through as --json unseen by output(); spell options out.
     root = Parser(add_help=False, allow_abbrev=False)
     root.add_argument("--root", type=Path, default=argparse.SUPPRESS,
-                      help="estate directory, or the core checkout for selftest (default: current directory)")
+                      help="estate directory (default: current directory)")
     base = Parser(add_help=False, parents=[root], allow_abbrev=False)
     base.add_argument("--base", default="HEAD", help="Git ref to diff breaking changes against (default: HEAD)")
     base.add_argument("dir", nargs="?", type=Path, help="estate directory, as --root takes it")
@@ -240,8 +239,6 @@ def parse(argv):
                       help="change nothing; exit 1 if the lock or a schema file differs from what sync writes")
     sync.add_argument("--from", dest="clones", action="append", type=clone, default=[], metavar="ALIAS=CLONE",
                       help="read the pinned commit from a local clone's objects, never its working tree")
-    commands.add_parser("selftest", parents=[root], allow_abbrev=False,
-                        help="replay tests/fixtures against examples/commerce in a core checkout")
     init_ = commands.add_parser("init", allow_abbrev=False, help="initialize an estate or add missing files to an existing repository")
     init_.add_argument("dir", type=Path)
     init_.add_argument("--org", metavar="HANDLE",
@@ -327,13 +324,6 @@ def run(argv):
     root = typed.resolve()
     if not root.is_dir():
         raise ValueError(f"{typed} is not a directory" if getattr(args, "dir", None) else f"--root {typed} is not a directory")
-    if args.command == "selftest":
-        tests, estate = root / "tests/fixtures", root / "examples/commerce"
-        if not (tests.is_dir() and estate.is_dir()):
-            raise ValueError(f"selftest runs in a Stringline core checkout; {typed} lacks tests/fixtures or examples/commerce")
-        os.chdir(estate)
-        selftest(check, git("rev-parse", "HEAD").strip(), tests)
-        return 0
     os.chdir(root)
     # One reading of stringline.yaml picks the mode: a linked repository sets estate, an estate org.
     settings, problem = read_manifest()

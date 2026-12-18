@@ -1,3 +1,0 @@
-file: contracts/commerce/orders.odcs.yaml
-replace: ["customProperties: [{property: personalData, value: indirect, vendor: acme}]", "customProperties: [{property: personalData, value: none, vendor: acme}]"]
-expect: "bigquery lands 'customer_id', labelled indirect, in column 'customer_id' of dataset:commerce/orders, which is labelled none"

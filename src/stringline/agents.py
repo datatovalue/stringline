@@ -9,7 +9,6 @@ import shlex
 import stat
 import sys
 import tempfile
-import unicodedata
 
 from . import __version__
 
@@ -160,13 +159,9 @@ def install(repo=None, check=False, estate=None, skill_files=True):
             path = Path(os.path.normpath(path))
             return path.relative_to(repo) if path.is_relative_to(repo) else "a file outside the repository"
     targets = [root / relative for root, relative, _ in wanted]
-    # Install may not write two targets that are one file, as macOS sees it (case and Unicode normalization
-    # aside), nor one a directory the other needs; check only reads them, and suggests no install that would refuse.
-    def folded(path):
-        return tuple(unicodedata.normalize("NFD", unicodedata.normalize("NFD", part).casefold()) for part in path.parts)
-
-    collision = next(((a, b) for (a, x), (b, y) in itertools.combinations([(t, folded(t)) for t in targets], 2)
-                      if x[:len(y)] == y or y[:len(x)] == x), None)
+    # Refuse repeated paths and a target that another target needs as a directory.
+    collision = next(((a, b) for a, b in itertools.combinations(targets, 2)
+                      if a.is_relative_to(b) or b.is_relative_to(a)), None)
     if collision and not check:
         raise ValueError(f"{shown(collision[0])} and {shown(collision[1])} would be one file, or one inside the other")
     # Read and validate every target before writing any, so a refusal leaves nothing half installed.
@@ -184,7 +179,7 @@ def install(repo=None, check=False, estate=None, skill_files=True):
             if not directory.is_dir():
                 raise ValueError(f"{shown(directory)} is not a directory")
             current = read(target, shown(target))
-            # A new AGENTS.md gets a title, so it passes markdownlint like an estate's.
+            # A new AGENTS.md gets a title like an estate's.
             new = text if text is not None else with_block("# Agents\n" if current is None else current, shown(target), estate)
         except ValueError as error:  # check lists it with the rest, naming where a linked file lives
             if not check:

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Estate checks.** Drop the Roadie validator, Markdown lint and line cap
+  for `AGENTS.md`, and `datacontract lint` from `make check`.
+- **CLI.** Remove `stringline selftest` in favor of the conformance suite
+  and drop case folding and Unicode normalization for agent installation paths.
+
 ## 0.1.0
 
 The first public release.

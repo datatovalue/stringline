@@ -29,7 +29,6 @@ from stringline.checker import PIN, check, dumps
 from stringline.cli import init, rendered, run
 from stringline.diagnostics import CODES
 from stringline.event_schema import compatibility, resolved, schema_errors
-from stringline.selftest import run as selftest
 
 ROOT = Path(__file__).parents[1]
 EXAMPLE = ROOT / "examples/commerce"
@@ -101,36 +100,25 @@ class Vendored(unittest.TestCase):
         self.assertEqual(metadata("stringline")["License-Expression"], "MIT AND Apache-2.0")
 
 
-class Selftest(unittest.TestCase):
-    def test_every_negative_fixture_is_present(self):
-        names = sorted(path.stem for path in (Path(__file__).parent / "fixtures").glob("*.yaml"))
-        self.assertEqual(names, [
-            "additional-properties", "codeowners", "codeowners-pattern", "dangling", "enum-addition",
-            "enum-removal", "format-removal", "malformed", "match-name", "missing-file", "missing-pair", "name-length",
-            "new-required", "ontology-page", "open-addition", "openapi-definition", "path-derivation", "payload-format",
-            "payload-schema-change", "physical-name", "policy-id", "removed-required", "shared-bound", "sink-collision",
-            "sink-column", "sink-dataset-name", "sink-field-copy", "sink-fields-change", "sink-lands-column", "sink-payload",
-            "sink-personal-data", "substitution-metadata", "type-narrowed", "type-widened", "wrong-kind"])
+class Validators(unittest.TestCase):
+    def test_packaged_meta_schemas_are_valid(self):
+        for path in (files("stringline") / "data/meta").iterdir():
+            if path.name.endswith(".meta.schema.yaml"):
+                with self.subTest(path.name):
+                    Draft202012Validator.check_schema(yaml.safe_load(path.read_text()))
 
-    def test_a_reviewed_case_that_still_fails_is_diffed_once_each_way(self):
-        with tempfile.TemporaryDirectory() as tests:
-            Path(tests, "narrowed.yaml").write_text(yaml.safe_dump(
-                {"schema_diff": [{"type": "number"}, {"type": "integer"}], "review_accepts": True, "expect": "narrowed"}))
-            with mock.patch("stringline.selftest.compatibility", wraps=compatibility) as diffed, \
-                    self.assertRaises(SystemExit) as raised:
-                selftest(check, None, Path(tests))
-        self.assertIn("reviewed case still fails", str(raised.exception.code))
-        self.assertEqual(diffed.call_count, 2)
-
-    def test_no_fixtures_fails(self):
-        with tempfile.TemporaryDirectory() as empty, self.assertRaises(SystemExit) as raised:
-            selftest(check, "HEAD", Path(empty))
-        self.assertIn("no fixtures to replay", str(raised.exception.code))
+    def test_packaged_meta_schemas_reject_invalid_values(self):
+        for schema, fixture, field in (("x-event", "event", ["x-event", "category"]),
+                                       ("sink", "sink", ["name_transform"])):
+            with self.subTest(schema):
+                path = files("stringline") / f"data/meta/{schema}.meta.schema.yaml"
+                instance = ROOT / f"tests/fixtures/meta/{fixture}.invalid.yaml"
+                validator = Draft202012Validator(yaml.safe_load(path.read_text()))
+                self.assertIn(field, [list(error.path) for error in validator.iter_errors(yaml.safe_load(instance.read_text()))])
 
     def test_the_example_feeds_every_validator(self):
         # The estate Makefile skips a step without files, so an emptied example layer would pass silently.
         inputs = {
-            "backstage": ["org/catalog-info.yaml", "services/commerce.checkout/catalog-info.yaml"],
             "openapi": ["services/commerce.checkout/openapi.yaml"],
             "events": ["events/_shared.schema.yaml", "events/commerce/order.placed.v1.schema.yaml",
                        "sinks/schemas/segment_spec.order_completed.schema.yaml", "sinks/segment_spec.yaml",
@@ -139,6 +127,7 @@ class Selftest(unittest.TestCase):
             "contracts": ["contracts/commerce/orders.odcs.yaml"],
             "semantic": ["semantic/commerce.ossie.yaml", "semantic/commerce.ontology.yaml", "semantic/commerce.mapping.yaml"],
             "policy": ["policies/commerce.cedar", "policies/schema.cedarschema"],
+            "stringline": ["org/catalog-info.yaml", "services/commerce.checkout/catalog-info.yaml"],
             "agent-map": ["AGENTS.md", ".agents/skills/stringline/SKILL.md", ".claude/skills/stringline/SKILL.md"],
         }
         self.assertEqual([f"{step}: {name}" for step, names in inputs.items() for name in names
@@ -148,7 +137,8 @@ class Selftest(unittest.TestCase):
 class Docs(unittest.TestCase):
     def test_concepts_lists_every_make_check_step(self):
         steps = re.search(r"^check: (.+)$", (files("stringline") / "data/template/Makefile").read_text(), re.MULTILINE)[1]
-        rows = re.findall(r"^\| `([a-z-]+)` \|", (ROOT / "docs/concepts.md").read_text(), re.MULTILINE)
+        section = (ROOT / "docs/concepts.md").read_text().split("## Two checks\n", 1)[1].split("\n## ", 1)[0]
+        rows = re.findall(r"^\| `([a-z-]+)` \|", section, re.MULTILINE)
         self.assertEqual(rows, steps.split())
 
     def test_the_skill_states_the_current_limits(self):
@@ -559,15 +549,44 @@ class Estate(unittest.TestCase):
     def test_make_check_fails_on_a_stale_skill_or_block(self):
         skill, agents_md = self.estate / ".claude/skills/stringline/SKILL.md", self.estate / "AGENTS.md"
         original = {path: path.read_text() for path in (skill, agents_md)}
-        result = self.make("agent-map", "MARKDOWNLINT=true", env={"HOME": str(self.tmp)})
+        result = self.make("agent-map", env={"HOME": str(self.tmp)})
         self.assertEqual(result.returncode, 0, result.stderr)
         for path, before, after in ((skill, "estate", "state"), (agents_md, "then implement", "then build")):
             with self.subTest(path.name):
                 path.write_text(original[path].replace(before, after))
-                result = self.make("agent-map", "MARKDOWNLINT=true", env={"HOME": str(self.tmp)})
+                result = self.make("agent-map", env={"HOME": str(self.tmp)})
                 self.assertEqual(result.returncode, 2)
                 self.assertIn(f"agents: {path.relative_to(self.estate)} differs from Stringline {stringline.__version__}", result.stderr)
                 path.write_text(original[path])
+
+    def test_agent_map_accepts_long_or_unlinted_agent_instructions(self):
+        agents_md = self.estate / "AGENTS.md"
+        with self.subTest("without markdownlint"):
+            result = self.make("agent-map", "MARKDOWNLINT=false")
+            self.assertEqual(result.returncode, 0, result.stderr)
+        with agents_md.open("a") as out:
+            out.write("\n" + "- Keep this instruction.\n" * 61)
+        with self.subTest("over 60 lines"):
+            result = self.make("agent-map", "MARKDOWNLINT=true")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_make_check_omits_the_backstage_validator(self):
+        self.example()
+        result = self.make("-n", "check", "ROADIE=roadie-sentinel")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("roadie-sentinel", result.stdout)
+        self.assertIn("vacuum", result.stdout)
+
+    def test_contract_recipe_checks_schema_and_breaking_changes_without_lint(self):
+        self.example()
+        commit(self.estate)
+        jsonschema, datacontract = self.tmp / "jsonschema", self.tmp / "datacontract"
+        script(jsonschema, '#!/bin/sh\nprintf "schema: %s\\n" "$*"\n')
+        script(datacontract, '#!/bin/sh\nprintf "contract: %s\\n" "$*"\ntest "$1" = breaking\n')
+        result = self.make("contracts", f"JSONSCHEMA={jsonschema}", f"DATACONTRACT={datacontract}")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"schema: --schemafile \S+/odcs-v3\.2\.0\.json contracts/commerce/orders\.odcs\.yaml")
+        self.assertRegex(result.stdout, r"contract: breaking --no-inline-references \S+ contracts/commerce/orders\.odcs\.yaml")
 
     def test_estate_mk_sets_variables_and_adds_checks(self):
         env = {"HOME": str(self.tmp)}
@@ -575,7 +594,7 @@ class Estate(unittest.TestCase):
         self.assertFalse((self.estate / "estate.mk").exists())
         plain = self.make("-n", env=env)
         self.assertEqual(plain.stdout, self.make("-n", "check", env=env).stdout)
-        result = self.make("check", "MARKDOWNLINT=true", env=env)
+        result = self.make("check", env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('--from "git+https://github.com/datatovalue/stringline@v',
                       self.make("-n", "install-stringline", env=env).stdout)
@@ -586,7 +605,7 @@ class Estate(unittest.TestCase):
         self.assertIn('--from "vendor/stringline-0.1.0-py3-none-any.whl"',
                       self.make("-n", "install-stringline", env=env).stdout)
         self.assertEqual(self.make("-n", env=env).stdout, self.make("-n", "check", env=env).stdout)
-        result = self.make("MARKDOWNLINT=true", env=env)
+        result = self.make(env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(result.stdout.endswith("generated files are current\n"), result.stdout)
         # Each target check runs is phony, also where estate.mk forgets it and a directory takes the target's name.
@@ -597,7 +616,7 @@ class Estate(unittest.TestCase):
         # A failing estate check fails make check.
         (self.estate / "estate.mk").write_text(
             "ESTATE_CHECKS := generated\n.PHONY: generated\ngenerated: ; @echo generated files are stale >&2; exit 1\n")
-        result = self.make("check", "MARKDOWNLINT=true", env=env)
+        result = self.make("check", env=env)
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("generated files are stale", result.stderr)
 
@@ -743,7 +762,7 @@ class Estate(unittest.TestCase):
         self.assertIn("check: 0 definitions", result.stdout)
         result = cli("index", "--root", str(self.estate), cwd=self.tmp)
         self.assertEqual(json.loads(result.stdout), {"definitions": {}, "diagnostics": []}, result.stderr)
-        for args in (["backstage", "ROADIE=false"], ["openapi", "OASDIFF=false"], ["contracts", "DATACONTRACT=false"],
+        for args in (["openapi", "OASDIFF=false"], ["contracts", "DATACONTRACT=false"],
                      ["policy", "CEDAR=false"]):
             result = self.make(*args)
             self.assertEqual(result.returncode, 0, (args, result.stdout, result.stderr))
@@ -3873,7 +3892,7 @@ class Estate(unittest.TestCase):
         # A stand-in for each validator prints every file it is handed.
         tool = self.tmp / "tool"
         script(tool, '#!/bin/sh\nfor arg; do if [ -f "$arg" ]; then cat "$arg"; fi; done\n')
-        tools = [f"{variable}={tool}" for variable in ("JSONSCHEMA", "ROADIE", "VACUUM", "DATACONTRACT")]
+        tools = [f"{variable}={tool}" for variable in ("JSONSCHEMA", "VACUUM", "DATACONTRACT")]
         result = self.make("events", *tools)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("U0VDUkVU", result.stdout + result.stderr)
@@ -3881,7 +3900,7 @@ class Estate(unittest.TestCase):
         outside = self.tmp / "outside.yaml"
         outside.write_text("type: SENTINEL\n")
         for target, link in (("events", "events/_shared/linked.schema.yaml"), ("events", "sinks/linked.yaml"),
-                             ("backstage", "org/linked.yaml"), ("contracts", "contracts/commerce/linked.odcs.yaml"),
+                             ("contracts", "contracts/commerce/linked.odcs.yaml"),
                              ("semantic", "semantic/linked.ossie.yaml"), ("semantic", "semantic/linked.ontology.yaml"),
                              ("semantic", "semantic/linked.mapping.yaml"), ("policy", "policies/linked.cedar"),
                              ("openapi", "services/linked/openapi.yaml")):
@@ -3895,14 +3914,13 @@ class Estate(unittest.TestCase):
                 self.assertNotIn("SENTINEL", result.stdout + result.stderr)
                 self.assertIn(f"{link} resolves outside the estate or to no file; no check reads it", result.stderr)
         # So does a file a step always reads, once a tool would read it.
-        for target, link, variable in (("policy", "policies/schema.cedarschema", "CEDAR"),
-                                       ("agent-map", "AGENTS.md", "MARKDOWNLINT")):
+        for target, link in (("policy", "policies/schema.cedarschema"), ("agent-map", "AGENTS.md")):
             with self.subTest(link):
                 path = self.estate / link
                 kept = path.read_bytes()
                 path.unlink()
                 path.symlink_to(outside)
-                result = self.make(target, *tools, f"{variable}={tool}")
+                result = self.make(target, *tools, f"CEDAR={tool}")
                 path.unlink()
                 path.write_bytes(kept)
                 self.assertEqual(result.returncode, 2, result.stdout)
@@ -5857,7 +5875,7 @@ class Agents(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, "".join(f"agents: {path.relative_to(self.repo)} is current\n" for path in paths))
             self.assertEqual({path: path.read_bytes() for path in paths}, crlf)
-        # The block goes into a CRLF file with CRLF and one blank line before it (markdownlint MD012).
+        # The block goes into a CRLF file with CRLF and one blank line before it.
         block = agents.BLOCK.replace("\n", "\r\n").encode()
         for text in (b"# Intro\r\n\r\n", b"# Intro\r\n", b"# Intro\r\n\r\nNo final newline."):
             with self.subTest(text):
@@ -6029,8 +6047,8 @@ class Agents(unittest.TestCase):
     def test_targets_may_not_collide(self):
         (self.home / ".agents/skills/stringline").mkdir(parents=True)
         skill = self.home / ".agents" / agents.SKILL
-        # The same file, the same file to a case-insensitive disk, and a file the other needs as a directory.
-        for config in ("~/.agents", "~/.AGENTS", f"~/.agents/{agents.SKILL}"):
+        # The same file, or a file the other target needs as a directory.
+        for config in ("~/.agents", f"~/.agents/{agents.SKILL}"):
             with self.subTest(config):
                 before = snapshot(self.tmp)
                 result = self.install("--global", env={"CLAUDE_CONFIG_DIR": config})
@@ -6057,20 +6075,6 @@ class Agents(unittest.TestCase):
                 result = self.install("--global", "--check")
                 self.assertEqual(result.returncode, 1)
                 self.assertNotIn("agents: run", result.stderr)
-
-    def test_unicode_spellings_of_one_path_collide(self):
-        # macOS takes the composed and the decomposed é as one name.
-        composed, decomposed = "café", "café"
-        for name in (composed, decomposed):  # one directory on macOS, two elsewhere
-            (self.home / name / "skills/stringline").mkdir(parents=True, exist_ok=True)
-        (self.home / ".agents").symlink_to(composed)
-        config = self.home / decomposed / agents.SKILL
-        before = snapshot(self.tmp)
-        result = self.install("--global", env={"CLAUDE_CONFIG_DIR": str(config)})
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stderr, f"SL-CLI-001 stringline: {self.home / composed / agents.SKILL} and {config / agents.SKILL} "
-                                        "would be one file, or one inside the other\n")
-        self.assertEqual(snapshot(self.tmp), before)
 
     def test_check_reads_through_links(self):
         # Both personal copies link into another Git repository, as skillshare sets them up.

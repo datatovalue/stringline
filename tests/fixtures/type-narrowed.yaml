@@ -1,2 +1,0 @@
-schema_diff: [{type: number}, {type: integer}]
-expect: 'changed or narrowed type'

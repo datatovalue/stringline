@@ -1,3 +1,0 @@
-file: sinks/schemas/segment_spec.order_completed.schema.yaml
-replace: ['  revenue: {type: number, minimum: 0}', '  revenue: {type: number}']
-expect: '/properties/revenue: removed minimum; a payload schema change requires schema-change-reviewed'
