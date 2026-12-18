@@ -512,6 +512,7 @@ class Estate(unittest.TestCase):
     @unittest.skipUnless(shutil.which("uv"), "needs uv")
     def test_semantic_runs_from_a_package_in_uvs_cache(self):
         # uvx installs Stringline into uv's cache, where uv runs no script.
+        (self.estate / "semantic").mkdir(exist_ok=True)
         for name in ("commerce.ossie.yaml", "commerce.ontology.yaml", "commerce.mapping.yaml"):
             shutil.copy(EXAMPLE / "semantic" / name, self.estate / "semantic")
         cache = self.tmp / "uv-cache"
@@ -870,6 +871,7 @@ class Estate(unittest.TestCase):
 
     def test_every_check_skips_dotfiles(self):
         # One file set for the org check, the index, the validators and the history diffs.
+        (self.estate / "policies").mkdir(exist_ok=True)
         (self.estate / "policies/.commerce.cedar").write_text('@id("commerce.read")\npermit (principal, action, resource);\n')
         drafts = {"services/.draft": "services/commerce.checkout", "contracts/.draft": "contracts/commerce",
                   "events/.draft": "events/commerce"}
@@ -1867,6 +1869,7 @@ class Estate(unittest.TestCase):
                 self.assertIn("policies/commerce.cedar: invalid escape \\u", self.errors(self.check())[0])
 
     def test_make_policy_needs_cedar_unless_turned_off(self):
+        (self.estate / "policies").mkdir(exist_ok=True)
         (self.estate / "policies/commerce.cedar").write_text('@id("commerce.read")\npermit (principal, action, resource);\n')
         result = self.make("policy", "CEDAR=/nonexistent/cedar")
         self.assertEqual(result.returncode, 2, result.stdout)
@@ -1876,6 +1879,7 @@ class Estate(unittest.TestCase):
         self.assertIn("NOT RUN: Cedar validation is off (CEDAR=false)", result.stdout)
 
     def test_make_policy_prints_nothing_for_formatted_policies(self):
+        (self.estate / "policies").mkdir(exist_ok=True)
         (self.estate / "policies/commerce.cedar").write_text('@id("commerce.read")\npermit (principal, action, resource);\n')
         (self.estate / "policies/schema.cedarschema").write_text("")
         # cedar format --check prints the formatted policies whether they pass or not, and no reason when they fail.
