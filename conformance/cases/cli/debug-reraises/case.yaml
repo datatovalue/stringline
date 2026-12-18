@@ -1,0 +1,19 @@
+description: Debug mode exposes the traceback of an unhandled structural exception.
+base: minimal
+env:
+  STRINGLINE_DEBUG: "1"
+files:
+  contracts/shop/orders.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    domain: shop
+    name: orders
+    id: dataset:shop/orders
+    status: active
+    schema: [{name: orders, properties: [id]}]
+expect:
+  exit: 1
+  diagnostics: []
+  traceback: true
+  stderr_contains: ["AttributeError: 'str' object has no attribute 'get'"]

@@ -24,10 +24,11 @@ SEG = r"[a-z][a-z0-9_]*"
 KINDS = "component|api|system|domain|group|resource|concept|event|dataset|metric|policy"
 # A GitHub organization or user handle, lowercased; GitHub allows at most 39 characters.
 HANDLE = r"[a-z0-9](?:-?[a-z0-9])*"
+TEAM_SLUG = r"(?=[_-]*[a-z0-9])[a-z0-9_]+(?:-+[a-z0-9_]+)*"
 # The CODEOWNERS files GitHub looks for, in its order, in a repository's root.
 OWNER_FILES = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
 # A user is a GitHub account; its name is the handle.
-REF = re.compile(rf"({KINDS}):({NS})/({SEG}(?:\.{SEG})*)|(user):(default)/({HANDLE})")
+REF = re.compile(rf"({KINDS}):({NS})/({SEG}(?:\.{SEG})*)|(user):(default)/({HANDLE})|(group):(default)/({TEAM_SLUG})")
 OWNER = ("group", "user")
 # The entity may have several segments; the action is the last one before the major.
 EVENT_FILE = re.compile(rf"({SEG}(?:\.{SEG})+)\.v([1-9][0-9]*)\.schema\.yaml")
@@ -54,7 +55,9 @@ def reference(target):
     """The (kind, namespace, name) of a typed ID, or None."""
     match = REF.fullmatch(target) if isinstance(target, str) else None
     parts = match and tuple(part for part in match.groups() if part is not None)
-    return parts if parts and (parts[0] != "user" or len(parts[2]) <= 39) else None
+    if parts and parts[0] in OWNER and len(parts[2]) > (39 if parts[0] == "user" else 63):
+        return None
+    return parts
 
 
 def token(handle):
@@ -348,7 +351,7 @@ def covers(pattern, path):
     return pattern == "*" or path == pattern or path.startswith(pattern if pattern.endswith("/") else f"{pattern}/")
 
 
-def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=False, parsed=None, prefix=None,
+def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, prefix=None,
           read_owners=None):
     """Check the estate in the current directory; base None means no Git history to diff.
 
@@ -425,6 +428,8 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
         except (OSError, UnicodeDecodeError) as error:
             report("SL-READ-004", path, reason(error), at)
         except (TypeError, AttributeError, IndexError, ValueError, RecursionError) as error:
+            if os.getenv("STRINGLINE_DEBUG") == "1":
+                raise
             report("SL-READ-005", path, f"unexpected structure: {error}", at)
 
     settings, problem = parsed or read_manifest(read, any_release)
@@ -593,6 +598,10 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                     kind = doc["kind"].lower()
                     metadata = as_mapping(doc["metadata"], "metadata")
                     ns, name = (metadata[key] for key in ("namespace", "name"))
+                    if kind == "group" and not isinstance(name, str):
+                        report("SL-REF-001", path, "group name must be a string; quote numeric team slugs",
+                               f"doc[{i}].metadata.name")
+                        continue
                     define(path, f"{kind}:{ns}/{name}")
                     spec = as_mapping(doc["spec"], "spec")
                     if kind in EXPORTED:
@@ -826,6 +835,9 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             if has_frontmatter:
                 # The frontmatter keeps the newline after the opening ---, so its YAML lines are the file's lines.
                 meta = as_mapping(yaml.load(parts[1], Loader=SafeLoader), "the frontmatter")
+                page_type = meta.get("type")
+                require(isinstance(page_type, str) and page_type.strip(), "SL-CTX-002", path,
+                        "OKF frontmatter type must be a non-blank string", "type")
                 if (listed_semantic and ns not in ontologies) or owner_key in meta:
                     link(path, owner_key, meta.get(owner_key), OWNER)
                     if id_ in concept_owners and concept_owners[id_] is not None:
@@ -911,10 +923,15 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                 contract_rows.append((id_, columns))
                 # BigQuery first: other server types have no address yet.
                 physical, located = table.get("physicalName", table["name"]), set()
-                for k, server in enumerate(doc.get("servers", [])):
+                servers = doc.get("servers", [])
+                if not isinstance(servers, list):
+                    raise Invalid("servers must be a list", code="SL-READ-005", path="servers")
+                for k, server in enumerate(servers):
+                    at = f"servers[{k}]"
+                    server = as_mapping(server, at, path=at)
                     if server.get("type") == "bigquery" and all([
-                            named(path, f"servers[{k}].project", server["project"]),
-                            named(path, f"servers[{k}].dataset", server["dataset"]),
+                            named(path, f"{at}.project", server["project"]),
+                            named(path, f"{at}.dataset", server["dataset"]),
                             named(path, "schema[0].physicalName" if "physicalName" in table else "schema[0].name", physical)]):
                         located.add(f"bigquery:{server['project']}.{server['dataset']}.{physical}")
                 for address in sorted(located):
@@ -1013,7 +1030,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
     # definition is checked once, where it is written.
     names_checked = set()
     # events/_shared/ holds definitions for $ref, not events.
-    for path in sorted({p for p in visible("events/*/*.schema.yaml") if p.parent != SHARED_DIR}.union(extra_events)):
+    for path in sorted(p for p in visible("events/*/*.schema.yaml") if p.parent != SHARED_DIR):
         current.add(str(path))
         ns = path.parent.name
         match = EVENT_FILE.fullmatch(path.name)

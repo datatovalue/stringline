@@ -1,3 +1,0 @@
-file: events/commerce/order.placed.v1.schema.yaml
-replace: ['component:commerce/checkout', 'component:checkout']
-expect: 'x-event.producer: invalid reference'

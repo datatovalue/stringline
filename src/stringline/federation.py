@@ -16,7 +16,7 @@ import tempfile
 from urllib.parse import unquote, urlsplit
 
 from .checker import LABELS, OWNER, OWNER_FILES, UNASSESSED, check as check_estate, dumps, from_disk, reference, unwritable
-from .diagnostics import Diagnostic, Invalid, git_failure, reason
+from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
 from .event_schema import cleaned, resolved
 
 LOCK = Path("stringline.lock.json")
@@ -1115,7 +1115,7 @@ def sync(settings, check_only=False, clones=None):
         return found, []
     unknown = sorted(clones.keys() - pins.keys())
     if unknown:
-        raise ValueError(f"sync: --from names {', '.join(unknown)}; stringline.yaml pins {', '.join(pins)}")
+        raise InputError(f"sync: --from names {', '.join(unknown)}; stringline.yaml pins {', '.join(pins)}")
     found = obstacles(used_files(uses))
     if found:
         return found, []

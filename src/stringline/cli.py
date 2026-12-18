@@ -14,13 +14,12 @@ import yaml
 
 from . import __version__, agents, federation
 from .checker import HANDLE, PIN, cedar_entities, check, from_disk, git, read_manifest, visible
-from .diagnostics import Diagnostic, Invalid, git_failure, reason
-from .selftest import run as selftest
+from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
 
 TOKENS = {"@STRINGLINE_VERSION@": __version__, "@STRINGLINE_PIN@": PIN}
 # Variables that point Git at a repository; with one set, "not a git repository" means Git cannot read it.
 GIT_OVERRIDES = {"GIT_DIR", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_WORK_TREE"}
-COMMANDS = ("check", "index", "sync", "export", "selftest", "init", "agents", "data-dir", "version")
+COMMANDS = ("check", "index", "sync", "export", "init", "agents", "data-dir", "version")
 # The owner in a GitHub remote: scp-like git@github.com:OWNER/REPO, or an https or ssh URL, credentials and a port
 # allowed. A port is no owner, and an owner needs a repository after it.
 GITHUB_OWNER = re.compile(r"(?:[^/@:]+@(?ai:github\.com):|(?:https|ssh)://(?:[^/@]+@)?(?ai:github\.com)(?::[0-9]+)?/)"
@@ -85,7 +84,7 @@ def merge_base(ref):
 def data_dir():
     path = files("stringline") / "data"
     if not isinstance(path, Path):
-        raise ValueError("packaged data is not on the filesystem; install Stringline as a wheel or from source")
+        raise InputError("packaged data is not on the filesystem; install Stringline as a wheel or from source")
     return path
 
 
@@ -133,9 +132,9 @@ def init(typed, org=None):
     """
     target = typed.resolve()
     if target.exists() and not target.is_dir():
-        raise ValueError(f"init: {typed} is not a directory")
+        raise InputError(f"init: {typed} is not a directory")
     if org is not None and not handle(org):
-        raise ValueError(f"init: --org must be a GitHub organization handle, lowercase, matching {HANDLE}, e.g. acme")
+        raise InputError(f"init: --org must be a GitHub organization handle, lowercase, matching {HANDLE}, e.g. acme")
     inferred = org is None
     org = origin_owner(target) if inferred else org
     top = git_at(target, "rev-parse", "--show-toplevel")
@@ -162,7 +161,7 @@ def init(typed, org=None):
     conflicts = [str(relative) for path, relative, content in entries
                  if os.path.lexists(path) and (content is None) != (path.is_dir() and not path.is_symlink())]
     if conflicts:
-        raise ValueError(f"init: nothing written; {typed} has a file where the estate needs a directory, "
+        raise InputError(f"init: nothing written; {typed} has a file where the estate needs a directory, "
                          f"or the reverse: {', '.join(conflicts)}")
     created, added, kept = [], [], []
     try:
@@ -221,7 +220,7 @@ def parse(argv):
     # Abbreviations would let --js through as --json unseen by output(); spell options out.
     root = Parser(add_help=False, allow_abbrev=False)
     root.add_argument("--root", type=Path, default=argparse.SUPPRESS,
-                      help="estate directory, or the core checkout for selftest (default: current directory)")
+                      help="estate directory (default: current directory)")
     base = Parser(add_help=False, parents=[root], allow_abbrev=False)
     base.add_argument("--base", default="HEAD", help="Git ref to diff breaking changes against (default: HEAD)")
     base.add_argument("dir", nargs="?", type=Path, help="estate directory, as --root takes it")
@@ -244,8 +243,6 @@ def parse(argv):
                                  help="write the working estate's schemas and contracts with the same layout as sync")
     export.add_argument("--to", type=Path, required=True, metavar="DIR", help="destination relative to the caller")
     export.add_argument("--check", action="store_true", help="change nothing; exit 1 if the exported files differ")
-    commands.add_parser("selftest", parents=[root], allow_abbrev=False,
-                        help="replay tests/fixtures against examples/commerce in a core checkout")
     init_ = commands.add_parser("init", allow_abbrev=False, help="initialize an estate or add missing files to an existing repository")
     init_.add_argument("dir", type=Path)
     init_.add_argument("--org", metavar="HANDLE",
@@ -330,14 +327,7 @@ def run(argv):
     typed = getattr(args, "root", Path())
     root = typed.resolve()
     if not root.is_dir():
-        raise ValueError(f"{typed} is not a directory" if getattr(args, "dir", None) else f"--root {typed} is not a directory")
-    if args.command == "selftest":
-        tests, estate = root / "tests/fixtures", root / "examples/commerce"
-        if not (tests.is_dir() and estate.is_dir()):
-            raise ValueError(f"selftest runs in a Stringline core checkout; {typed} lacks tests/fixtures or examples/commerce")
-        os.chdir(estate)
-        selftest(check, git("rev-parse", "HEAD").strip(), tests)
-        return 0
+        raise InputError(f"{typed} is not a directory" if getattr(args, "dir", None) else f"--root {typed} is not a directory")
     if args.command == "export":
         destination = args.to.absolute()
     os.chdir(root)
@@ -348,9 +338,9 @@ def run(argv):
     if args.command == "sync":
         clones = dict(args.clones)
         if len(clones) < len(args.clones):
-            raise ValueError("sync: --from names one alias twice")
+            raise InputError("sync: --from names one alias twice")
         if problem is None and not linked:
-            raise ValueError("sync: stringline.yaml pins no estate; a linked repository sets estate: "
+            raise InputError("sync: stringline.yaml pins no estate; a linked repository sets estate: "
                              "<owner>/<repo>@<commit SHA>")
         diagnostics, lines = ([problem], []) if problem else federation.sync(settings, args.check, clones)
         emit(None, pin_notes + diagnostics)
@@ -415,6 +405,9 @@ def main(argv=None):
         sys.exit(2)
     except (Invalid, KeyError, AttributeError, OSError, TypeError, ValueError, yaml.YAMLError,
             subprocess.CalledProcessError) as error:
+        if (os.getenv("STRINGLINE_DEBUG") == "1" and not isinstance(error, InputError)
+                and isinstance(error, (KeyError, AttributeError, TypeError, ValueError))):
+            raise
         code = (error.code if isinstance(error, Invalid) else
                 "SL-GIT-003" if isinstance(error, subprocess.CalledProcessError) else
                 "SL-CLI-001" if isinstance(error, ValueError) else "SL-CLI-002")

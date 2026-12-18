@@ -15,6 +15,7 @@ files:
             roles: [{concept: OrderNumber}]
   context/crm/order.md: |
     ---
+    type: Business Concept
     x-acme-owner: group:default/commerce
     ---
     CRM order.

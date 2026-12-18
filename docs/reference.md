@@ -2,7 +2,7 @@
 
 ## CLI
 
-`check`, `index`, `sync`, `export` and `selftest` work on the current directory.
+`check`, `index`, `sync` and `export` work on the current directory.
 `--root DIR` names another.
 
 ### init
@@ -60,6 +60,10 @@ exit:
 file. `path` is a place in the file, or `null`: a field (`x-event.producer`),
 a JSON path into a payload (`$.placed_at`) or a JSON Pointer into a schema
 (`/properties/order_id`). `severity` is `error`, `warning` or `note`.
+
+Set `STRINGLINE_DEBUG=1` to see Python tracebacks for unexpected exceptions
+that normally become diagnostics. Tracebacks go to stderr, including in
+`--json` mode.
 
 A payload that fails its schema is reported by its path and the rule it
 breaks, never by its value. A sink finding quotes a field name only when it
@@ -259,8 +263,8 @@ external: {}            # keep empty
   and `_` before a leading digit: `acme-labs` gives the vendor `acme_labs`
   and the namespace `Acme_labs`.
 
-A group name is snake_case, so a GitHub team whose slug has a hyphen cannot
-own declarations under that slug. Rename the team, or own them as users.
+A GitHub team can own declarations as `group:default/<slug>`. Use the same
+slug in `CODEOWNERS`, for example `@acme/data-platform`.
 
 `property_names: any` keeps the keys a producer really sends, such as
 `$exception_list`: event property names are not checked for snake_case. A
@@ -282,7 +286,9 @@ optionally `component`, and `uses` instead of `org`.
 - **namespace**: a lowercase letter, then up to 30 lowercase letters or
   digits. Groups and users use `default`.
 - **name**: snake_case segments (`[a-z][a-z0-9_]*`) joined by dots, at most 63 characters. A
-  user's name is its GitHub login, lowercased, at most 39 characters.
+  group name may also be a team slug with lowercase letters, digits,
+  underscores and inner hyphens. The slug must contain a letter or digit.
+  A user's name is its GitHub login, lowercased, at most 39 characters.
 
 | Kind | Defined in | ID comes from |
 | --- | --- | --- |
@@ -402,6 +408,10 @@ sets its own. A page at `context/<namespace>/<name>.md` must describe a local
 concept, and its optional owner must match. Without an ontology the page
 defines the concept and needs an owner. `stringline index` lists both files
 when a concept has a page and an ontology.
+
+Every context page needs a non-empty string `type` in its OKF frontmatter.
+Whitespace alone is empty. Choose a short name that describes the concept,
+such as `type: Business Concept`.
 
 To use another namespace's concept, give a local stub the same PascalCase
 name and set its `annotations.x-<org>-concept` to the target ID. Match its
@@ -719,6 +729,7 @@ A released code keeps its meaning.
 | `SL-CAT-004` | a substitution is not a relative path inside the estate |
 | `SL-CAT-005` | a substitution names a missing file |
 | `SL-CTX-001` | a context file lacks OKF frontmatter |
+| `SL-CTX-002` | OKF frontmatter type is missing or is not a non-blank string |
 | `SL-CON-001` | an ODCS domain, name or id does not match the path |
 | `SL-CON-002` | an ODCS contract does not have one schema object |
 | `SL-CON-003` | two datasets declare the same address |

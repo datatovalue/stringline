@@ -1,0 +1,34 @@
+description: Linked check rejects a group owner above the 63-character limit.
+base: empty
+files:
+  stringline.yaml: |
+    stringline: "0.2"
+    estate: acme/estate@1111111111111111111111111111111111111111
+    uses: [{dataset: dataset:commerce/orders}]
+  stringline.lock.json: |
+    {
+      "external": {"estate": {
+        "committed": "2026-01-01T00:00:00+00:00",
+        "definitions": {"dataset:commerce/orders": {
+          "address": [],
+          "columns": {},
+          "version": "1.0.0",
+          "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+          "file": "contracts/commerce/orders.odcs.yaml",
+          "owner": "group:default/a-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "status": "active"
+        }},
+        "org": "acme",
+        "path": ".",
+        "repo": "acme/estate",
+        "rev": "1111111111111111111111111111111111111111",
+        "sinks": [],
+        "stringline": "0.2"
+      }},
+      "format": 3
+    }
+  stringline/contracts/commerce/orders.odcs.yaml: '{}'
+expect:
+  exit: 2
+  diagnostics:
+    - {code: SL-LOCK-001, path: stringline.lock.json}

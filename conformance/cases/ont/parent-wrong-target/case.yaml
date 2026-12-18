@@ -17,6 +17,7 @@ files:
       - {name: Order, type: EntityType, annotations: {x-acme-concept: concept:other/order}}
   context/other/order.md: |
     ---
+    type: Business Concept
     x-acme-owner: group:default/commerce
     ---
 expect:

@@ -20,6 +20,16 @@
 - **Dataset contracts.** Sync copies each used dataset's ODCS file to
   `stringline/contracts/` and reports version changes. Run `stringline sync`
   to upgrade a format-2 lock. Working-tree export also writes contracts.
+- Accept hyphenated GitHub team slugs in group IDs and owner references.
+- Report malformed ODCS server entries at their field path. Set
+  `STRINGLINE_DEBUG=1` to get tracebacks for unexpected failures.
+- Require a non-empty string `type` in OKF context frontmatter (`SL-CTX-002`).
+  When upgrading, choose a short type name such as `Business Concept` for
+  pages that lack one.
+- **Estate checks.** Drop the Roadie validator, Markdown lint and line cap
+  for `AGENTS.md`, and `datacontract lint` from `make check`.
+- **CLI.** Remove `stringline selftest` in favor of the conformance suite
+  and drop case folding and Unicode normalization for agent installation paths.
 
 ## 0.1.0
 

@@ -1,0 +1,7 @@
+description: The conformance suite replaces the selftest command.
+base: empty
+command: selftest
+expect:
+  exit: 2
+  diagnostics:
+    - {code: SL-CLI-001, path: null, contains: "invalid choice: 'selftest'"}

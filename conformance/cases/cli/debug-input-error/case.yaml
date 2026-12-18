@@ -1,0 +1,9 @@
+description: Debug mode keeps JSON diagnostics for an expected CLI input error.
+base: minimal
+command: --root missing check
+env:
+  STRINGLINE_DEBUG: "1"
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-CLI-001, path: null, contains: "--root missing is not a directory"}

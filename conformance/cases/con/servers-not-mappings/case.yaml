@@ -1,0 +1,30 @@
+description: A malformed ODCS servers field points to the list or to the entry that has the wrong type.
+base: minimal
+env:
+  STRINGLINE_DEBUG: "1"
+files:
+  contracts/shop/orders.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    domain: shop
+    name: orders
+    id: dataset:shop/orders
+    status: active
+    servers: [warehouse]
+    schema: [{name: orders, properties: [{name: id, logicalType: string}]}]
+  contracts/shop/returns.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    domain: shop
+    name: returns
+    id: dataset:shop/returns
+    status: active
+    servers: {server: warehouse, type: snowflake}
+    schema: [{name: returns, properties: [{name: id, logicalType: string}]}]
+expect:
+  exit: 1
+  diagnostics:
+  - {code: SL-READ-006, path: contracts/shop/orders.odcs.yaml, field: "servers[0]", contains: must be a mapping}
+  - {code: SL-READ-005, path: contracts/shop/returns.odcs.yaml, field: servers, contains: must be a list}

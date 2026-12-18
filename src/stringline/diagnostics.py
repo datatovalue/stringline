@@ -38,6 +38,7 @@ CODES = {
     "SL-CAT-004": "a substitution is not a relative path inside the estate",
     "SL-CAT-005": "a substitution names a missing file",
     "SL-CTX-001": "a context file lacks OKF frontmatter",
+    "SL-CTX-002": "OKF frontmatter type is missing or is not a non-blank string",
     "SL-CON-001": "an ODCS domain, name or id does not match the path",
     "SL-CON-002": "an ODCS contract does not have one schema object",
     "SL-CON-003": "two datasets declare the same address",
@@ -162,6 +163,10 @@ class Diagnostic:
         return {"file": self.file, "path": self.path, "code": self.code, "severity": self.severity, "message": self.message}
 
 
+class InputError(ValueError):
+    """An expected input error reported by the CLI."""
+
+
 class Invalid(Exception):
     """A file that cannot be checked further; file names it when it is not the file being checked, path the place."""
 
@@ -194,10 +199,10 @@ def git_failure(error):
     return next((reason for needles, reason in GIT_FAILURES if any(needle in text for needle in needles)), "Git failed")
 
 
-def as_mapping(value, what):
+def as_mapping(value, what, *, path=None):
     """Return value if it is a mapping; otherwise say what it should have been."""
     if not isinstance(value, dict):
-        raise Invalid(f"{what} is empty" if value is None else f"{what} must be a mapping")
+        raise Invalid(f"{what} is empty" if value is None else f"{what} must be a mapping", path=path)
     return value
 
 
