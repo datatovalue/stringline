@@ -63,12 +63,13 @@ def inert(key):
     return str(key).startswith("x-") or key in ("description", "title", "$comment", "examples")
 
 
-def resolved(path, read, label="", on_disk=True, visit=None, merges=inert, document=None):
+def resolved(path, read, label="", on_disk=True, visit=None, merges=inert, documents=None):
     """Inline the references in the schema at path; label marks the files of another revision in errors, and visit,
     if given, is called with (file, JSON Pointer, schema as written) for each schema object that applies to path's
     instances. Definitions under a shared file's $defs apply only where a reference selects them, so a reference to
     the whole file checks them but does not visit them. merges tells which keywords beside a $ref merge into the
     schema it names, the keyword beside it winning; beside any other keyword the two stand apart, in an allOf.
+    documents can hold the parsed files already read by the caller, including the root schema.
 
     Each file is checked as written, from its own root, so every diagnostic points into its source. A $ref is
     #/$defs/<name> in its own file, or a shared schema by relative path, whole or at #/$defs/<name>; on disk, the
@@ -76,9 +77,12 @@ def resolved(path, read, label="", on_disk=True, visit=None, merges=inert, docum
     $schema below the root and the keywords in UNSUPPORTED are SL-EVT-012 at their JSON Pointer.
     """
     root = Path(os.path.realpath("."))
+    documents = {} if documents is None else documents
 
     def load(file, source=None, ref=None, at=None):
         """Parse file; a file that a reference names and that cannot be read is reported against the reference."""
+        if file in documents:
+            return documents[file]
         try:
             text = read(file)
         except (OSError, UnicodeDecodeError) as error:
@@ -89,7 +93,8 @@ def resolved(path, read, label="", on_disk=True, visit=None, merges=inert, docum
             raise Invalid(f"$ref {ref}: {problem} at {file}", f"{source}{label}", "SL-EVT-011", at) from None
         try:
             # A schema is JSON, which has no date type.
-            return yaml.load(text, Loader=SchemaLoader)
+            documents[file] = yaml.load(text, Loader=SchemaLoader)
+            return documents[file]
         except yaml.YAMLError as error:
             raise Invalid(yaml_problem(error), f"{file}{label}", "SL-READ-001") from None
 
@@ -165,11 +170,11 @@ def resolved(path, read, label="", on_disk=True, visit=None, merges=inert, docum
             output = node | output
         return output
 
-    return follow(load(path) if document is None else document, path, "", set())
+    return follow(load(path), path, "", set())
 
 
 def written(path, read):
-    """The schema at path as written, its references not followed, after resolved() has read it.
+    """The schema at path as written, before following references.
 
     Checked against the metaschema, a $ref is a string, so its errors point into this file alone.
     """

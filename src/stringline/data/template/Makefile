@@ -157,7 +157,7 @@ policy:
 	done
 
 stringline:
-	$(Q)$(STRINGLINE) check --base "$$BASE_REF" --strict-schemas
+	$(Q)$(STRINGLINE) check --base "$$BASE_REF"
 
 agent-map:
 	$(Q)set -- AGENTS.md; $(INSIDE)

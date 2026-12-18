@@ -243,8 +243,6 @@ def parse(argv):
     check_ = commands.add_parser("check", parents=[base], allow_abbrev=False,
                                  help="check references, naming, evolution, sinks and CODEOWNERS")
     check_.add_argument("--json", action="store_true", help="print the diagnostics as a JSON array on every exit")
-    check_.add_argument("--strict-schemas", action="store_true",
-                        help="fail on authored schema violations even when a disabled sink's diagnostic is a warning")
     index = commands.add_parser("index", parents=[base], allow_abbrev=False,
                                 help="print definitions, references and diagnostics as JSON")
     index.add_argument("--cedar", action="store_true", help="print Cedar entities instead of the index; nothing on errors")
@@ -389,12 +387,11 @@ def run(argv):
     # Export validates the working estate and reports unreadable destinations at the typed path.
     base, notes = merge_base("HEAD", note_clean=False) if args.command == "export" else merge_base(args.base)
     contracts = {}
-    schema_failures = set() if getattr(args, "strict_schemas", False) else None
     read = federation.contract_reader(contracts) if args.command == "export" else from_disk
     diagnostics, index, cedar, estate = check(base, read=read, reviewed=os.getenv("SCHEMA_CHANGE_REVIEWED") == "1",
-                                               parsed=(settings, problem), schema_failures=schema_failures)
+                                               parsed=(settings, problem))
     diagnostics = notes + diagnostics
-    failed = bool(schema_failures) or any(d.severity == "error" for d in diagnostics)
+    failed = any(d.severity == "error" for d in diagnostics)
     if args.command == "export" and not failed:
         diagnostics += federation.export_files(estate, contracts, destination, args.to, args.check)
         failed = any(d.severity == "error" for d in diagnostics)

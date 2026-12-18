@@ -1399,9 +1399,17 @@ class Estate(unittest.TestCase):
     def test_each_schema_is_validated_once(self):
         self.example()
         os.chdir(self.estate)
+        reads = []
+
+        def read(path):
+            if str(path).endswith(".schema.yaml"):
+                reads.append(path)
+            return checker.from_disk(path)
+
         with mock.patch("stringline.checker.schema_errors", wraps=schema_errors) as validated:
-            found, *_ = check(None)
+            found, *_ = check(None, read=read)
         self.assertEqual([str(d) for d in found if d.severity == "error"], [])
+        self.assertEqual((len(reads), len(set(reads))), (5, 5))
         # The event schema, the three sink payload schemas and the shared schema, however many fixtures each validates.
         self.assertTrue(all(call.kwargs.get("declared") for call in validated.call_args_list))
         self.assertEqual(validated.call_count, 6)  # The event's inlined schema is also checked once.
@@ -2989,7 +2997,7 @@ class Estate(unittest.TestCase):
         crm = (sinks / "crm.yaml").read_text().replace("crm.order.schema.yaml", "shared_bad.schema.yaml")
         (sinks / "crm.yaml").unlink()
         bad = sinks / "schemas/shared_bad.schema.yaml"
-        # A schema used only by disabled sinks warns.
+        # A metaschema failure is an error. Reference resolution still follows the consumers.
         for first, second in (("false", "true"), ("true", "false"), ("false", "false")):
             with self.subTest(first=first, second=second):
                 for name, enabled in (("a_crm", first), ("z_crm", second)):
@@ -2997,7 +3005,7 @@ class Estate(unittest.TestCase):
                                                         .replace("enabled: true", f"enabled: {enabled}"))
                 for content, expected in (
                     ("type: object\nminProperties: -1\n",
-                     ("error" if "true" in (first, second) else "warning", "SL-EVT-002", "/minProperties")),
+                     ("error", "SL-EVT-002", "/minProperties")),
                     ("$ref: '#/$defs/missing'\n", ("error" if "true" in (first, second) else "warning", "SL-EVT-011", "/$ref")),
                 ):
                     bad.write_text(content)
@@ -3055,10 +3063,11 @@ class Estate(unittest.TestCase):
                 with self.subTest(code=code, enabled=enabled):
                     profile.write_text(value if enabled else value.replace("enabled: true", "enabled: false"))
                     result = self.check("--json")
-                    self.assertEqual(result.returncode, int(enabled), result.stdout)
+                    failed = enabled or code == "SL-SNK-005"
+                    self.assertEqual(result.returncode, int(failed), result.stdout)
                     self.assertEqual([(d["severity"], d["code"], d["path"]) for d in json.loads(result.stdout)
                                       if d["file"] == "sinks/crm.yaml" and d["severity"] != "note"],
-                                     [("error" if enabled else "warning", code, path)])
+                                     [("error" if failed else "warning", code, path)])
 
     def test_make_keeps_schema_gate_for_disabled_sinks(self):
         self.example()
@@ -3067,19 +3076,21 @@ class Estate(unittest.TestCase):
         for value in ("0", "1"):
             with self.subTest(major=value):
                 sink.write_text(original.replace("major: 1", f"major: {value}"))
-                self.assertEqual(self.check().returncode, 0)
+                self.assertEqual(self.check().returncode, int(value == "0"))
                 result = self.make("stringline")
                 self.assertEqual(result.returncode, 2 if value == "0" else 0, result.stderr)
                 if value == "0":
-                    self.assertIn("warning: SL-SNK-002", result.stderr)
+                    self.assertIn("SL-SNK-002", result.stderr)
+                    self.assertNotIn("warning: SL-SNK-002", result.stderr)
         schema = self.estate / "sinks/schemas/segment_spec.order_completed.schema.yaml"
         for content, code in (("minProperties: -1\n", "SL-EVT-002"), ("type: [\n", "SL-READ-001")):
             with self.subTest(code=code):
                 schema.write_text(content)
-                self.assertEqual(self.check().returncode, 0)
+                self.assertEqual(self.check().returncode, 1)
                 result = self.make("stringline")
                 self.assertEqual(result.returncode, 2, result.stderr)
-                self.assertIn(f"warning: {code}", result.stderr)
+                self.assertIn(code, result.stderr)
+                self.assertNotIn(f"warning: {code}", result.stderr)
 
     def test_a_sink_profile_is_read_once_and_a_failed_read_fails(self):
         self.example()

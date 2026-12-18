@@ -1,0 +1,10 @@
+description: Missing ODCS version does not hide an invalid column label or a sink landing.
+base: commerce
+files:
+  contracts/commerce/orders.odcs.yaml: {from: orders.odcs.yaml}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-CON-006, path: contracts/commerce/orders.odcs.yaml, field: "", contains: "'version' is a required property"}
+    - {code: SL-CON-005, path: contracts/commerce/orders.odcs.yaml, field: "schema[0].properties[1].customProperties[0].value"}
+    - {code: SL-SNK-019, path: sinks/bigquery.yaml, field: "mappings[0].fields[1]"}

@@ -255,7 +255,7 @@ class SchemaLoader(EstateLoader):
 
     yaml_implicit_resolvers = {
         first: [(tag, pattern) for tag, pattern in resolvers
-                if tag.rsplit(":", 1)[1] not in {"bool", "int", "float"}]
+                if tag.rsplit(":", 1)[1] not in {"bool", "int", "float", "value"}]
         for first, resolvers in EstateLoader.yaml_implicit_resolvers.items()
     }
 
