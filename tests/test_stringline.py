@@ -2035,7 +2035,7 @@ class Estate(unittest.TestCase):
             ({sink: sink_text.replace("      - [currency, currency]\n", "      - [currency]\n")},
              [f"SL-READ-005 {at}[2]: must be a [source, target] pair"]),
             ({sink: sink_text.replace("      - [currency, currency]\n", "      - [currency, 010]\n")},
-             [f"SL-READ-005 {at}[2][1]: must be a string; quote it (YAML reads 8)"]),
+             [f"SL-READ-005 {at}[2][1]: must be a string; quote it (YAML reads 10)"]),
         ]
         for edits, errors in cases:
             with self.subTest(errors):
