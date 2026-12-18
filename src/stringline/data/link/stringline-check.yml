@@ -1,5 +1,5 @@
-# Fails unless what stringline.yaml lists under uses is in stringline.lock.json, the schema files under
-# stringline/events/ match it, and nothing used is retired. It reads no estate and no secret, so it runs
+# Fails unless what stringline.yaml lists under uses is in stringline.lock.json, the schema and
+# contract files match it, and nothing used is retired. It reads no estate and no secret, so it runs
 # on every pull request; require it in a ruleset on the default branch. stringline-sync.yml proves that
 # the lock and the files came from the pinned commit.
 #

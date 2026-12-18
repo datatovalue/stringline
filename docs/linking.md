@@ -31,10 +31,11 @@ uses:
    ```text
    stringline.lock.json text eol=lf
    stringline/** text eol=lf
+   stringline/contracts/** -text
    ```
 
 3. Sync and check. **`sync` deletes every other file below
-   `stringline/events/`**, untracked and hidden ones too, so first move out
+   `stringline/events/` and `stringline/contracts/`**, untracked and hidden ones too, so first move out
    anything you want to keep.
 
    ```sh
@@ -45,14 +46,16 @@ uses:
    ```text
    sync: estate: acme/data-estate@4f1c0c7e9a3b, definitions: 3, sink mappings: 0
    sync: wrote stringline/events/shop/order.placed.v1.schema.json
+   sync: wrote stringline/contracts/shop/orders.odcs.yaml
    sync: wrote stringline.lock.json
    check: 2 uses resolve at acme/data-estate@4f1c0c7e9a3b; code is not compared with the estate
    ```
 
-   `sync` fetches the pinned commit and writes two things:
-   `stringline.lock.json`, and one JSON Schema per used event major under
-   `stringline/events/`. Commit both with `stringline.yaml`. If `sync` stops
-   partway, run it again. The lock is written last, after the schema files.
+   `sync` fetches the pinned commit and writes `stringline.lock.json`,
+   one JSON Schema per used event major under `stringline/events/` and one
+   ODCS contract per used dataset under `stringline/contracts/`. Commit them
+   with `stringline.yaml`. If `sync` stops
+   partway, run it again. The lock is written last, after the schema and contract files.
 
    `sync` fails with `SL-SYNC-003` when the estate has an error at the
    pinned commit, such as a personal-data label that is not `none`,
@@ -69,7 +72,7 @@ uses:
    needs no secret. Require it in a ruleset on your default branch.
 
    `stringline-sync.yml` runs `stringline sync --check`, which proves that the
-   lock and the schema files came from the pinned commit. It runs on pushes to the
+   lock and the schema and contract files came from the pinned commit. It runs on pushes to the
    configured branch (`main` by default), weekly and on demand. For a private
    GitHub estate, set up the read-only token as its header describes.
 
@@ -144,6 +147,7 @@ $ stringline sync
 sync: estate: acme/data-estate@0d38b0005d35, was acme/data-estate@4f1c0c7e9a3b
   dataset:shop/orders: column total_minor removed
   event:shop/order.placed v1: status active -> retired
+sync: wrote stringline/contracts/shop/orders.odcs.yaml
 sync: wrote stringline.lock.json
 
 $ stringline check
@@ -157,13 +161,13 @@ checked.
 ## What the check covers
 
 `stringline check` in a linked repository reads `stringline.yaml`, the lock
-and the schema files. It needs no network and no Git history.
+and the schema and contract files. It needs no network and no Git history.
 
 | Exit | Meaning |
 | --- | --- |
 | 0 | Everything under `uses` is in the lock, and nothing used is retired. |
 | 1 | A used dataset lacks a listed column, or a used event major or dataset is retired. Also when `stringline.yaml` cannot be read, pins another Stringline release or sets `org` too. |
-| 2 | It could not check: `estate`, `component` or `uses` is wrong, the lock is missing or stale, or a schema file was edited. Fix the field, or run `stringline sync`. |
+| 2 | It could not check: `estate`, `component` or `uses` is wrong, the lock is missing or stale, or a synced schema or contract file was edited. Fix the field, or run `stringline sync`. |
 
 A deprecated dataset (`SL-USE-003`) or a draft event major (`SL-USE-004`)
 prints a warning and passes. A draft may change or be removed without a new
@@ -172,7 +176,9 @@ major.
 ## What a link does not prove
 
 - **Only `uses` is protected.** Code is not compared with the estate. Your
-  own tests do that, against the schema files.
+  own tests do that, against the schema files. Sync also delivers dataset
+  contracts. Testing the warehouse against a contract requires running the
+  contract test with warehouse access.
 - **A stale pin passes.** Nothing checks for newer estate commits. Two linked
   repositories can pass against different commits.
 - **Offline, the lock is taken on trust.** Only `sync --check`, with access to
