@@ -88,7 +88,7 @@ export default defineConfig({
           codePaddingInline: "var(--code-pad-x)",
         },
       },
-      sidebar: ["docs", "docs/concepts", "docs/linking", "docs/reference", "docs/versioning", "docs/changelog"],
+      sidebar: ["docs", "docs/concepts", "docs/linking", "docs/recipes", "docs/reference", "docs/versioning", "docs/changelog"],
     }),
   ],
 });
