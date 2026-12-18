@@ -5,5 +5,7 @@ command: init .
 expect:
   exit: 0
   diagnostics: []
+  stdout_contains:
+    - "next: configure a reviewer in CODEOWNERS, then run make check in ."
   files:
     stringline.yaml: {json_subset: {org: acme}}

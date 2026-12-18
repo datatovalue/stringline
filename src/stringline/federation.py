@@ -667,9 +667,10 @@ def derive(alias, pin, clone=None, majors=frozenset()):
         return f" in {name}"
 
     # Forward the finding's code and location without echoing the pinned estate's diagnostic text.
-    warnings = [Diagnostic(d.code, f"{alias}: {describe(pin)}: declared owner is not among the code owners{location(d)}",
-                           "stringline.yaml", severity="warning")
-                for d in found if d.code == "SL-OWN-005"]
+    warnings = list(dict.fromkeys(
+        Diagnostic(d.code, f"{alias}: {describe(pin)}: declared owner is not among the code owners{location(d)}",
+                   "stringline.yaml", severity="warning")
+        for d in found if d.code == "SL-OWN-005"))
     if errors:
         return None, {}, warnings + [
             Diagnostic("SL-SYNC-003", f"{alias}: {describe(pin)} does not check clean, so it has no export: "

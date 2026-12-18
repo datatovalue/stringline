@@ -3474,7 +3474,7 @@ class Estate(unittest.TestCase):
         result = subprocess.run(["make", "-n", "-C", str(ROOT), "example",
                                  "BASE_REF=https://user:EXAMPLE_ONLY@example.invalid/test"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("examples/commerce check", result.stdout)
+        self.assertIn(' -C "$tmp/commerce" check', result.stdout)
         self.assertNotIn("EXAMPLE_ONLY", result.stdout + result.stderr)
 
     def test_a_base_that_is_no_revision_is_refused_unprinted(self):
@@ -3992,7 +3992,8 @@ class Estate(unittest.TestCase):
                 # The handle init took is printed for review; a personal owner's login is no organization.
                 inferred = f"init: org {org}, the owner of the GitHub origin remote; check it in stringline.yaml"
                 self.assertEqual(inferred in result.stdout.splitlines(), bool(org))
-                guidance = "configure a reviewer in the repository's CODEOWNERS for /estate/<path> and the repository workflow"
+                guidance = ("configure a reviewer in the repository's CODEOWNERS for /estate/, CODEOWNERS itself, "
+                            "and /.github/workflows/stringline.yml (or use a * rule)")
                 set_org = "" if org else "set org in stringline.yaml, "
                 self.assertIn(f"next: {set_org}{guidance}, then run make check in {clone / 'estate'}", result.stdout.splitlines())
 
@@ -4057,8 +4058,9 @@ class Estate(unittest.TestCase):
         shutil.rmtree(repo / odd)
         (repo / ".github/workflows/stringline.yml").unlink()
         self.assertEqual(cli("init", "repo/data", "--org", "acme", cwd=self.tmp).returncode, 0)
-        self.assertEqual(lines[-2:], ["next: configure a reviewer in the repository's CODEOWNERS for /data/<path> "
-                                      "and the repository workflow, then run make check in repo/data",
+        self.assertEqual(lines[-2:], ["next: configure a reviewer in the repository's CODEOWNERS for /data/, "
+                                      "CODEOWNERS itself, and /.github/workflows/stringline.yml (or use a * rule), "
+                                      "then run make check in repo/data",
                                       "next: run `stringline agents install --repo repo` so agents at the repository root "
                                       "find the skill"])
         # The estate's .gitignore takes back vendor/, which holds a vendored core.
@@ -4131,6 +4133,19 @@ class Link(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("SL-OWN-004 in Makefile", result.stderr)
         self.assertFalse(self.lock.exists())
+
+    def test_sync_reports_one_routing_warning_per_file(self):
+        ontology = self.source / "semantic/commerce.ontology.yaml"
+        ontology.write_text(ontology.read_text().replace(
+            "  - name: Order\n", "  - name: Order\n    annotations: {x-acme-owner: group:default/commerce}\n", 1))
+        with (self.source / "CODEOWNERS").open("a") as owners:
+            owners.write("/semantic/commerce.ontology.yaml @acme/platform\n")
+        self.link(commit(self.source, "route ontology review to platform"))
+        for args in ((), ("--check",)):
+            result = self.sync(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr.count("warning: SL-OWN-005"), 1, result.stderr)
+            self.assertIn("in semantic/commerce.ontology.yaml", result.stderr)
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

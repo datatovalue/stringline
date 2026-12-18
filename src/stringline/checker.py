@@ -261,6 +261,25 @@ def visible(pattern):
     return sorted(path for path in Path().glob(pattern) if not hidden(path))
 
 
+def visible_layer_files(layer):
+    """Include files through internal directory links without following a cycle or leaving the estate."""
+    root = Path.cwd()
+    if not Path(os.path.realpath(layer)).is_relative_to(root):
+        return []
+    files = []
+    for folder, dirs, names in os.walk(layer, followlinks=True):
+        parent = Path(folder)
+        dirs[:] = [name for name in dirs if not name.startswith(".")]
+        for name in dirs[:]:
+            path = parent / name
+            if path.is_symlink():
+                target = Path(os.path.realpath(path))
+                if not target.is_relative_to(root) or any(target == Path(os.path.realpath(p)) for p in path.parents):
+                    dirs.remove(name)
+        files.extend(path for name in names if not name.startswith(".") and (path := parent / name).is_file())
+    return sorted(files)
+
+
 def substitutions(node, where):
     """Yield the Backstage $text, $json and $yaml substitutions in node with their field paths."""
     if isinstance(node, dict):
@@ -357,6 +376,10 @@ def covers(pattern, path):
     return pattern == "*" or path == pattern or path.startswith(pattern if pattern.endswith("/") else f"{pattern}/")
 
 
+def unnormalized(pattern):
+    return any(part in ("", ".", "..") for part in pattern[1:].removesuffix("/").split("/"))
+
+
 def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=False, parsed=None, prefix=None,
           read_owners=None):
     """Check the estate in the current directory; base None means no Git history to diff.
@@ -444,7 +467,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                            "stringline.yaml")], {}, None, None
     org = settings.get("org")
     # init writes org: "", which must be set before the first file in any layer.
-    layer_files = [path for layer in LAYERS for path in visible(f"{layer}/**/*") if path.is_file()]
+    layer_files = [path for layer in LAYERS for path in visible_layer_files(layer)]
     if (org == "" and layer_files) or (org != "" and not (isinstance(org, str) and len(org) <= 39 and re.fullmatch(HANDLE, org))):
         return [Diagnostic("SL-MAN-003", f"org must be the GitHub organization handle, lowercase, matching {HANDLE} "
                            f"and at most 39 characters, e.g. org: acme (got {org!r})", "stringline.yaml")], {}, None, None
@@ -515,7 +538,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             edges.append((target, str(path), field, sink_off))
             if kinds == OWNER and path not in catalogs and (reviewers := codeowners.get(path)):
                 reviewer = owner_handle(parts[0], parts[2])
-                if reviewer.casefold() not in {owner.casefold() for owner in reviewers}:
+                if reviewer.casefold() not in reviewers:
                     report("SL-OWN-005", path, f"declared owner {reviewer} is not among the code owners", field,
                            severity="warning")
 
@@ -592,7 +615,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
     root_workflow = Path(f"{up}{WORKFLOW}")
     if prefix and root_workflow.is_file():
         controls[root_workflow] = f"/{WORKFLOW}"
-    root_controls = [name for path, name in controls.items() if name and path.parts[0] == ".."]
+    root_controls = [name for path, name in controls.items() if path.parts[0] == ".."]
     rules = []
     if owners_file:
         with reading(owners_file.as_posix()):
@@ -601,11 +624,11 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                          for line in (read_owners or read)(owners_file).splitlines()
                          if line.strip() and not line.lstrip().startswith("#")]
                 # Keep rules that could reach the estate or its repository-level controls.
-                rules = [rule for rule in rules if not rule[0].startswith("/") or reaches(rule[0], f"/{anchor}")
-                         or any(reaches(rule[0], name) for name in root_controls)]
+                rules = [rule for rule in rules if not rule[0].startswith("/") or unnormalized(rule[0])
+                         or reaches(rule[0], f"/{anchor}") or any(reaches(rule[0], name) for name in root_controls)]
     for pattern, *_ in rules:
-        require(pattern == "*" or re.fullmatch(r"/[a-zA-Z0-9._/-]+", pattern), "SL-OWN-001", owners_file.as_posix(),
-                f"unsupported pattern {pattern}")
+        require(pattern == "*" or (re.fullmatch(r"/[a-zA-Z0-9._/-]+", pattern) and not unnormalized(pattern)),
+                "SL-OWN-001", owners_file.as_posix(), f"unsupported pattern {pattern}")
 
     def effective_owners(name):
         return next((owners for pattern, *owners in reversed(rules) if covers(pattern, name)), [])
@@ -613,13 +636,14 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
     def owner_handle(kind, name):
         return f"@{org}/{name}" if kind == "group" else f"@{name}"
 
-    codeowners = {path: effective_owners(name) if repository_owners else [] for path, name in
-                  ({path: f"/{anchor}{path}" for path in layer_files} | controls).items()}
     # An unconfigured scaffold has no declarations and init cannot choose a reviewer on the user's behalf.
-    if org:
-        for path, owners in codeowners.items():
-            require(owners and all(CODEOWNER.fullmatch(owner) for owner in owners),
-                    "SL-OWN-004", path, "no code owner on the effective CODEOWNERS rule")
+    codeowners = {}
+    for path, name in ({path: f"/{anchor}{path}" for path in layer_files} | controls).items():
+        owners = effective_owners(name) if repository_owners else []
+        if owners and all(CODEOWNER.fullmatch(owner) for owner in owners):
+            codeowners[path] = {owner.casefold() for owner in owners}
+        elif org:
+            report("SL-OWN-004", path, "no code owner on the effective CODEOWNERS rule")
 
     catalog = Path("org/catalog-info.yaml")
     # A new estate has no org catalog yet.

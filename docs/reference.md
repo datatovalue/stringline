@@ -338,8 +338,8 @@ target kind.
 values in it. A rule is an anchored file (`/org/catalog-info.yaml`), a
 directory (`/services/shop.checkout/`) or the fallback `*`; as on GitHub, the
 last rule that matches a file names its owners. Any other pattern, such as
-one with `**`, fails with `SL-OWN-001` unless it cannot reach the estate or
-its repository-level control files. A catalog file that declares only
+one with `**`, fails with `SL-OWN-001` unless it is anchored and cannot
+reach the estate or its repository-level control files. A catalog file that declares only
 groups and users has no `spec.owner` values to compare. For an estate in a
 subdirectory, `check` reads the repository's `CODEOWNERS`, where a rule starts
 at the repository root: `/data/services/shop.checkout/`. The repository lookup order is
@@ -357,9 +357,9 @@ existing estate control file needs a code owner. The control files are
 `.github/workflows/stringline.yml` at the repository root or in the estate.
 A single fallback such as `* @acme/platform` covers them all. For a
 non-catalog declaration with an explicit owner, `SL-OWN-005` warns when
-that owner is absent from the effective rule. Owner identities compare
-case-insensitively and paths match case-sensitively. Sync runs these checks on
-the pinned estate commit.
+that owner is absent from the effective rule. That warning compares owner
+identities case-insensitively. Paths match case-sensitively. Sync runs
+these checks on the pinned estate commit.
 
 Require code-owner review in the branch ruleset so a matching owner must
 approve a change before it can merge. Give the named reviewers write access

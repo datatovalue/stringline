@@ -1,0 +1,21 @@
+description: Files read through an internal layer directory symlink need code owners.
+base: minimal
+files:
+  CODEOWNERS: |
+    * @acme/ops
+    /contracts/
+  stored/shop/orders.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    status: active
+    domain: shop
+    name: orders
+    id: dataset:shop/orders
+    schema: [{name: orders, properties: [{name: id, logicalType: string}]}]
+  contracts/shop: {symlink: ../stored/shop}
+  stored/shop/loop: {symlink: ../../contracts}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-OWN-004, path: contracts/shop/orders.odcs.yaml}

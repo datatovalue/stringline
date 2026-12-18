@@ -32,8 +32,27 @@ selftest:
 	@status=0; output=$$($(JSONSCHEMA) --schemafile $(META)/sink.meta.schema.yaml tests/fixtures/meta/sink.invalid.yaml 2>&1) || status=$$?; \
 		test "$$status" -eq 1 && grep -F '$$.name_transform' <<< "$$output";
 
+# Check the example as a standalone estate against the snapshot from the original merge base.
 example:
-	$(MAKE) -C examples/commerce check STRINGLINE="$(ESTATE_STRINGLINE)"
+	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	cp -R examples/commerce "$$tmp/commerce"; \
+	if git rev-parse --verify HEAD >/dev/null 2>&1; then \
+		base=$$(git merge-base -- HEAD "$$BASE_REF" 2>/dev/null) || \
+			{ echo "cannot find the merge base of HEAD and BASE_REF" >&2; exit 1; }; \
+		mkdir "$$tmp/base"; \
+		if git cat-file -e "$$base:examples/commerce" 2>/dev/null; then \
+			git archive "$$base:examples/commerce" | tar -xf - -C "$$tmp/base"; \
+		fi; \
+		unset $$(git rev-parse --local-env-vars); \
+		git init -q --template= "$$tmp/base"; \
+		git -C "$$tmp/base" add -f -A; \
+		git -C "$$tmp/base" -c user.name=Example -c user.email=example@example.invalid -c commit.gpgsign=false \
+			commit -q --allow-empty -m "Example at the merge base"; \
+		mv "$$tmp/base/.git" "$$tmp/commerce/.git"; \
+	elif [[ "$$BASE_REF" != HEAD ]]; then \
+		echo "BASE_REF needs Git history" >&2; exit 1; \
+	fi; \
+	$(MAKE_COMMAND) -C "$$tmp/commerce" check BASE_REF=HEAD STRINGLINE="$(ESTATE_STRINGLINE)"
 
 # A fresh estate must pass its own `make check`; it has no Git history yet.
 init:

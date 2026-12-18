@@ -13,7 +13,7 @@ import sys
 import yaml
 
 from . import __version__, agents, federation
-from .checker import HANDLE, PIN, cedar_entities, check, git, read_manifest, visible
+from .checker import HANDLE, PIN, WORKFLOW, cedar_entities, check, git, read_manifest, visible
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
 from .selftest import run as selftest
 
@@ -149,7 +149,7 @@ def init(typed, org=None):
     if prefix:
         # GitHub runs workflows from the repository root alone and reads no CODEOWNERS in a subdirectory.
         up = Path(os.path.relpath(top, target))
-        moved = {Path(".github"), Path(".github/workflows"), Path(".github/workflows/stringline.yml")}
+        moved = {Path(".github"), Path(".github/workflows"), Path(WORKFLOW)}
         entries = [(Path(top) / relative, up / relative, content) if relative in moved else (path, relative, content)
                    for path, relative, content in entries if relative != Path("CODEOWNERS")]
     # What `stringline agents install --repo` adds; the estate's `make check` keeps it current.
@@ -199,7 +199,7 @@ def init(typed, org=None):
         print(f"init: org {org}, the owner of the GitHub origin remote; check it in stringline.yaml")
     # init never rewrites stringline.yaml, so a rerun with --org would change nothing.
     set_org = "set org in stringline.yaml, " if "added stringline.yaml" in added and not org else ""
-    owner_rules = (f"the repository's CODEOWNERS for /{prefix.as_posix()}/<path> and the repository workflow"
+    owner_rules = (f"the repository's CODEOWNERS for /{prefix.as_posix()}/, CODEOWNERS itself, and /{WORKFLOW} (or use a * rule)"
                    if prefix else "CODEOWNERS")
     print(f"next: {set_org}configure a reviewer in {owner_rules}, then run make check in {typed}")
     if prefix:
