@@ -26,7 +26,7 @@
 - **Estate checks.** Drop the Roadie validator, Markdown lint and line cap
   for `AGENTS.md`, and `datacontract lint` from `make check`.
 - **CLI.** Remove `stringline selftest` in favor of the conformance suite
-   and drop case folding and Unicode normalization for agent installation paths.
+  and drop case folding and Unicode normalization for agent installation paths.
 - Removing an assessed column's personal-data label requires
   `schema-change-reviewed` (`SL-EVO-011`).
 
