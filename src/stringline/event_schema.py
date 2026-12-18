@@ -438,19 +438,28 @@ def regex_errors(schema, where=""):
             ecmascript(schema["pattern"])
         except regress.RegressError as error:
             yield f"{where}/pattern", f"invalid regular expression {schema['pattern']!r}: {error}"
-    for key in schema.get("patternProperties", {}):
-        try:
-            re.compile(key)
-        except (re.error, OverflowError) as error:
-            yield f"{where}/patternProperties/{escaped(key)}", f"invalid regular expression {key!r}: {error}"
     for keyword in MAPS:
-        for name, child in schema.get(keyword, {}).items():
-            yield from regex_errors(child, f"{where}/{keyword}/{escaped(name)}")
+        entries = schema.get(keyword)
+        if not isinstance(entries, dict):
+            continue
+        for name, child in entries.items():
+            at = f"{where}/{keyword}/{escaped(name)}"
+            if keyword == "patternProperties":
+                if not isinstance(name, str):
+                    yield f"{where}/patternProperties", "pattern names must be strings; quote YAML scalars"
+                else:
+                    try:
+                        re.compile(name)
+                    except (re.error, OverflowError) as error:
+                        yield at, f"invalid regular expression {name!r}: {error}"
+            yield from regex_errors(child, at)
     for keyword in SINGLES:
         yield from regex_errors(schema.get(keyword), f"{where}/{keyword}")
     for keyword in ARRAYS:
-        for i, child in enumerate(schema.get(keyword, [])):
-            yield from regex_errors(child, f"{where}/{keyword}/{i}")
+        values = schema.get(keyword)
+        if isinstance(values, list):
+            for i, child in enumerate(values):
+                yield from regex_errors(child, f"{where}/{keyword}/{i}")
 
 
 def schema_errors(schema, *, declared=False):
@@ -472,8 +481,7 @@ def schema_errors(schema, *, declared=False):
                 message = ("a schema must be a mapping or a boolean" if not at and not isinstance(schema, (dict, bool))
                            else f"invalid schema: {error.message}")
                 problems.append((at, message))
-        if not problems:
-            problems.extend(regex_errors(schema))
+        problems.extend(regex_errors(schema))
     except RecursionError:
         problems.append(("", "cannot validate a recursive or deeply nested schema"))
     yield from sorted(set(problems))

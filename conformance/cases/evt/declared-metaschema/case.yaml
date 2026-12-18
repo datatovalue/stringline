@@ -5,8 +5,10 @@ files:
     $schema: http://json-schema.org/draft-07/schema#
     additionalItems: 7
     dependencies: {item: 7}
+    patternProperties: {true: {type: string}}
 expect:
   exit: 1
   diagnostics:
     - {code: SL-EVT-002, path: events/_shared.schema.yaml, field: /additionalItems}
     - {code: SL-EVT-002, path: events/_shared.schema.yaml, field: /dependencies/item}
+    - {code: SL-EVT-002, path: events/_shared.schema.yaml, field: /patternProperties}

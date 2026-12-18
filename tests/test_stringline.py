@@ -3569,11 +3569,10 @@ class Estate(unittest.TestCase):
         (self.estate / "sinks/zzz.yaml").unlink()
         sink = self.estate / "sinks/segment_spec.yaml"
         line = "    payload_schema: sinks/schemas/segment_spec.order_completed.schema.yaml\n"
-        for after, message in (("    payload_schema: null\n", "sinks/segment_spec.yaml:mappings[0].payload_schema: "
-                                "payload_schema must be a file path (got None)"),
-                               ("    payload_schema: 123\n", "sinks/segment_spec.yaml:mappings[0].payload_schema: "
-                                "payload_schema must be a file path (got 123)"),
-                               ("", "sinks/segment_spec.yaml:mappings[0]: missing key 'payload_schema'")):
+        wrong_type = 'sinks/segment_spec.yaml: /mappings/0/payload_schema: fails type: "string"'
+        for after, message in (("    payload_schema: null\n", wrong_type),
+                               ("    payload_schema: 123\n", wrong_type),
+                               ("", "sinks/segment_spec.yaml: /mappings/0: 'payload_schema' is a required property")):
             with self.subTest(after):
                 sink.write_text((EXAMPLE / "sinks/segment_spec.yaml").read_text().replace(line, after))
                 self.assertEqual(self.errors(self.check()), [message])

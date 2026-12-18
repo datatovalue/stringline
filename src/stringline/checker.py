@@ -1155,7 +1155,8 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 schema = raw
                 with reading(path):
                     try:
-                        resolved(path, read_schema, visit=lambda *node: reached.append(node), document=raw)
+                        if all(at for at, _ in problems):
+                            resolved(path, read_schema, visit=lambda *node: reached.append(node), document=raw)
                     except Invalid as error:
                         if not (error.code == "SL-EVT-002" and error.file == str(path) and
                                 any(at == error.path for at, _ in problems)):
