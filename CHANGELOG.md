@@ -9,10 +9,10 @@
 - A push to `main` compares with the commit it replaced when that commit
   is available. If the base is `HEAD` and the estate is clean,
   `stringline check` reports `SL-GIT-004`.
-- Use YAML 1.2 core scalar types and reject duplicate YAML keys in schema-checked declarations. Write sink
-  `enabled` flags as `true` or `false`.
-- Validate event metadata, sink profiles, ODCS contracts, Ossie models and payload schemas in `stringline check`.
-- Remove the external JSON Schema checks from the estate Makefile.
+- Use YAML 1.2 core scalar types and reject duplicate keys in schema-checked declarations.
+  Write plain `true` or `false` for booleans and plain integers without separators, such as `1000`.
+- `stringline check` enforces the same packaged schemas as `make check`, including for disabled sinks.
+  Other disabled-sink findings such as missing payload files and unresolved references still warn.
 - Sink payload schema diagnostics preserve the detail of changes that do not
   reference unsafe names, even when other changes in the same schema do.
 - **Patterns on closed objects.** A property added to an object with
