@@ -8,7 +8,8 @@ STRINGLINE ?= uvx --from $(STRINGLINE_SOURCE) stringline
 UV_VERSION := 0.13.10
 VERBOSE ?=
 Q := $(if $(filter 1,$(VERBOSE)),,@)
-export CEDAR OASDIFF VACUUM DATACONTRACT OSSIE
+# Keep the packaged install directories unless the estate sets its own.
+export CEDAR OASDIFF VACUUM DATACONTRACT OSSIE VERBOSE $(filter CEDAR_DIR OASDIFF_DIR VACUUM_DIR,$(.VARIABLES))
 
 .PHONY: check index install-ci install-stringline $(ESTATE_CHECKS)
 check:

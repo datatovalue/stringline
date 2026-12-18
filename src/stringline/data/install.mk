@@ -1,8 +1,9 @@
 SHELL := /bin/bash -eu -o pipefail
+Q := $(if $(filter 1,$(VERBOSE)),,@)
 .PHONY: install install-vacuum install-cedar install-oasdiff
 install: $(if $(wildcard services/*/openapi.yaml),install-vacuum install-oasdiff) $(if $(wildcard policies/*.cedar),install-cedar)
 ifneq ($(strip $(wildcard semantic/*.ossie.yaml semantic/*.ontology.yaml semantic/*.mapping.yaml)),)
-	@uv run --no-project --with-requirements "$(dir $(lastword $(MAKEFILE_LIST)))ossie-requirements.txt" python --version >/dev/null
+	$(Q)uv run --no-project --with-requirements "$(dir $(lastword $(MAKEFILE_LIST)))ossie-requirements.txt" python --version >/dev/null
 endif
 OASDIFF_VERSION := 1.43.0
 CEDAR_VERSION := 4.15.0
@@ -13,7 +14,7 @@ VACUUM_DIR ?= $(HOME)/.local/bin
 
 # The release binary for this machine, checked against its pinned SHA-256, into CEDAR_DIR.
 install-cedar:
-	@case "$$(uname -sm)" in \
+	$(Q)case "$$(uname -sm)" in \
 		"Linux x86_64") target=x86_64-unknown-linux-gnu sha=befc810b9527bfd97813bf061c45958dccf2ce6c8496ad725eab14a472c30a3c;; \
 		"Linux aarch64") target=aarch64-unknown-linux-gnu sha=0ded3c89d48ce36fa2f5de7059bba7cc0da7c9515ec2fa4ac40f22ba4fc96cc4;; \
 		"Darwin arm64") target=aarch64-apple-darwin sha=bc21bec866f6ed91392ee0642f7834db98417e0d5b96149b320e5e4aa9880282;; \
@@ -29,7 +30,7 @@ install-cedar:
 
 # The release binary for this machine, checked against its pinned SHA-256, into OASDIFF_DIR.
 install-oasdiff:
-	@case "$$(uname -sm)" in \
+	$(Q)case "$$(uname -sm)" in \
 		"Linux x86_64") target=linux_amd64 sha=bbea2c3c731e5f68fca65d459a239cc8cd55b2e9a0b67322c001c0c2d1ffb4c5;; \
 		"Linux aarch64") target=linux_arm64 sha=486ec62e9bbd2c8e4f4223c873f5bac8348440bfb25e8c0b3cb8046e25745817;; \
 		Darwin*) target=darwin_all sha=fa712c8034ed9acef1c38c14210369e1e5713ba7d9baadc2a94bf95a99973455;; \
@@ -44,7 +45,7 @@ install-oasdiff:
 
 # The release binary for this machine, checked against its pinned SHA-256, into VACUUM_DIR.
 install-vacuum:
-	@case "$$(uname -sm)" in \
+	$(Q)case "$$(uname -sm)" in \
 		"Linux x86_64") target=linux_x86_64 sha=254ddc2bdf7a410d5db4956dcbba5c916bf14d6897d9788938de6d7ea2f8e2e9;; \
 		"Linux aarch64") target=linux_arm64 sha=d78293cd4cc4a0aa63d3cb17ecb43b7d1c51870f880588206ed3f1c3c1711150;; \
 		"Darwin arm64") target=darwin_arm64 sha=6d72c950fc2e66002b8c8d2ecd99e4cb65caf4a0abcd8c01ecc30b0fc8dac279;; \

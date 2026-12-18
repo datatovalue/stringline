@@ -34,7 +34,8 @@ ROOT = Path(__file__).parents[1]
 EXAMPLE = ROOT / "examples/commerce"
 # Make's own variables and those the estate Makefile takes from the environment: a caller's
 # `make check CEDAR=…` exports them, and an estate make must not inherit them.
-MAKE_OVERRIDES = {"MAKEFLAGS", "MAKELEVEL", "MFLAGS",
+MAKE_OVERRIDES = {"MAKEFLAGS", "MAKELEVEL", "MFLAGS", "CEDAR", "OASDIFF", "VACUUM", "DATACONTRACT", "OSSIE",
+                  "CEDAR_DIR", "OASDIFF_DIR", "VACUUM_DIR",
                   *re.findall(r"^([A-Z_]+) \?=", (files("stringline") / "data/template/Makefile").read_text(), re.MULTILINE)}
 
 
