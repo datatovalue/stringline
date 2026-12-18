@@ -2,7 +2,7 @@
 
 ## CLI
 
-`check`, `index`, `sync`, `export` and `selftest` work on the current directory.
+`check`, `index`, `sync` and `export` work on the current directory.
 `--root DIR` names another.
 
 ### init

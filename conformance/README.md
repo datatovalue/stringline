@@ -1,6 +1,6 @@
 # Stringline conformance
 
-Run `make conformance` from the repository root. Each case runs the CLI in a temporary Git repository. Set `STRINGLINE_CLI` to an executable path to test another implementation.
+Run `make conformance` from the repository root. Each case runs the CLI in a temporary Git repository. Set `STRINGLINE_CLI` to the executable path of an installed release to run the suite against that release.
 
 ```sh
 STRINGLINE_CLI=/absolute/path/to/stringline make conformance

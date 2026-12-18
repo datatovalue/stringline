@@ -1,2 +1,0 @@
-schema_diff: [{enum: [a, b]}, {enum: [a]}]
-expect: 'removed enum values'

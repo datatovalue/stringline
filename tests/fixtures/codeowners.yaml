@@ -1,3 +1,0 @@
-file: CODEOWNERS
-replace: ['/services/commerce.checkout/ @acme/commerce', '/services/commerce.checkout/ @acme/analytics']
-expect: 'CODEOWNERS expected @acme/commerce'

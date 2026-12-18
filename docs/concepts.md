@@ -31,8 +31,8 @@ Adopt only the layers you need. A layer with no files is skipped.
 
 | Layer | Folder | Standard | Adopt when |
 | --- | --- | --- | --- |
-| Ownership | `org/`, `CODEOWNERS` | Backstage catalog | Always |
-| Services and APIs | `services/` | Backstage, OpenAPI 3.1 | A service produces data or has an HTTP API |
+| Ownership | `org/`, `CODEOWNERS` | Backstage catalog (checked by Stringline) | Always |
+| Services and APIs | `services/` | Backstage catalog (checked by Stringline), OpenAPI 3.1 | A service produces data or has an HTTP API |
 | Business context | `context/` | Markdown with frontmatter, Open Knowledge Format (OKF) v0.3 | People or agents need shared definitions |
 | Events | `events/` | JSON Schema 2020-12, CloudEvents 1.0 | You emit business events |
 | Data contracts | `contracts/` | Open Data Contract Standard (ODCS) v3.2.0 | A dataset crosses a team boundary |
@@ -121,19 +121,18 @@ tool. It skips a step whose layer has no files. CI runs the same target.
 
 | Step | Runs |
 | --- | --- |
-| `backstage` | The Backstage entity validator (`@roadiehq/backstage-entity-validator`) on the catalog files |
 | `openapi` | Vacuum lint; `oasdiff breaking` against the merge base |
 | `events` | check-jsonschema on event and sink schemas, the `x-event` block and sink profiles |
-| `contracts` | `datacontract lint` and `breaking`; the ODCS schema |
+| `contracts` | `datacontract breaking`; the ODCS schema |
 | `semantic` | The Ossie schemas and Ossie's validator |
 | `policy` | `cedar validate` and `cedar format --check` |
 | `stringline` | `stringline check` |
-| `agent-map` | markdownlint on `AGENTS.md`, at most 60 lines; `stringline agents install --repo . --check` |
+| `agent-map` | `stringline agents install --repo . --check` |
 
 An estate adds steps of its own in [`estate.mk`](reference.md#estatemk).
 
 Run `stringline check` while you edit and `make check` before you push.
-Only `make check` runs each standard's own rules, including Ossie's mapping
+Only `make check` runs the external validators, including Ossie's mapping
 checks against semantic model fields, so run its `make semantic` step after editing `semantic/`.
 
 Every finding from `stringline check` has a stable code, such as
