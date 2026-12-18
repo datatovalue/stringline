@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 from . import __version__
-from .diagnostics import reason
+from .diagnostics import InputError, reason
 
 # Codex and Gemini CLI read .agents/skills; Claude Code reads only its own .claude/skills.
 SKILL_DIRS = (".agents", ".claude")
@@ -44,7 +44,7 @@ def with_block(text, path, estate=None):
         return text + gap + block
     if len(markers) == 2 and BEGIN.fullmatch(lines[markers[0]]) and END.fullmatch(lines[markers[1]]):
         return "".join(lines[:markers[0]]) + block + "".join(lines[markers[1] + 1:])
-    raise ValueError(f"{path}: expected one <!-- stringline:begin ... <!-- stringline:end block, "
+    raise InputError(f"{path}: expected one <!-- stringline:begin ... <!-- stringline:end block, "
                      "each marker on a line of its own; fix the markers by hand")
 
 
@@ -58,7 +58,7 @@ def real(path):
     try:
         return Path(os.path.realpath(path, strict=True))
     except OSError as error:  # missing, or a symlink loop
-        raise ValueError(f"{path}: {error.strerror}") from error
+        raise InputError(f"{path}: {error.strerror}") from error
 
 
 def tool_root(path):
@@ -73,15 +73,15 @@ def tool_root(path):
         return real(path)
     except FileNotFoundError:
         if os.path.lexists(path):  # a dangling link
-            raise ValueError(f"{path}: No such file or directory") from None
+            raise InputError(f"{path}: No such file or directory") from None
     except OSError as error:  # such as a directory that cannot be traversed, or a file before `..`
-        raise ValueError(f"{path}: {error.strerror}") from error
+        raise InputError(f"{path}: {error.strerror}") from error
     try:
         parent = os.stat(path.parent)
     except OSError as error:
-        raise ValueError(f"{path.parent}: {error.strerror}") from error
+        raise InputError(f"{path.parent}: {error.strerror}") from error
     if not stat.S_ISDIR(parent.st_mode) or not os.access(path.parent, os.X_OK):
-        raise ValueError(f"{path.parent} is not a directory it can enter")
+        raise InputError(f"{path.parent} is not a directory it can enter")
     return real(path.parent) / path.name
 
 
@@ -98,15 +98,15 @@ def link_below(root, relative):
 
 
 def read(path, name):
-    """path's text, or None if it is missing; the ValueError for one that cannot be read calls it name."""
+    """path's text, or None if it is missing; the InputError for one that cannot be read calls it name."""
     try:
         return path.read_bytes().decode("utf-8")  # bytes, so line endings survive
     except FileNotFoundError:
         return None
     except UnicodeDecodeError as error:
-        raise ValueError(f"{name} is not UTF-8 text") from error
+        raise InputError(f"{name} is not UTF-8 text") from error
     except OSError as error:  # such as a directory, or a symlink loop
-        raise ValueError(f"{name}: {error.strerror}") from error
+        raise InputError(f"{name}: {error.strerror}") from error
 
 
 def stage(path, data):
@@ -202,7 +202,7 @@ def write_install(plan, shown):
                 directory.rmdir()
             except OSError as undo_error:
                 failures.append(f"could not remove {shown(directory)}: {reason(undo_error)}")
-        raise ValueError("; ".join(failures)) from error
+        raise InputError("; ".join(failures)) from error
     for _, backup in written:
         if backup is not None:
             try:
@@ -230,7 +230,7 @@ def install(repo=None, check=False, estate=None, skill_files=True):
             return path
     else:
         if not Path(repo).is_dir():
-            raise ValueError(f"--repo {repo} is not a directory")
+            raise InputError(f"--repo {repo} is not a directory")
         typed, repo = Path(repo), real(repo)
         wanted = [(repo, name / SKILL, skill_md) for name in SKILL_DIRS if skill_files] + [(repo, Path("AGENTS.md"), None)]
         # Relative to the working directory, so no local path prints.
@@ -257,25 +257,25 @@ def install(repo=None, check=False, estate=None, skill_files=True):
 
     collision = next(((a, b) for a, b in itertools.combinations(targets, 2) if collide(a, b)), None)
     if collision and not check:
-        raise ValueError(f"{shown(collision[0])} and {shown(collision[1])} would be one file, or one inside the other")
+        raise InputError(f"{shown(collision[0])} and {shown(collision[1])} would be one file, or one inside the other")
     # Read and validate every target before writing any, so a refusal leaves nothing half installed.
     plan, problems, repairable = [], [], not collision
     for (root, relative, text), target in zip(wanted, targets):
         link = link_below(root, relative)
         source = link and f"{shown(link)} links to {shown(link.parent / os.readlink(link))}"
         if source and not check:
-            raise ValueError(f"{source}; install writes real files only, so update the source there "
+            raise InputError(f"{source}; install writes real files only, so update the source there "
                              "or replace the link with a real file")
         there = f"; {source}, so update the source there" if source else ""
         repairable = repairable and not source
         try:
             directory = next(part for part in target.parents if part.exists())
             if not directory.is_dir():
-                raise ValueError(f"{shown(directory)} is not a directory")
+                raise InputError(f"{shown(directory)} is not a directory")
             current = read(target, shown(target))
             # A new AGENTS.md gets a title like an estate's.
             new = text if text is not None else with_block("# Agents\n" if current is None else current, shown(target), estate)
-        except ValueError as error:  # check lists it with the rest, naming where a linked file lives
+        except InputError as error:  # check lists it with the rest, naming where a linked file lives
             if not check:
                 raise
             problems.append(f"agents: {error}{there}")
@@ -287,9 +287,9 @@ def install(repo=None, check=False, estate=None, skill_files=True):
         if not check and new != current:
             # Renaming over a file could replace a read-only one; refuse that and an unwritable directory.
             if not os.access(directory, os.W_OK | os.X_OK):
-                raise ValueError(f"{shown(directory)} is not writable")
+                raise InputError(f"{shown(directory)} is not writable")
             if current is not None and not os.access(target, os.W_OK):
-                raise ValueError(f"{shown(target)} is read-only")
+                raise InputError(f"{shown(target)} is read-only")
         plan.append((target, text, current, new, there))
     if not check:
         write_install(plan, shown)

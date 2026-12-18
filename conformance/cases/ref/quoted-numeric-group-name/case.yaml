@@ -1,0 +1,15 @@
+description: A quoted numeric group slug keeps its leading zero.
+base: minimal
+command: index
+files:
+  org/catalog-info.yaml: |
+    kind: Group
+    metadata: {namespace: default, name: "010"}
+    spec: {type: team, children: []}
+expect:
+  exit: 0
+  diagnostics: []
+  json_subset:
+    definitions:
+      group:default/010:
+        definitions: [org/catalog-info.yaml]

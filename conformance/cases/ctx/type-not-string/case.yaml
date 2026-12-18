@@ -1,0 +1,30 @@
+description: An OKF type must be a non-blank string, and unfamiliar type names are valid.
+base: minimal
+files:
+  org/catalog-info.yaml: |
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+  context/shop/order.md: |
+    ---
+    type: [Business Concept]
+    x-acme-owner: group:default/ops
+    ---
+    A confirmed purchase.
+  context/shop/cart.md: |
+    ---
+    type: " "
+    x-acme-owner: group:default/ops
+    ---
+    Items selected for purchase.
+  context/shop/receipt.md: |
+    ---
+    type: Payment Receipt
+    x-acme-owner: group:default/ops
+    ---
+    Recorded payment.
+expect:
+  exit: 1
+  diagnostics:
+  - {code: SL-CTX-002, path: context/shop/order.md, field: type}
+  - {code: SL-CTX-002, path: context/shop/cart.md, field: type}
