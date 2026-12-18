@@ -1343,7 +1343,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 raise Invalid("an event needs an object with an x-event block", code="SL-EVT-016", path="")
             meta = raw.get("x-event")
             schema_violations(EVENT_META, raw, path, "SL-EVT-016", lambda error:
-                              list(error.path) == ["x-event", "status"] or
+                              list(error.path) in (["x-event", "status"], ["x-event", "concept"]) or
                               list(error.path) == ["x-event"] and error.validator == "required"
                               and error.message == "'status' is a required property")
             if isinstance(meta, dict):
@@ -1380,10 +1380,12 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             events[id_][major] = title, usable
             event_files[id_, major] = path
             meta = meta if isinstance(meta, dict) else {}
-            for field, kind in (("owner", OWNER), ("producer", "component"), ("concept", "concept")):
+            for field, kind in (("owner", OWNER), ("producer", "component")):
                 if isinstance(meta.get(field), str):
                     link(path, f"x-event.{field}", meta[field], kind)
             concept = meta.get("concept")
+            if "concept" in meta:
+                link(path, "x-event.concept", concept, "concept")
             if isinstance(concept, str) and concept in concepts:
                 require(concepts[concept].get("type") == "EntityType", "SL-ONT-007", path,
                         "an event concept must be an EntityType", "x-event.concept")

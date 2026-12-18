@@ -16,8 +16,9 @@ groups and users use `default`. Names are dot-separated snake_case segments, up
 to 63 characters. Groups may also use GitHub team slugs. User names are
 lowercase GitHub logins. Event titles are `<namespace>.<entity>.<action>` (≤63
 characters). The entity may contain dots. Event property names are snake_case
-unless `property_names: any`. In an ontology, read relationship sentences and
-declare entities before events. After editing `semantic/`, run `make semantic`
+unless `property_names: any`. When an event references an ontology concept, read
+its relationship sentences and declare any new entity before the event.
+After editing `semantic/`, run `make semantic`
 to check mappings against fields.
 
 | Kind | Location |
@@ -51,4 +52,4 @@ column without a label is `unassessed`, never `none`.
 A contract names what it is built from in `customProperties`: `sourceEvent` for
 an event, `sourceDataset` for each upstream dataset. Keep old majors. Event
 payloads live in `events/fixtures/<namespace>/<entity>.<action>.v<major>/`,
-mapping pairs in `sinks/fixtures/`. Record decisions in `decisions/`.
+mapping pairs in `sinks/fixtures/`.

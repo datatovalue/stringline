@@ -1,0 +1,25 @@
+description: An event's explicit concept still appears as a reference in the index.
+base: commerce
+command: index
+files:
+  stringline.yaml: |
+    stringline: "0.2"
+    org: acme
+    external: {}
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    type: object
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+expect:
+  exit: 0
+  diagnostics: []
+  json_subset:
+    definitions:
+      concept:commerce/order:
+        referenced_by:
+          - events/commerce/order.placed.v2.schema.yaml:x-event.concept

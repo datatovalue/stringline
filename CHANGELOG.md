@@ -2,6 +2,10 @@
 
 ## 0.2.0 (unreleased)
 
+- Events can omit `x-event.concept`. A supplied concept is still checked,
+  and every event still needs a producer.
+- `stringline init` scaffolds `org/`, `services/`, `events/` and
+  `contracts/`. Estates can add the other layers as needed.
 - Copy the new workflow and Makefile into existing estates, keeping the
   workflow's estate directory. After each push to a pull request, remove
   and re-add `schema-change-reviewed` to review the new commit. The commit

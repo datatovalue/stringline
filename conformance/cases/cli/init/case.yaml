@@ -14,9 +14,18 @@ expect:
   - stringline.yaml
   - AGENTS.md
   - CODEOWNERS
+  - org/.gitkeep
+  - services/.gitkeep
+  - events/.gitkeep
+  - contracts/.gitkeep
   - .agents/skills/stringline/SKILL.md
   - .claude/skills/stringline/SKILL.md
   files:
+    decisions: null
+    context: null
+    semantic: null
+    sinks: null
+    policies: null
     estate.mk: null
     stringline.yaml:
       contains: ['org: "acme"']

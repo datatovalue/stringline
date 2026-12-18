@@ -14,7 +14,7 @@ You need Git, [uv](https://docs.astral.sh/uv/), Make and Node.js (for `npx`).
 ## 1. Create the estate
 
 ```sh
-uv tool install stringline==0.1.0
+uv tool install stringline==0.2.0
 stringline init my-estate
 cd my-estate
 git init
@@ -34,13 +34,11 @@ org: "acme"
 ```
 
 In your own estate, use your GitHub organization, lowercase and quoted. Then
-write it instead of `acme` in the concept's `x-acme-owner` key and in
-`CODEOWNERS` too, where the team must exist.
+write it instead of `acme` in `CODEOWNERS`, where the team must exist.
 
 ## 3. Declare an event
 
-An event names its owner, the service that produces it and the business
-concept it is about. Declare those three first.
+An event names its owner and the service that produces it. Declare both first.
 
 The team and the system it runs, in `org/catalog-info.yaml`:
 
@@ -78,18 +76,6 @@ spec:
   system: system:shop/shop
 ```
 
-The concept, in `context/shop/order.md`:
-
-```markdown
----
-type: Business Concept
-title: Order
-description: A customer's confirmed commitment to buy.
-x-acme-owner: group:default/shop
----
-An order exists from the moment checkout confirms payment.
-```
-
 Now the event, in `events/shop/order.placed.v1.schema.yaml`. It is a JSON
 Schema with an `x-event` block:
 
@@ -102,7 +88,6 @@ x-event:
   category: domain
   owner: group:default/shop
   producer: component:shop/checkout
-  concept: concept:shop/order
   status: active
 type: object
 required: [order_id, total_minor, placed_at]
@@ -128,7 +113,29 @@ Last, add the team to `CODEOWNERS`, so GitHub asks it to review changes:
 * @acme/shop
 ```
 
-## 4. Check it
+## 4. Declare a dataset
+
+Put one Open Data Contract Standard (ODCS) contract in
+`contracts/shop/orders.odcs.yaml`:
+
+```yaml
+apiVersion: v3.2.0
+kind: DataContract
+id: dataset:shop/orders
+domain: shop
+name: orders
+version: 1.0.0
+status: active
+customProperties:
+  - {property: owner, value: 'group:default/shop'}
+  - {property: sourceEvent, value: 'event:shop/order.placed'}
+schema:
+  - name: orders
+    properties:
+      - {name: order_id, logicalType: string, required: true}
+```
+
+## 5. Check it
 
 ```sh
 stringline check
@@ -138,7 +145,7 @@ stringline check
 check: 5 definitions; typed references, event compatibility, sink fixtures and CODEOWNERS passed
 ```
 
-Each `group:`, `component:` and `concept:` you wrote points at one of the
+Each `group:`, `component:` and `event:` you wrote points at one of the
 five declarations, the payload matches the schema, and `CODEOWNERS` agrees
 with the owners. A note above that line says there is no
 Git history yet, so no schema is compared with an earlier commit. Commit:
@@ -148,7 +155,7 @@ git add -A
 git commit -m "Declare shop.order.placed"
 ```
 
-## 5. Break it
+## 6. Break it
 
 In the event file, change the producer to `component:shop/checkout_v2`,
 delete the `total_minor` property and take it out of `required`. Then check
@@ -170,7 +177,7 @@ Undo the edit:
 git restore events
 ```
 
-## 6. Run all checks
+## 7. Run all checks
 
 ```sh
 make check
