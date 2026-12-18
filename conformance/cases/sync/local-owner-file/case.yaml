@@ -15,6 +15,7 @@ files:
 expect:
   exit: 1
   diagnostics:
+    - {code: SL-SYNC-003, path: stringline.yaml, contains: SL-OWN-004 in ../.github/workflows/stringline.yml}
     - {code: SL-SYNC-003, path: stringline.yaml, contains: SL-OWN-004 in CODEOWNERS}
     - {code: SL-SYNC-003, path: stringline.yaml, contains: SL-OWN-004 in stringline.yaml}
   files:

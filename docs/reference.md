@@ -75,9 +75,23 @@ Set `SCHEMA_CHANGE_REVIEWED=1` to accept the changes that need review, in
 [event schemas](#schema-changes), [datasets](#datasets) and [sinks](#sink-changes).
 In text and JSON output, each accepted change keeps its diagnostic code at
 severity `note`, with a message ending in “accepted by schema-change-reviewed”.
-The generated workflow sets it when the pull request has the `schema-change-reviewed`
-label. A successful estate check in text mode also points to `make semantic`
+The generated workflow sets it when a same-repository pull request has the
+`schema-change-reviewed` label and a review status for that pull request on
+its current head commit. A successful estate check in text mode also points to `make semantic`
 when it finds an ontology or mapping file.
+
+The workflow reads the current head and labels from GitHub on each run,
+including reruns. It accepts a successful review status created by
+`github-actions[bot]` for this pull request on the tested head. Another
+workflow in the same repository with `statuses: write` can write the same
+status. Require code-owner review for changes to `.github/workflows/` to
+protect who can change those workflows.
+
+A waiver also binds to the target branch. After retargeting a pull request,
+remove and re-add the label to review the comparison with the new target.
+When two events arrive together, the check retries a missing status at
+ten-second intervals for up to twelve retries. If the writer finishes later,
+rerun the check.
 
 In a [linked repository](linking.md), `check` verifies what `uses` lists
 instead, and ignores `--base`.
@@ -529,9 +543,15 @@ at them.
 
 Each event schema is compared, with its references resolved, with the same
 file at the merge base of `HEAD` and `--base`: the last commit by default,
-the target branch in the generated workflow. A file that is outside the
+the target branch in the generated pull request workflow. A file that is outside the
 [JSON Schema subset](#json-schema-subset) at the merge base is not compared,
 and `check` prints a note.
+
+On a push to `main`, CI uses the commit that the push replaced, even after
+a force push. If there is no previous commit or the checkout lacks it, CI
+uses `HEAD`. With a clean estate this prints `SL-GIT-004`. The push check
+reports review-class changes as accepted notes and still fails on breaking
+changes.
 
 **Fails:**
 
@@ -831,6 +851,7 @@ A released code keeps its meaning.
 | `SL-GIT-001` | there is no Git history, so breaking-change checks are skipped |
 | `SL-GIT-002` | the base has no stringline.yaml, so breaking-change checks compare nothing |
 | `SL-GIT-003` | Git history cannot be read |
+| `SL-GIT-004` | the base is HEAD and the estate is clean |
 | `SL-EXP-001` | a schema or contract file differs from what export writes for the working estate |
 | `SL-LINK-001` | a linked repository lists nothing under uses, or the command does not apply there |
 | `SL-LINK-002` | component, a used ID or a used event major is not defined by the estate at the pinned commit |

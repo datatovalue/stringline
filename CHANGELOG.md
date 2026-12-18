@@ -2,6 +2,13 @@
 
 ## 0.2.0 (unreleased)
 
+- Copy the new workflow and Makefile into existing estates, keeping the
+  workflow's estate directory. After each push to a pull request, remove
+  and re-add `schema-change-reviewed` to review the new commit. The commit
+  status records who added the label. Fork pull requests run without a waiver.
+- A push to `main` compares with the commit it replaced when that commit
+  is available. If the base is `HEAD` and the estate is clean,
+  `stringline check` reports `SL-GIT-004`.
 - Sink payload schema diagnostics preserve the detail of changes that do not
   reference unsafe names, even when other changes in the same schema do.
 - **Patterns on closed objects.** A property added to an object with

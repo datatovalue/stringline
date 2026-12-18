@@ -151,6 +151,11 @@ the target branch. A change falls into one of three groups:
 | Needs review | Add an optional property to an open object, make a property optional, loosen a bound, lower a personal-data label | Needs the `schema-change-reviewed` label on the pull request |
 | Breaks payloads | Remove a property, add a required one, tighten a bound | Fails |
 
+Adding the label records who reviewed the current commit. After you push a
+new commit, remove the label and add it again to record a fresh review.
+Changing the target branch also requires a fresh review.
+Pull requests from forks run without a waiver.
+
 A breaking change gets a new major: add `order.placed.v2.schema.yaml` and
 keep `v1`. Both majors share one ID.
 
