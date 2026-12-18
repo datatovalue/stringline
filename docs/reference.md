@@ -539,7 +539,7 @@ A column takes one personal-data label, in its own `customProperties`:
   customProperties: [{property: personalData, value: indirect}]
 ```
 
-Lowering an assessed column's label relative to the same `name` at the merge
+Lowering an assessed column's label relative to its assessment at the merge
 base needs `schema-change-reviewed`.
 
 The value is `none`, `indirect` or `direct`. A column without a label is
@@ -552,10 +552,10 @@ Removing the label from a column that was assessed at the merge base also
 needs `schema-change-reviewed` (`SL-EVO-011`). An accepted removal is
 reported as a note.
 
-When a logical column name repeats in either version, Stringline first
-matches columns by unique property `id`, then matches the remaining columns
-by their unchanged match names. Each current column still unmatched is
-compared with the strongest assessment among the unmatched merge-base
+Stringline first matches columns across the table by match name. It then
+matches remaining columns by property `id` when the ID is unique among
+the unmatched columns on each side. Each current column still unmatched
+is compared with the strongest assessment among the unmatched merge-base
 columns with that logical name.
 
 ## Sinks
