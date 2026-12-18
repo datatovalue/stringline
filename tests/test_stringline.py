@@ -6109,14 +6109,16 @@ class Agents(unittest.TestCase):
         skill.parent.mkdir(parents=True)
         skill.write_bytes(b"# Old skill\r\n")
         skill.chmod(0o640)
+        self.agents_md.write_bytes(b"# Old instructions\r\n")
         before = snapshot(self.repo)
         replace = os.replace
 
         def fail_final_write(source, target):
-            if target == self.agents_md:
+            if target == self.agents_md and source.suffix == ".tmp":
                 # The earlier replacement and directory creation use the real filesystem.
                 self.assertEqual(skill.read_text(), self.skill)
                 self.assertTrue((self.repo / ".claude" / agents.SKILL).is_file())
+                self.assertFalse(self.agents_md.exists())
                 raise OSError(errno.ENOSPC, "No space left on device")
             return replace(source, target)
 
@@ -6131,6 +6133,48 @@ class Agents(unittest.TestCase):
             self.assertEqual(raised.exception.code, 1)
             self.assertEqual(stderr.getvalue(), "SL-CLI-001 stringline: AGENTS.md: No space left on device\n")
             self.assertEqual(stdout.getvalue(), "")
+
+    def test_install_restores_original_under_file_size_limit(self):
+        try:
+            import resource
+            import signal
+        except ImportError:
+            self.skipTest("requires resource limits")
+        if not hasattr(resource, "RLIMIT_FSIZE") or not hasattr(signal, "SIGXFSZ"):
+            self.skipTest("requires RLIMIT_FSIZE and SIGXFSZ")
+        limit = len(self.skill.encode("utf-8")) + 512
+        _, hard_limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+        if hard_limit != resource.RLIM_INFINITY and hard_limit < limit:
+            self.skipTest("hard file size limit is too low to install the skill")
+        skill = self.repo / ".agents" / agents.SKILL
+        skill.parent.mkdir(parents=True)
+        original = b"o" * (limit + 1024) + b"\r\n"
+        skill.write_bytes(original)
+        skill.chmod(0o640)
+        self.agents_md.write_bytes(b"A" * (limit - 1) + b"\n")
+        inode = skill.stat().st_ino
+        before = snapshot(self.repo)
+        command = """
+import resource
+import signal
+import sys
+from stringline.cli import main
+
+limit = int(sys.argv[1])
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+main(["agents", "install", "--repo", "."])
+"""
+        result = subprocess.run([sys.executable, "-c", command, str(limit)], cwd=self.repo,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        with self.subTest("original file"):
+            self.assertEqual(skill.read_bytes(), original)
+            self.assertEqual(skill.stat().st_ino, inode)
+            self.assertEqual(snapshot(self.repo), before)
+        with self.subTest("diagnostic"):
+            self.assertEqual(result.stderr, "SL-CLI-001 stringline: AGENTS.md: File too large\n")
+            self.assertEqual(result.stdout, "")
 
     def test_check_reads_through_links(self):
         # Both personal copies link into another Git repository, as skillshare sets them up.

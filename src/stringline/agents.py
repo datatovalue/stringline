@@ -109,8 +109,8 @@ def read(path, name):
         raise ValueError(f"{name}: {error.strerror}") from error
 
 
-def replace(path, data):
-    """Write through a temporary file, so a failed write leaves the old file whole; keep an existing file's mode."""
+def stage(path, data):
+    """Write a temporary sibling with the destination's eventual mode."""
     if path.exists():
         mode = stat.S_IMODE(path.stat().st_mode)
     else:  # what open() would give a new file
@@ -122,11 +122,24 @@ def replace(path, data):
         with os.fdopen(fd, "wb") as file:
             file.write(data)
         os.chmod(tmp, mode)
-        os.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
+    return Path(tmp)
+
+
+def move_aside(path):
+    """Save an existing destination under a unique sibling name without rewriting it."""
+    fd, backup = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".bak")
+    try:
+        os.close(fd)
+        os.replace(path, backup)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(backup)
+        raise
+    return Path(backup)
 
 
 def target_location(path):
@@ -159,31 +172,43 @@ def write_install(plan, shown):
                         raise
                 else:
                     created.append(directory)
-            # Read at write time: a previous write can have reached this file via another spelling.
+            temporary = stage(target, new.encode("utf-8"))
             try:
-                previous = target.read_bytes()
-            except FileNotFoundError:
-                previous = None
-            replace(target, new.encode("utf-8"))
-            written.append((target, previous))
+                # Check at write time: an earlier target can have reached this file via another spelling.
+                backup = move_aside(target) if target.exists() else None
+                if backup is not None:
+                    written.append((target, backup))
+                os.replace(temporary, target)
+                if backup is None:
+                    written.append((target, None))
+            finally:
+                temporary.unlink(missing_ok=True)
         for target, _, current, new, _ in plan:
             print(f"agents: {shown(target)} is current" if new == current else f"agents: wrote {shown(target)}")
     except OSError as error:
         failures = [f"{shown(target)}: {reason(error)}"]
-        for path, previous in reversed(written):
+        for path, backup in reversed(written):
             try:
-                if previous is None:
+                if backup is None:
                     path.unlink()
                 else:
-                    replace(path, previous)
+                    os.replace(backup, path)
             except OSError as undo_error:
                 failures.append(f"could not roll back {shown(path)}: {reason(undo_error)}")
+                if backup is not None:
+                    failures.append(f"original file kept at {shown(backup)}")
         for directory in reversed(created):
             try:
                 directory.rmdir()
             except OSError as undo_error:
                 failures.append(f"could not remove {shown(directory)}: {reason(undo_error)}")
         raise ValueError("; ".join(failures)) from error
+    for _, backup in written:
+        if backup is not None:
+            try:
+                backup.unlink()
+            except OSError as error:
+                print(f"agents: could not remove backup {shown(backup)}: {reason(error)}", file=sys.stderr)
 
 
 def install(repo=None, check=False, estate=None, skill_files=True):
@@ -260,7 +285,7 @@ def install(repo=None, check=False, estate=None, skill_files=True):
         if current is not None and current.replace("\r\n", "\n") == new.replace("\r\n", "\n"):
             new = current
         if not check and new != current:
-            # replace() renames over the file, so it would replace a read-only one; refuse that and an unwritable directory.
+            # Renaming over a file could replace a read-only one; refuse that and an unwritable directory.
             if not os.access(directory, os.W_OK | os.X_OK):
                 raise ValueError(f"{shown(directory)} is not writable")
             if current is not None and not os.access(target, os.W_OK):
