@@ -48,9 +48,11 @@ Refresh personal skill copies with `stringline agents install --global`.
 
 In one pull request:
 
-1. Set the new release in `STRINGLINE_SOURCE` in both workflows. For a
-   committed wheel, replace the file and its `STRINGLINE_SHA256`.
-2. Set the new major.minor in `stringline.yaml`, if it changed.
+1. Run `stringline init --update` with the new release from the linked
+   repository root. It refreshes both workflows and the `stringline:` pin.
+2. Review the diff and reapply any workflow customizations. For a committed
+   wheel, replace the file and set its path in `STRINGLINE_SOURCE` and its
+   `STRINGLINE_SHA256` again.
 3. Run `stringline sync` and `stringline check` with the new release, and
    commit the result.
 
