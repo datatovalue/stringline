@@ -23,10 +23,11 @@ files:
     properties:
       external_id: {type: string, minLength: 1}
       contact_id: {type: string, minLength: 1}
-      currency: {type: string, pattern: '^[A-Z]{3}$'}
+      currency: {type: string}
       amount: {type: number, minimum: -1}
       closed_at: {type: string, format: date-time}
       ' ': {type: integer}
+      '': {type: string}
 expect:
   exit: 1
   diagnostics:
@@ -34,6 +35,10 @@ expect:
       path: sinks/schemas/crm.order.schema.yaml
       field: /properties/amount
       contains: loosened minimum (0 -> -1); a payload schema change requires schema-change-reviewed
+    - code: SL-EVO-007
+      path: sinks/schemas/crm.order.schema.yaml
+      field: /properties/currency
+      contains: removed pattern; a payload schema change requires schema-change-reviewed
     - code: SL-EVO-007
       path: sinks/schemas/crm.order.schema.yaml
       contains: changed in more than descriptions and other annotations; a payload schema change requires schema-change-reviewed
