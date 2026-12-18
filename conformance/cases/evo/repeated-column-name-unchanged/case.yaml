@@ -1,0 +1,17 @@
+description: Repeated logical names with distinct physical names keep their own assessments.
+base: minimal
+history:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - {name: id, physicalName: legacy_id}
+          - name: id
+            physicalName: current_id
+            customProperties: [{property: personalData, value: direct}]
+expect:
+  exit: 0
+  diagnostics: []

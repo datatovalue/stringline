@@ -39,6 +39,8 @@
   for `AGENTS.md`, and `datacontract lint` from `make check`.
 - **CLI.** Remove `stringline selftest` in favor of the conformance suite
   and drop case folding and Unicode normalization for agent installation paths.
+- Removing an assessed column's personal-data label requires
+  `schema-change-reviewed` (`SL-EVO-011`).
 
 ## 0.1.0
 

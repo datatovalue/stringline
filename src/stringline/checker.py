@@ -377,7 +377,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     sink_off = False
 
     def report(code, file, message, path=None, severity="error", off=None):
-        if reviewed and code in {"SL-EVO-002", "SL-EVO-007", "SL-EVO-008", "SL-EVO-009", "SL-EVO-010"}:
+        if reviewed and code in {"SL-EVO-002", "SL-EVO-007", "SL-EVO-008", "SL-EVO-009", "SL-EVO-010", "SL-EVO-011"}:
             severity, message = "note", f"{message}; accepted by schema-change-reviewed"
         elif severity == "error" and code != "SL-SYNC-002" and (sink_off if off is None else off):
             severity, message = "warning", f"{message} (a warning while the sink is off, enabled: false)"
@@ -850,7 +850,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 if item["property"] == "personalData"]
 
     def base_column_labels(path):
-        labels = {}
+        labels = []
         try:
             old = yaml.load(at_base(path), Loader=EstateLoader)
         except OSError:
@@ -863,13 +863,56 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             return labels
         columns = tables[0].get("properties")
         for field in columns if isinstance(columns, list) else []:
+            if not isinstance(field, dict) or not isinstance(name := field.get("name"), str):
+                continue
             try:
                 values = column_labels(field)
-                if len(values) == 1 and values[0][1] in LABELS:
-                    labels[field["name"]] = values[0][1]
             except (KeyError, AttributeError, TypeError):
-                continue
+                values = []
+            assessment = values[0][1] if len(values) == 1 and values[0][1] in LABELS else UNASSESSED
+            labels.append((field.get("physicalName", name), field.get("id"), name, assessment))
         return labels
+
+    def unique_column_keys(columns, position):
+        indexes = defaultdict(list)
+        for index, column in columns.items():
+            key = column[position]
+            if isinstance(key, str) and key:
+                indexes[key].append(index)
+        return {key: group[0] for key, group in indexes.items() if len(group) == 1}
+
+    def prior_assessments(fields, previous):
+        current = {}
+        for index, field in enumerate(fields):
+            if isinstance(field, dict) and isinstance(name := field.get("name"), str):
+                current[index] = (field.get("physicalName", name), field.get("id"), name)
+
+        old_columns = dict(enumerate(previous))
+        matches = defaultdict(set)
+        # Match name, property ID and logical name each track the column independently.
+        for position in (0, 1, 2):
+            old_keys = unique_column_keys(old_columns, position)
+            for key, index in unique_column_keys(current, position).items():
+                if key in old_keys:
+                    matches[index].add(old_keys[key])
+
+        assessments, paired = {}, set()
+        for index, hits in matches.items():
+            assessments[index] = max((previous[i][3] for i in hits if previous[i][3] in LABELS),
+                                     key=LABELS.index, default=UNASSESSED)
+            # Only an unambiguous match within the logical name resolves a sibling for the fallback.
+            if len(hits) == 1:
+                old_index = next(iter(hits))
+                if previous[old_index][2] == current[index][2]:
+                    paired.add(old_index)
+        remaining_labels = defaultdict(list)
+        for index, (_, _, name, value) in old_columns.items():
+            if index not in paired and value in LABELS:
+                remaining_labels[name].append(value)
+        strongest = {name: max(values, key=LABELS.index) for name, values in remaining_labels.items()}
+        assessments.update({index: strongest[name] for index, (_, _, name) in current.items()
+                            if index not in matches and name in strongest})
+        return assessments
 
     def label(path, field, at):
         """The personalData label of the ODCS property field at at, or unassessed. The properties declared inside it,
@@ -898,8 +941,10 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             require(isinstance(tables, list) and len(tables) == 1, "SL-CON-002", path, "expected one ODCS schema object")
             if isinstance(tables, list) and len(tables) == 1:
                 table, columns, matched, unnamed = as_mapping(tables[0], "schema[0]"), [], {}, False
-                previous = base_column_labels(path) if str(path) in contract_history else {}
-                for j, field in enumerate(table.get("properties", [])):
+                previous = base_column_labels(path) if str(path) in contract_history else []
+                fields = table.get("properties", [])
+                assessments = prior_assessments(fields, previous) if previous else {}
+                for j, field in enumerate(fields):
                     at = f"schema[0].properties[{j}]"
                     personal = label(path, field, at)
                     # Sinks and code read a column by its physical name; Cedar keeps the name.
@@ -907,9 +952,12 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                     if not (named(path, f"{at}.name", field["name"]) and named(path, f"{at}.physicalName", match)):
                         unnamed = True
                         continue
-                    before = previous.get(field["name"])
+                    before = assessments.get(j, UNASSESSED)
                     if lowered(before, personal):
                         report("SL-EVO-010", path, f"lowered personalData ({before} -> {personal}) requires "
+                               "schema-change-reviewed", at)
+                    elif before in LABELS and personal == UNASSESSED and not column_labels(field):
+                        report("SL-EVO-011", path, f"removed personalData ({before}), which requires "
                                "schema-change-reviewed", at)
                     columns.append((field["name"], personal))
                     if match in matched:
