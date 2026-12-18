@@ -127,7 +127,7 @@ tool. It skips a step whose layer has no files. CI runs the same target.
 | `contracts` | `datacontract breaking` against the merge base |
 | `semantic` | Ossie's semantic, ontology and mapping validator |
 | `policy` | `cedar validate` and `cedar format --check` |
-| `stringline` | `stringline check --strict-schemas` |
+| `stringline` | `stringline check` |
 | `agent-map` | `stringline agents install --repo . --check` |
 
 An estate adds steps of its own in [`estate.mk`](reference.md#estatemk).
@@ -185,10 +185,10 @@ labelled at least as high.
 A changed payload schema, a changed field list and a sink turned on each need
 the `schema-change-reviewed` label.
 
-A sink with `enabled: false` is checked in full. While it is off,
-`stringline check` reports what would fail that sink as warnings. A schema it
-shares with an enabled sink can still fail. The packaged schema gates also
-remain blocking in `make check`. See the [reference](reference.md#sinks).
+A sink with `enabled: false` is checked in full. Invalid authored profiles
+and payload schemas fail, and other sink findings usually warn while the
+sink is off. A schema it shares with an enabled sink can still fail. See
+the [reference](reference.md#sinks).
 
 ## Coding agents
 
