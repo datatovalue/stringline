@@ -1237,9 +1237,11 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             events[id_][major] = title, usable
             event_files[id_, major] = path
             meta = as_mapping(schema.get("x-event", {}), "x-event")
-            for field, kind in (("owner", OWNER), ("producer", "component"), ("concept", "concept")):
+            for field, kind in (("owner", OWNER), ("producer", "component")):
                 link(path, f"x-event.{field}", meta.get(field), kind)
             concept = meta.get("concept")
+            if "concept" in meta:
+                link(path, "x-event.concept", concept, "concept")
             if isinstance(concept, str) and concept in concepts:
                 require(concepts[concept].get("type") == "EntityType", "SL-ONT-007", path,
                         "an event concept must be an EntityType", "x-event.concept")

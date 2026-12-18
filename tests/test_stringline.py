@@ -116,6 +116,16 @@ class Validators(unittest.TestCase):
                 validator = Draft202012Validator(yaml.safe_load(path.read_text()))
                 self.assertIn(field, [list(error.path) for error in validator.iter_errors(yaml.safe_load(instance.read_text()))])
 
+    def test_event_meta_schema_accepts_an_omitted_concept_and_requires_a_producer(self):
+        path = files("stringline") / "data/meta/x-event.meta.schema.yaml"
+        validator = Draft202012Validator(yaml.safe_load(path.read_text()))
+        meta = {"category": "domain", "owner": "group:default/shop",
+                "producer": "component:shop/checkout", "status": "active"}
+        self.assertEqual(list(validator.iter_errors({"x-event": meta})), [])
+        self.assertFalse(validator.is_valid({"x-event": meta | {"concept": None}}))
+        del meta["producer"]
+        self.assertFalse(validator.is_valid({"x-event": meta}))
+
     def test_the_example_feeds_every_validator(self):
         # The estate Makefile skips a step without files, so an emptied example layer would pass silently.
         inputs = {
@@ -434,7 +444,11 @@ class Estate(unittest.TestCase):
         self.assertIn(f"STRINGLINE_SOURCE ?= git+https://github.com/datatovalue/stringline@v{stringline.__version__}\n",
                       (self.estate / "Makefile").read_text())
         self.assertTrue((self.estate / ".github/workflows/stringline.yml").is_file())
-        self.assertTrue((self.estate / "events/.gitkeep").is_file())
+        layers = {"org", "services", "events", "contracts"}
+        self.assertEqual({path.name for path in self.estate.iterdir() if path.is_dir() and not path.name.startswith(".")},
+                         layers)
+        for layer in layers:
+            self.assertTrue((self.estate / layer / ".gitkeep").is_file())
         # init installs what `stringline agents install --repo` would, after the template's own text.
         template = rendered(files("stringline") / "data/template/AGENTS.md")
         self.assertEqual((self.estate / "AGENTS.md").read_text(), template + "\n" + agents.BLOCK)
@@ -472,7 +486,8 @@ class Estate(unittest.TestCase):
         self.assertIn("shopt -s nullglob", verbose.stdout)
 
     def test_semantic_runs_the_vendored_ossie_validator(self):
-        shutil.copy(EXAMPLE / "semantic/commerce.ossie.yaml", self.estate / "semantic")
+        (self.estate / "semantic").mkdir(exist_ok=True)
+        shutil.copy(EXAMPLE / "semantic/commerce.ossie.yaml", self.estate / "semantic/commerce.ossie.yaml")
         # uv prints what it would run; Git, which the step no longer needs, fails.
         stand_in = self.tmp / "stand-in"
         script(stand_in / "uv", '#!/bin/sh\necho uv "$@"\n')
@@ -598,13 +613,13 @@ class Estate(unittest.TestCase):
         clash = self.tmp / "clash"
         clash.mkdir()
         (clash / "events").write_text("a file\n")
-        (clash / "sinks").symlink_to(self.tmp)
+        (clash / "services").symlink_to(self.tmp)
         (clash / ".claude").write_text("a file\n")
         result = cli("init", str(clash), cwd=self.tmp)
         self.assertEqual(result.returncode, 1)
         self.assertIn("init: nothing written; ", result.stderr)
-        self.assertIn("or the reverse: events, sinks, .claude", result.stderr)
-        self.assertEqual(sorted(p.name for p in clash.iterdir()), [".claude", "events", "sinks"])
+        self.assertIn("or the reverse: events, services, .claude", result.stderr)
+        self.assertEqual(sorted(p.name for p in clash.iterdir()), [".claude", "events", "services"])
         self.assertFalse((self.tmp / ".gitkeep").exists())
 
     def test_init_dot_fills_the_callers_directory_in_place(self):
@@ -1223,6 +1238,7 @@ class Estate(unittest.TestCase):
 
     def test_semantic_validates_ontology_and_mapping_offline(self):
         # Empty semantic/ skips the step without invoking any tool.
+        (self.estate / "semantic").mkdir(exist_ok=True)
         self.assertEqual(self.make("semantic", "STRINGLINE=false").returncode, 0)
         self.example()
         offline = {"HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9",
