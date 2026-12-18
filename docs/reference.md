@@ -33,7 +33,7 @@ stringline check [DIR] [--base REF] [--full] [--json]
 ```
 
 Checks the estate in `DIR`, or in the current directory. `--base` is the Git
-ref for event and sink comparisons; the comparison uses the merge base of
+ref for event and sink comparisons, and for API and contract comparisons with `--full`; the comparison uses the merge base of
 `HEAD` and that ref. It defaults to `HEAD`, which compares your uncommitted
 changes with the last commit.
 
