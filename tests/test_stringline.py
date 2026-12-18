@@ -2997,7 +2997,7 @@ class Estate(unittest.TestCase):
         sinks = self.estate / "sinks"
         (sinks / "a_crm.yaml").write_text((sinks / "crm.yaml").read_text().replace("sink: crm", "sink: a_crm")
                                           .replace("enabled: true", "enabled: false"))
-        (sinks / "schemas/crm.order.schema.yaml").write_text("{type: object, minProperties: -1}\n")
+        (sinks / "schemas/crm.order.schema.yaml").write_text("$ref: '#/$defs/missing'\n")
         reads = []
 
         def read(path):
@@ -4699,8 +4699,8 @@ class Link(unittest.TestCase):
         sinks = self.source / "sinks"
         (sinks / "a_crm.yaml").write_text((sinks / "crm.yaml").read_text().replace("sink: crm", "sink: a_crm")
                                           .replace("enabled: true", "enabled: false"))
-        (sinks / "schemas/crm.order.schema.yaml").write_text("{type: object, minProperties: -1}\n")
-        self.link(commit(self.source, "shared invalid payload schema"))
+        (sinks / "schemas/crm.order.schema.yaml").write_text("$ref: '#/$defs/missing'\n")
+        self.link(commit(self.source, "shared unresolved payload schema"))
         reads, real = [], federation.from_disk
 
         def read(path):
