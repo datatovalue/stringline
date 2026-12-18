@@ -96,7 +96,7 @@ fields that point at it. One entry:
 An ontology names the things your data describes. In the commerce example,
 `Order` has a net merchandise value of type `AmountMinor`. Its mapping says
 where to find that value: `orders.net_minor` in the semantic model. Rename
-the field there and `make semantic` fails until the mapping follows it.
+the field there and `stringline check --full` fails until the mapping follows it.
 The Order page in `context/` holds the rules for using that data.
 
 Tools such as [ohi](https://linkml.ohi.dev) convert OWL, LinkML, SHACL and
