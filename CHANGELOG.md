@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Patterns on closed objects.** A property added to an object with
+  `additionalProperties: false` needs the `schema-change-reviewed` label
+  (`SL-EVO-002`) when a `patternProperties` pattern at the merge base matched
+  its name, unless that pattern was `false` or the property's schema shows no
+  change from it. Such a property could reject payloads that were valid
+  before, and `check` passed it.
+
 ## 0.1.0
 
 The first public release.

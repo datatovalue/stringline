@@ -287,6 +287,68 @@ class Evolution(unittest.TestCase):
         self.assertEqual(changes, [("/properties/a~1b", "changed or narrowed type"),
                                    ("/properties/c~0d", "changed or narrowed type")])
 
+    def test_a_closed_object_takes_the_keys_its_patterns_match(self):
+        def closed(patterns, **properties):
+            return {"type": "object", "additionalProperties": False, "patternProperties": patterns,
+                    "properties": properties}
+
+        def added(name, *patterns):
+            return (f"property {name} added to a closed object whose patternProperties "
+                    f"{', '.join(json.dumps(p) for p in patterns)} admitted it requires schema-change-reviewed")
+
+        cases = [
+            # The pattern admitted any value of promo_id; a string schema rejects 1.
+            (closed({"^promo_": {}}), closed({"^promo_": {}}, promo_id={"type": "string"}), "",
+             added("promo_id", "^promo_")),
+            (closed({"^promo_": True}), closed({"^promo_": True}, promo_id={"type": "string"}), "",
+             added("promo_id", "^promo_")),
+            # Keys match as jsonschema matches them, with re.search: unanchored, anywhere in the name.
+            (closed({"promo": {}}), closed({"promo": {}}, last_promo_id={"type": "string"}), "",
+             added("last_promo_id", "promo")),
+            # A tightening of the pattern's own schema may reject a value too.
+            (closed({"^promo_": {"type": "string"}}), closed({"^promo_": {"type": "string"}},
+                                                             promo_id={"type": "string", "maxLength": 8}), "",
+             added("promo_id", "^promo_")),
+            # So does a lowered personal-data label.
+            (closed({"^promo_": {"x-personal-data": "direct"}}), closed({"^promo_": {"x-personal-data": "direct"}},
+                                                                        promo_id={}), "",
+             added("promo_id", "^promo_")),
+            # Every pattern that matched applied; one that shows no change is enough, else each is named.
+            (closed({"^promo_": {"minLength": 1}, "_id$": {}}),
+             closed({"^promo_": {"minLength": 1}, "_id$": {}}, promo_id={"type": "string"}), "",
+             added("promo_id", "^promo_", "_id$")),
+            # Nested objects are compared alike, at their own pointer.
+            ({"properties": {"cart": closed({"^promo_": {}})}},
+             {"properties": {"cart": closed({"^promo_": {}}, promo_id={"type": "string"})}}, "/properties/cart",
+             added("promo_id", "^promo_")),
+            ({"items": closed({"^promo_": {}})}, {"items": closed({"^promo_": {}}, promo_id={"type": "string"})},
+             "/items", added("promo_id", "^promo_")),
+            # No pattern matched, so no payload held the key.
+            (closed({"^promo_": {}}), closed({"^promo_": {}}, note={"type": "string"}), "", None),
+            # A false pattern forbade the key.
+            (closed({"^promo_": False}), closed({"^promo_": False}, promo_id={"type": "string"}), "", None),
+            (closed({"^promo_": False, "_id$": {}}),
+             closed({"^promo_": False, "_id$": {}}, promo_id={"type": "string"}), "", None),
+            # The property's schema shows no change from the pattern's, annotations aside, or from one of them.
+            (closed({"^promo_": {"type": "string"}}), closed({"^promo_": {"type": "string"}},
+                                                             promo_id={"type": "string", "description": "A code."}),
+             "", None),
+            (closed({"^promo_": {"type": "string"}, "_id$": {}}),
+             closed({"^promo_": {"type": "string"}, "_id$": {}}, promo_id={"type": "string"}), "", None),
+        ]
+        for old, new, where, change in cases:
+            with self.subTest(old=old, new=new):
+                errors, reviewed = [], []
+                compatibility(old, new, "", lambda *found: errors.append(found), False)
+                compatibility(old, new, "", lambda *found: reviewed.append(found), True)
+                self.assertEqual(errors, [(where, change, True)] if change else [])
+                self.assertEqual(reviewed, [])
+        # The first case as payloads: what the merge base accepted, the change rejects.
+        old, new, *_ = cases[0]
+        payload = {"promo_id": 1}
+        self.assertTrue(Draft202012Validator(old).is_valid(payload))
+        self.assertFalse(Draft202012Validator(new).is_valid(payload))
+
 
 # How check refuses a schema reference or keyword outside Stringline's JSON Schema subset.
 UNSUPPORTED = "is not supported in Stringline estates; use $defs in this file or events/_shared/"

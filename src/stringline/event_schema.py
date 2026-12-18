@@ -329,9 +329,14 @@ def compatibility(old, new, where, report, reviewed):
             review(f"removed {key}" if key not in new else f"loosened {key} ({before} -> {after})")
     for name in sorted(prior.keys() - current.keys()):
         report(where, f"removed property {name}")
-    if not reviewed and old.get("additionalProperties", True) is not False:
+    if not reviewed:
         for name in sorted(current.keys() - prior.keys()):
-            report(where, f"property {name} added to an open object requires schema-change-reviewed", True)
+            if old.get("additionalProperties", True) is not False:
+                report(where, f"property {name} added to an open object requires schema-change-reviewed", True)
+            elif matched := admitting(old, name, current[name]):
+                patterns = ", ".join(json.dumps(pattern, ensure_ascii=False) for pattern in matched)
+                report(where, f"property {name} added to a closed object whose patternProperties {patterns} "
+                       "admitted it requires schema-change-reviewed", True)
     for name in sorted(prior.keys() & current.keys()):
         compatibility(prior[name], current[name], f"{where}/properties/{escaped(name)}", report, reviewed)
     for key in ("items", "additionalProperties"):
@@ -350,6 +355,20 @@ def compatibility(old, new, where, report, reviewed):
             report(where, f"removed {keyword}; compatibility is not established")
         elif keyword not in old or not same(old[keyword], new[keyword]):
             report(where, f"changed {keyword}; compatibility is not established")
+
+
+def admitting(old, name, schema):
+    """The patterns of old's patternProperties that matched the key name, as jsonschema matches them, when schema, the
+    one name has now, may reject a value they accepted; [] when none matched, when one was false, so that no payload
+    held the key, or when compatibility() finds no change from one of them to schema, as each that matched applied."""
+    matched = {pattern: admitted for pattern, admitted in old.get("patternProperties", {}).items()
+               if re.search(pattern, name)}
+    for admitted in matched.values():
+        changes = []
+        compatibility(admitted, schema, "", lambda *change: changes.append(change), False)
+        if admitted is False or not changes:
+            return []
+    return list(matched)
 
 
 def bound(schema, key):

@@ -493,6 +493,10 @@ and `check` prints a note.
 - a loosened or removed bound;
 - a property no longer required.
 
+A closed object counts as open for a new property whose name a
+`patternProperties` pattern matched, unless that pattern was `false` or the
+property's schema shows no change from it.
+
 Some removals widen a sibling keyword and fail instead: `prefixItems` beside
 `items`, `patternProperties` beside `additionalProperties`, and `items` or
 `additionalProperties` where the schema has `unevaluated*`. Beside
