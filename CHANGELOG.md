@@ -2,9 +2,15 @@
 
 ## 0.2.0 (unreleased)
 
+- Copy the new workflow and Makefile into existing estates, keeping the
+  workflow's estate directory. After each push to a pull request, remove
+  and re-add `schema-change-reviewed` to review the new commit. The commit
+  status records who added the label. Fork pull requests run without a waiver.
+- A push to `main` compares with the commit it replaced when that commit
+  is available. If the base is `HEAD` and the estate is clean,
+  `stringline check` reports `SL-GIT-004`.
 - Use YAML 1.2 core scalar types and reject duplicate YAML keys in schema-checked declarations. Write sink
   `enabled` flags as `true` or `false`.
-
 - Validate event metadata, sink profiles, ODCS contracts, Ossie models and payload schemas in `stringline check`.
 - Remove the external JSON Schema checks from the estate Makefile.
 - Sink payload schema diagnostics preserve the detail of changes that do not
