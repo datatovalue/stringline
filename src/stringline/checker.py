@@ -27,6 +27,9 @@ HANDLE = r"[a-z0-9](?:-?[a-z0-9])*"
 TEAM_SLUG = r"(?=[_-]*[a-z0-9])[a-z0-9_]+(?:-+[a-z0-9_]+)*"
 # The CODEOWNERS files GitHub looks for, in its order, in a repository's root.
 OWNER_FILES = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
+WORKFLOW = ".github/workflows/stringline.yml"
+CONTROL_FILES = ("Makefile", "estate.mk", "stringline.yaml", WORKFLOW, "AGENTS.md", "requirements-stringline.txt")
+CODEOWNER = re.compile(rf"@{HANDLE}(?:/{TEAM_SLUG})?|[^@\s]+@[^@\s]+\.[^@\s]+", re.ASCII | re.IGNORECASE)
 # A user is a GitHub account; its name is the handle.
 REF = re.compile(rf"({KINDS}):({NS})/({SEG}(?:\.{SEG})*)|(user):(default)/({HANDLE})|(group):(default)/({TEAM_SLUG})")
 OWNER = ("group", "user")
@@ -438,8 +441,8 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                            "stringline.yaml")], {}, None, None
     org = settings.get("org")
     # init writes org: "", which must be set before the first file in any layer.
-    declared = org == "" and any(p.is_file() and not hidden(p) for layer in LAYERS for p in Path(layer).rglob("*"))
-    if declared or (org != "" and not (isinstance(org, str) and len(org) <= 39 and re.fullmatch(HANDLE, org))):
+    layer_files = [path for layer in LAYERS for path in visible(f"{layer}/**/*") if path.is_file()]
+    if (org == "" and layer_files) or (org != "" and not (isinstance(org, str) and len(org) <= 39 and re.fullmatch(HANDLE, org))):
         return [Diagnostic("SL-MAN-003", f"org must be the GitHub organization handle, lowercase, matching {HANDLE} "
                            f"and at most 39 characters, e.g. org: acme (got {org!r})", "stringline.yaml")], {}, None, None
     identifier = token(org)
@@ -507,6 +510,11 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             report("SL-REF-003", path, f"expected {' or '.join(kinds)}, got {parts[0]} ({target})", field)
         else:
             edges.append((target, str(path), field, sink_off))
+            if kinds == OWNER and path not in catalogs and (reviewers := codeowners.get(path)):
+                reviewer = owner_handle(parts[0], parts[2])
+                if reviewer not in reviewers:
+                    report("SL-OWN-005", path, f"declared owner {reviewer} is not among the code owners", field,
+                           severity="warning")
 
     def payload(schema, data, path, code):
         """Report each way data at path fails schema. A schema that cannot validate payloads is None here; it is
@@ -575,20 +583,45 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
     owners_file, anchor = next(((path, at) for path, at in [
         *((Path(f"{up}{name}"), prefix) for name in OWNER_FILES),
         (Path("CODEOWNERS"), "")] if path.is_file()), (None, ""))
+    controls = {path: f"/{anchor}{path}" for name in CONTROL_FILES if (path := Path(name)).is_file()}
+    if owners_file:
+        controls[owners_file] = f"/{owners_file.as_posix().removeprefix(up)}"
+    root_workflow = Path(f"{up}{WORKFLOW}")
+    if prefix and root_workflow.is_file():
+        # A standalone fallback owner file cannot route review for a workflow above the estate.
+        controls[root_workflow] = f"/{WORKFLOW}" if anchor else None
+    root_controls = [name for path, name in controls.items() if name and path.parts[0] == ".."]
     rules = []
     if owners_file:
         with reading(owners_file.as_posix()):
-            rules = [line.split() for line in (read_owners or read)(owners_file).splitlines()
+            rules = [re.split(r"\s+#", line.strip(), maxsplit=1)[0].split()
+                     for line in (read_owners or read)(owners_file).splitlines()
                      if line.strip() and not line.lstrip().startswith("#")]
-            # Rules for the rest of the repository are not the estate's; those that could apply to it, to a directory
-            # above it or to files in it are.
-            rules = [rule for rule in rules if not rule[0].startswith("/") or reaches(rule[0], f"/{anchor}")]
+            # Keep rules that could reach the estate or its repository-level controls.
+            rules = [rule for rule in rules if not rule[0].startswith("/") or reaches(rule[0], f"/{anchor}")
+                     or any(reaches(rule[0], name) for name in root_controls)]
     for pattern, *_ in rules:
         require(pattern == "*" or re.fullmatch(r"/[a-zA-Z0-9._/-]+", pattern), "SL-OWN-001", owners_file.as_posix(),
                 f"unsupported pattern {pattern}")
+
+    def effective_owners(name):
+        return next((owners for pattern, *owners in reversed(rules) if name and covers(pattern, name)), [])
+
+    def owner_handle(kind, name):
+        return f"@{org}/{name}" if kind == "group" else f"@{name}"
+
+    codeowners = {path: effective_owners(name) for path, name in
+                  ({path: f"/{anchor}{path}" for path in layer_files} | controls).items()}
+    # An unconfigured scaffold has no declarations and init cannot choose a reviewer on the user's behalf.
+    if org:
+        for path, owners in codeowners.items():
+            require(owners and all(CODEOWNER.fullmatch(owner) for owner in owners),
+                    "SL-OWN-004", path, "no code owner on the effective CODEOWNERS rule")
+
     catalog = Path("org/catalog-info.yaml")
     # A new estate has no org catalog yet.
-    for path in [*([catalog] if catalog.is_file() else []), *visible("services/*/catalog-info.yaml")]:
+    catalogs = [*([catalog] if catalog.is_file() else []), *visible("services/*/catalog-info.yaml")]
+    for path in catalogs:
         owners = set()
         with reading(path):
             for i, doc in enumerate(yaml.load_all(read(path), Loader=SafeLoader), 1):
@@ -621,7 +654,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                         # CODEOWNERS names a team as @<org>/<group> and a person by login.
                         if isinstance(owner, str) and owner.startswith(("group:default/", "user:default/")):
                             handle = owner.split("/", 1)[1]
-                            owners.add(f"@{org}/{handle}" if owner.startswith("group:") else f"@{handle}")
+                            owners.add(owner_handle(owner.split(":", 1)[0], handle))
                     if kind in {"component", "api"}:
                         require(path.parent.name == f"{ns}.{name}", "SL-CAT-001", path, "directory must match namespace.name")
                         link(path, f"doc[{i}].spec.system", spec.get("system"), "system")
@@ -645,10 +678,10 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                             report("SL-CAT-004", path, f"{target!r} is not a relative path inside the estate", field)
                         else:
                             require(file.is_file(), "SL-CAT-005", path, f"no file at {target}", field)
-            effective = next((r[1:] for r in reversed(rules) if covers(r[0], f"/{anchor}{path}")), [])
-            # A file that declares only groups and users owns nothing, so any CODEOWNERS rule for it stands.
+            # A file that declares only groups and users has no catalog owner to compare.
             if owners:
-                require(set(effective) == owners, "SL-OWN-002", path, f"CODEOWNERS expected {' '.join(sorted(owners))}")
+                require(set(effective_owners(f"/{anchor}{path}")) == owners,
+                        "SL-OWN-002", path, f"CODEOWNERS expected {' '.join(sorted(owners))}")
 
     owner_key, stub_key = f"x-{org}-owner", f"x-{org}-concept"
     # glob() silently skips an unreadable directory. An unreadable ontology must not turn its pages back into

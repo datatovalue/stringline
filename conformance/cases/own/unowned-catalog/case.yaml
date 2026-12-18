@@ -1,4 +1,4 @@
-description: A catalog file that declares only groups and users is not checked against CODEOWNERS.
+description: A catalog file that declares only groups and users needs coverage but has no catalog owner to compare.
 base: empty
 files:
   stringline.yaml: |
@@ -6,7 +6,7 @@ files:
     org: acme
     external: {}
   CODEOWNERS: |
-    /org/catalog-info.yaml @acme/other
+    * @acme/other
   org/catalog-info.yaml: |
     apiVersion: backstage.io/v1alpha1
     kind: Group

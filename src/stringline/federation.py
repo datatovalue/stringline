@@ -14,7 +14,8 @@ import subprocess
 import tempfile
 from urllib.parse import urlsplit
 
-from .checker import LABELS, OWNER, OWNER_FILES, UNASSESSED, check as check_estate, dumps, from_disk, reference, unwritable
+from .checker import (CONTROL_FILES, LABELS, OWNER, OWNER_FILES, UNASSESSED, WORKFLOW, check as check_estate,
+                      dumps, from_disk, reference, unwritable)
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
 from .event_schema import cleaned, resolved
 
@@ -556,7 +557,7 @@ def extract(repo, pin, tree):
     """Write the files of the estate directory at the pinned commit under tree, from Git objects alone.
 
     Invalid at a symlink or a submodule in the estate directory or above it, or a path that would leave it. For an
-    estate in a subdirectory, the repository's CODEOWNERS files that are plain files come too, as GitHub reads them.
+    estate in a subdirectory, the repository's plain CODEOWNERS and Stringline workflow files come too.
     """
     path, files = pin["path"], []
     for record in git(repo, "ls-tree", "-r", "-z", "--full-tree", pin["rev"]).split(b"\0")[:-1]:
@@ -567,7 +568,7 @@ def extract(repo, pin, tree):
         if mode == "120000" and (inside or name == path or path.startswith(f"{name}/")):
             raise Invalid(f"{shown(name, 'path')} is a symlink; sync follows no links", code="SL-SYNC-002")
         if not inside:
-            if name in OWNER_FILES and mode in ("100644", "100755"):
+            if name in (*OWNER_FILES, WORKFLOW) and mode in ("100644", "100755"):
                 files.append((name, sha))
             continue
         if kind != "blob":
@@ -644,8 +645,7 @@ def derive(alias, pin, clone=None, majors=frozenset()):
         here = Path.cwd()
         os.chdir(estate)
         try:
-            # The extracted tree holds the estate and the repository's CODEOWNERS files alone. Declarations read the
-            # estate; the ownership check reads the owner file GitHub would, also above an estate in a subdirectory.
+            # Declarations read the estate; the ownership check also sees the owner file and workflow above it.
             found, _, _, export = check_estate(None, read=confined(estate), any_release=True,
                                                prefix="" if pin["path"] == "." else f"{pin['path']}/",
                                                read_owners=confined(tree))
@@ -657,14 +657,29 @@ def derive(alias, pin, clone=None, majors=frozenset()):
                 for key, fact in definition.get("majors", {}).items() if (id_, key) in majors}
         finally:
             os.chdir(here)
+    up = "../" * len(Path(pin["path"]).parts)
+    controls = {*CONTROL_FILES, *OWNER_FILES, *(f"{up}{name}" for name in (*OWNER_FILES, WORKFLOW))}
+
+    def location(d):
+        if not d.file:
+            return ""
+        name = d.file if d.code == "SL-OWN-004" and d.file in controls else shown(d.file, "file")
+        return f" in {name}"
+
+    # Forward the finding's code and location without echoing the pinned estate's diagnostic text.
+    warnings = [Diagnostic(d.code, f"{alias}: {describe(pin)}: declared owner is not among the code owners{location(d)}",
+                           "stringline.yaml", severity="warning")
+                for d in found if d.code == "SL-OWN-005"]
     if errors:
-        return None, {}, [Diagnostic("SL-SYNC-003", f"{alias}: {describe(pin)} does not check clean, so it has no "
-                                     f"export: {d.code}" + (f" in {shown(d.file, 'file')}" if d.file else "") +
-                                     ("; label it none, indirect or direct in the estate, then pin that commit and sync"
-                                      if d.code in ("SL-CON-005", "SL-EVT-015") else ""),
-                                     "stringline.yaml") for d in errors]
+        return None, {}, warnings + [
+            Diagnostic("SL-SYNC-003", f"{alias}: {describe(pin)} does not check clean, so it has no export: "
+                       f"{d.code}{location(d)}" +
+                       ("; label it none, indirect or direct in the estate, then pin that commit and sync"
+                        if d.code in ("SL-CON-005", "SL-EVT-015") else ""),
+                       "stringline.yaml")
+            for d in errors]
     # As the lock will read it back.
-    return json.loads(dumps(pin | {"committed": committed} | export)), schemas, []
+    return json.loads(dumps(pin | {"committed": committed} | export)), schemas, warnings
 
 
 def schema_file(schema):
@@ -845,12 +860,13 @@ def sync(settings, check_only=False, clones=None):
     for alias, pin in pins.items():
         majors = {(use["event"], str(use["major"])) for use in uses if "event" in use}
         entry, schemas, problems = derive(alias, pin, clones.get(alias), majors)
-        if not problems:
-            entry, written, problems = scope(settings, uses, pin, entry, schemas)
+        if entry is not None:
+            entry, written, scope_problems = scope(settings, uses, pin, entry, schemas)
+            problems += scope_problems
             files |= written
         found += problems
         staged[alias] = entry
-    if found:
+    if any(d.severity == "error" for d in found):
         return found, []
     for alias, entry in staged.items():
         old = locked.get(alias)
@@ -871,13 +887,13 @@ def sync(settings, check_only=False, clones=None):
     # Fetching takes a while: a link or special file put in place meanwhile is refused as one that stood before.
     problems = obstacles(files)
     if problems:
-        return problems, []
+        return found + problems, []
     text = dumps({"format": FORMAT, "external": staged}).encode()
     # Files are compared even where the lock is as sync writes it.
     changed = {path: data for path, data in files.items() if contents(path) != data}
     extra = [path for path in below(EVENTS) if path not in files]
     if check_only:
-        if contents(LOCK) != text and not found:
+        if contents(LOCK) != text and not any(d.severity == "error" for d in found):
             # Key order, spacing or escapes: --check passes only where sync would write nothing.
             found.append(Diagnostic("SL-SYNC-004", "is not in the form sync writes; run `stringline sync`", str(LOCK)))
         found += [Diagnostic("SL-SYNC-004", ("is missing" if not os.path.lexists(path) else "cannot be read"
@@ -901,8 +917,8 @@ def sync(settings, check_only=False, clones=None):
             replace(LOCK, text)
             lines.append(f"sync: wrote {LOCK}")
     except Invalid as error:
-        return [Diagnostic(error.code, str(error), error.file)], lines
+        return found + [Diagnostic(error.code, str(error), error.file)], lines
     except OSError as error:
-        return [Diagnostic("SL-LOCK-007", f"cannot be {'removed' if at in extra else 'written'}: {reason(error)}; fix it "
+        return found + [Diagnostic("SL-LOCK-007", f"cannot be {'removed' if at in extra else 'written'}: {reason(error)}; fix it "
                            "and run `stringline sync`", shown(str(at), "file"))], lines
-    return [], lines
+    return found, lines

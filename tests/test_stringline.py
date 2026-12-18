@@ -2141,6 +2141,7 @@ class Estate(unittest.TestCase):
         contract.parent.mkdir(parents=True, exist_ok=True)
         manifest = self.estate / "stringline.yaml"
         manifest.write_text(manifest.read_text().replace('org: ""', "org: acme"))
+        (self.estate / "CODEOWNERS").write_text("* @acme/core\n")
 
         def write(columns):
             contract.write_text(yaml.safe_dump({"domain": "shop", "name": "orders", "id": "dataset:shop/orders",
@@ -2182,6 +2183,7 @@ class Estate(unittest.TestCase):
         contract.parent.mkdir(parents=True, exist_ok=True)
         manifest = self.estate / "stringline.yaml"
         manifest.write_text(manifest.read_text().replace('org: ""', "org: acme"))
+        (self.estate / "CODEOWNERS").write_text("* @acme/core\n")
         fixed = yaml.safe_dump({
             "domain": "shop", "name": "orders", "id": "dataset:shop/orders",
             "schema": [{"name": "orders", "properties": [
@@ -3035,14 +3037,14 @@ class Estate(unittest.TestCase):
                 self.assertNotIn("SL-CLI-002", result.stderr)
                 self.assertIn(dangling, result.stderr)
 
-    def test_codeowners_skip_files_that_own_nothing(self):
-        # An org catalog of groups owns nothing, so the rule CODEOWNERS gives it stands as written.
+    def test_codeowners_allow_any_reviewer_for_a_catalog_of_groups(self):
+        # An org catalog of groups needs coverage and has no spec.owner to compare.
         manifest = self.estate / "stringline.yaml"
         manifest.write_text(manifest.read_text().replace('org: ""', "org: acme"))
         (self.estate / "org/catalog-info.yaml").write_text(
             "apiVersion: backstage.io/v1alpha1\nkind: Group\nmetadata: {namespace: default, name: core}\n"
             "spec: {type: team, children: []}\n")
-        (self.estate / "CODEOWNERS").write_text("/org/catalog-info.yaml @acme/core\n")
+        (self.estate / "CODEOWNERS").write_text("* @acme/core\n")
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -4047,10 +4049,11 @@ class Estate(unittest.TestCase):
         shutil.copytree(EXAMPLE, repo / "data", dirs_exist_ok=True)
         rules = (repo / "data/CODEOWNERS").read_text().replace("\n/", "\n/data/").replace("/org/", "/data/org/", 1)
         (repo / "data/CODEOWNERS").unlink()
-        (repo / ".github/CODEOWNERS").write_text("/src/**/*.ts @acme/web\n" + rules)
+        (repo / ".github/CODEOWNERS").write_text("/src/**/*.ts @acme/web\n/.github/ @acme/commerce\n" + rules)
         result = cli("check", "repo/data", cwd=self.tmp)
         self.assertEqual(result.returncode, 0, result.stderr)
-        (repo / ".github/CODEOWNERS").write_text(rules.replace("/data/services/", "/services/"))
+        (repo / ".github/CODEOWNERS").write_text("/.github/ @acme/commerce\n/data/services/ @acme/other\n"
+                                                 + rules.replace("/data/services/", "/services/"))
         self.assertEqual(self.errors(cli("check", "repo/data", cwd=self.tmp)), [
             "services/commerce.checkout/catalog-info.yaml: CODEOWNERS expected @acme/commerce"])
 
@@ -4634,13 +4637,13 @@ class Link(unittest.TestCase):
         rules = (mono / "hubs/data/CODEOWNERS").read_text().replace("/", "/hubs/data/", 1).replace("\n/", "\n/hubs/data/")
         (mono / "hubs/data/CODEOWNERS").unlink()
         (mono / ".github").mkdir()
-        (mono / ".github/CODEOWNERS").write_text("/src/ @acme/web\n" + rules)
+        (mono / ".github/CODEOWNERS").write_text("/src/ @acme/web\n/.github/CODEOWNERS @acme/commerce\n" + rules)
         self.link(estate={"url": mono.as_uri(), "rev": commit(mono), "path": "hubs/data"})
         result = self.sync()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.kept = self.state()
         # The rules GitHub reads decide, a rule for a directory above the estate included.
-        (mono / ".github/CODEOWNERS").write_text(rules + "/hubs/ @acme/other\n")
+        (mono / ".github/CODEOWNERS").write_text("/.github/CODEOWNERS @acme/commerce\n" + rules + "/hubs/ @acme/other\n")
         self.link(estate={"url": mono.as_uri(), "rev": commit(mono, "other"), "path": "hubs/data"})
         self.assertKeeps(self.sync(), "SL-SYNC-003", "does not check clean, so it has no export: SL-OWN-002 in "
                          "org/catalog-info.yaml")

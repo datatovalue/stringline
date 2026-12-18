@@ -32,6 +32,8 @@ CODES = {
     "SL-OWN-001": "a CODEOWNERS pattern is not supported",
     "SL-OWN-002": "CODEOWNERS differs from the catalog owners",
     "SL-OWN-003": "a group or user is outside the default namespace",
+    "SL-OWN-004": "a declaration or control file has no code owner",
+    "SL-OWN-005": "a declared owner is not among the code owners",
     "SL-CAT-001": "a service directory does not match its namespace and name",
     "SL-CAT-002": "an entity kind is in the wrong catalog file",
     "SL-CAT-003": "an OpenAPI API does not point to ./openapi.yaml",

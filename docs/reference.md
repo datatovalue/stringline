@@ -345,6 +345,20 @@ at the repository root: `/data/services/shop.checkout/`. The repository lookup o
 `.github/CODEOWNERS`, `CODEOWNERS`, then `docs/CODEOWNERS`. If the repository
 has none, it reads the estate's own.
 
+Once `org` is set, every visible file under a layer folder and every
+existing estate control file needs a code owner. The control files are
+`Makefile`, `estate.mk`, `stringline.yaml`, `AGENTS.md`,
+`requirements-stringline.txt`, the effective `CODEOWNERS` file, and
+`.github/workflows/stringline.yml` at the repository root or in the estate.
+A single fallback such as `* @acme/platform` covers them all. For a
+non-catalog declaration with an explicit owner, `SL-OWN-005` warns when
+that owner is absent from the effective rule. Sync runs these checks on
+the pinned estate commit.
+
+Require code-owner review in the branch ruleset so a matching owner must
+approve a change before it can merge. Give the named reviewers write access
+to the repository. See [GitHub's CODEOWNERS documentation](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners).
+
 ## Naming
 
 - An event is `<entity>.<action>`. The action is a past-tense verb, and the
@@ -688,6 +702,8 @@ A released code keeps its meaning.
 | `SL-OWN-001` | a CODEOWNERS pattern is not supported |
 | `SL-OWN-002` | CODEOWNERS differs from the catalog owners |
 | `SL-OWN-003` | a group or user is outside the default namespace |
+| `SL-OWN-004` | a declaration or control file has no code owner (error) |
+| `SL-OWN-005` | a declared owner is not among the code owners (warning) |
 | `SL-CAT-001` | a service directory does not match its namespace and name |
 | `SL-CAT-002` | an entity kind is in the wrong catalog file |
 | `SL-CAT-003` | an OpenAPI API does not point to ./openapi.yaml |

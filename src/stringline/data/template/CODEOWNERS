@@ -1,3 +1,6 @@
-# One rule per line: an anchored file (/org/catalog-info.yaml), a directory (/services/x/) or the fallback *.
-# stringline check requires the owners of each Backstage catalog file to match the spec.owner values in it: @<org>/<group>
-# for a group, @<login> for a user. A file that declares only groups and users is not checked.
+# Give every declaration and control file a code owner before setting org in stringline.yaml.
+# Replace the example team below with one that can review this repository, then uncomment the rule.
+# * @acme/platform
+#
+# The owners of each Backstage catalog file must match its spec.owner values: @<org>/<group> for a group,
+# @<login> for a user. Add anchored file or directory rules after the fallback when the catalog needs other owners.

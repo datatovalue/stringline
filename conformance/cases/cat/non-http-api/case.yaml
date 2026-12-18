@@ -13,8 +13,7 @@ files:
       definition: {$text: ./pricing.proto}
   services/commerce.pricing/pricing.proto: 'syntax = "proto3";'
   CODEOWNERS: |
-    /org/catalog-info.yaml @acme/commerce
-    /services/ @acme/commerce
+    * @acme/commerce
 expect:
   exit: 0
   diagnostics: []

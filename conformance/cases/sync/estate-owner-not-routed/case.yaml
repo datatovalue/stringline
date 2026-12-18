@@ -1,0 +1,19 @@
+description: Sync reports owner routing differences and still writes the lock.
+base: empty
+estate:
+  CODEOWNERS: |
+    * @acme/commerce
+    /events/commerce/order.placed.v1.schema.yaml @acme/platform
+command: sync
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@@ESTATE_REV@
+    uses: [{event: event:commerce/order.placed, major: 1}]
+expect:
+  exit: 0
+  diagnostics:
+    - {code: SL-OWN-005, severity: warning, path: stringline.yaml, contains: events/commerce/order.placed.v1.schema.yaml}
+  files:
+    stringline.lock.json:
+      contains: ['"event:commerce/order.placed"']

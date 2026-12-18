@@ -5,3 +5,8 @@
 /contracts/commerce/ @acme/commerce
 /semantic/ @acme/commerce
 /policies/ @acme/commerce
+/sinks/ @acme/commerce
+/AGENTS.md @acme/commerce
+/CODEOWNERS @acme/commerce
+/Makefile @acme/commerce
+/stringline.yaml @acme/commerce

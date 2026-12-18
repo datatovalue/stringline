@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require code owners for estate declarations and control files. Warn when a
+  declaration's owner is absent from its review rule. Sync checks both against
+  the pinned estate commit.
 - Accept hyphenated GitHub team slugs in group IDs and owner references.
 - Report malformed ODCS server entries at their field path. Set
   `STRINGLINE_DEBUG=1` to get tracebacks for unexpected failures.

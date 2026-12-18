@@ -3,8 +3,8 @@ base: empty
 command: check hubs/data
 files:
   CODEOWNERS: |
+    * @acme/ops
     /other/** @acme/other
-    /hubs/data/org/ @acme/ops
   hubs/data/stringline.yaml: |
     stringline: "0.1"
     org: acme

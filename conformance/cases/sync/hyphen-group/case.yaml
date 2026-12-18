@@ -1,6 +1,7 @@
 description: Sync accepts a hyphenated group owner and records its slug in the dataset lock entry.
 base: empty
 estate:
+  hub/CODEOWNERS: "* @acme/data-platform"
   hub/stringline.yaml: |
     stringline: "0.1"
     org: acme
