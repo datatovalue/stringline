@@ -63,7 +63,7 @@ def has_history():
         raise Invalid(f"cannot read Git history: {reason}", code="SL-GIT-003") from None
 
 
-def merge_base(ref):
+def merge_base(ref, *, note_clean=True):
     """Return the commit to diff against, or None outside Git or on an unborn branch, and the notes on it."""
     if not has_history():
         if ref != "HEAD":
@@ -83,7 +83,7 @@ def merge_base(ref):
     if not listed:
         return base, [Diagnostic("SL-GIT-002", f"{ref} has no {prefix}stringline.yaml; breaking-change checks compare nothing",
                                  severity="note")]
-    if base == git("rev-parse", "HEAD").strip():
+    if note_clean and base == git("rev-parse", "HEAD").strip():
         # Git can warn about an unreadable directory while reporting a successful, empty status.
         status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=normal", "--", "."],
                                 capture_output=True, check=True, env=os.environ | {"LC_ALL": "C"})
@@ -393,7 +393,8 @@ def run(argv):
         diagnostics, index = federation.index(settings)
         emit(output(argv), pin_notes + diagnostics, index)
         return int(any(d.severity == "error" for d in diagnostics))
-    base, notes = merge_base("HEAD" if args.command == "export" else args.base)
+    # Export validates the working estate and reports unreadable destinations at the typed path.
+    base, notes = merge_base("HEAD", note_clean=False) if args.command == "export" else merge_base(args.base)
     diagnostics, index, cedar, estate = check(base, reviewed=os.getenv("SCHEMA_CHANGE_REVIEWED") == "1",
                                                parsed=(settings, problem))
     diagnostics = notes + diagnostics
