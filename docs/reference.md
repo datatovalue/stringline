@@ -338,8 +338,9 @@ target kind.
 values in it. A rule is an anchored file (`/org/catalog-info.yaml`), a
 directory (`/services/shop.checkout/`) or the fallback `*`; as on GitHub, the
 last rule that matches a file names its owners. Any other pattern, such as
-one with `**`, fails with `SL-OWN-001` unless it is anchored outside the estate and cannot apply to it. A catalog file that declares only
-groups and users owns nothing and is not compared. For an estate in a
+one with `**`, fails with `SL-OWN-001` unless it cannot reach the estate or
+its repository-level control files. A catalog file that declares only
+groups and users has no `spec.owner` values to compare. For an estate in a
 subdirectory, `check` reads the repository's `CODEOWNERS`, where a rule starts
 at the repository root: `/data/services/shop.checkout/`. The repository lookup order is
 `.github/CODEOWNERS`, `CODEOWNERS`, then `docs/CODEOWNERS`. If the repository
