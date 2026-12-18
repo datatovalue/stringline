@@ -2,7 +2,7 @@ description: An organization must be a GitHub handle.
 base: minimal
 files:
   stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     org: a_b
     external: {}
 expect:

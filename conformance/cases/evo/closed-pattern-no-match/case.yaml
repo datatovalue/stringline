@@ -1,0 +1,11 @@
+description: A property added to a closed object is compatible without review when no patternProperties pattern matches its name.
+base: commerce
+history:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: base.schema.yaml
+files:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: order.placed.v1.schema.yaml
+expect:
+  exit: 0
+  diagnostics: []

@@ -263,13 +263,23 @@ def enum_key(value):
     return value
 
 
-def compatibility(old, new, where, report, reviewed):
+def ordered(keys):
+    """keys sorted. YAML reads an unquoted key such as on or 1 as another type, which SL-EVT-007 reports; where such
+    keys do not compare with the others, strings come first, then the rest by their text."""
+    try:
+        return sorted(keys)
+    except TypeError:
+        return sorted(keys, key=lambda key: (not isinstance(key, str), str(key)))
+
+
+def compatibility(old, new, where, report, reviewed, loosening=True):
     """Report what breaks payloads valid under old; consumer-visible loosening needs the review label.
 
-    where is the schema pointer, "" at the root; report(where, message, review=False) gets each change.
+    where is the schema pointer, "" at the root; report(where, message, review=False) gets each change. loosening=False
+    leaves out each change that only accepts more or lowers x-personal-data, and keeps those that may reject a value.
     """
     def review(change):
-        if not reviewed:
+        if not reviewed and loosening:
             report(where, f"{change} requires schema-change-reviewed", True)
 
     before = old.get("x-personal-data", "none") if isinstance(old, dict) else "none"
@@ -314,7 +324,7 @@ def compatibility(old, new, where, report, reviewed):
         a, b = [{enum_key(v) for v in values or []} for values in (before, after)]
         if before is None or a - b:
             report(where, "removed enum values or introduced enum")
-        if before is not None and b - a and not reviewed:
+        if before is not None and b - a and not reviewed and loosening:
             report(where, "added enum values require schema-change-reviewed", True)
     elif before is not None:
         review("removed enum")
@@ -327,21 +337,26 @@ def compatibility(old, new, where, report, reviewed):
             report(where, f"tightened {key} ({before} -> {after})")
         elif after != before:
             review(f"removed {key}" if key not in new else f"loosened {key} ({before} -> {after})")
-    for name in sorted(prior.keys() - current.keys()):
+    for name in ordered(prior.keys() - current.keys()):
         report(where, f"removed property {name}")
-    if not reviewed and old.get("additionalProperties", True) is not False:
-        for name in sorted(current.keys() - prior.keys()):
-            report(where, f"property {name} added to an open object requires schema-change-reviewed", True)
-    for name in sorted(prior.keys() & current.keys()):
-        compatibility(prior[name], current[name], f"{where}/properties/{escaped(name)}", report, reviewed)
+    if not reviewed:
+        for name in ordered(current.keys() - prior.keys()):
+            if old.get("additionalProperties", True) is not False:
+                report(where, f"property {name} added to an open object requires schema-change-reviewed", True)
+            elif pattern_rejects(old, new, name):
+                # No pattern is quoted: a sink diagnostic may print no text but a plain name.
+                report(where, f"property {name} added to a closed object whose patternProperties admitted it "
+                       "requires schema-change-reviewed", True)
+    for name in ordered(prior.keys() & current.keys()):
+        compatibility(prior[name], current[name], f"{where}/properties/{escaped(name)}", report, reviewed, loosening)
     for key in ("items", "additionalProperties"):
         if key in old and key not in new and narrows(key, new):
             report(where, f"removed {key}; compatibility is not established")
         elif key in old or key in new:
-            compatibility(old.get(key, True), new.get(key, True), f"{where}/{key}", report, reviewed)
+            compatibility(old.get(key, True), new.get(key, True), f"{where}/{key}", report, reviewed, loosening)
     checked = set(MINIMUMS + MAXIMUMS) | {"type", "required", "enum", "properties", "items", "additionalProperties"}
-    for keyword in sorted((old.keys() | new.keys()) - checked - ANNOTATIONS):
-        if keyword.startswith("x-"):
+    for keyword in ordered((old.keys() | new.keys()) - checked - ANNOTATIONS):
+        if str(keyword).startswith("x-"):
             continue
         if keyword not in new and not narrows(keyword, new):
             # format, pattern, const and the other assertions only accept more once removed.
@@ -350,6 +365,25 @@ def compatibility(old, new, where, report, reviewed):
             report(where, f"removed {keyword}; compatibility is not established")
         elif keyword not in old or not same(old[keyword], new[keyword]):
             report(where, f"changed {keyword}; compatibility is not established")
+
+
+def pattern_rejects(old, new, name):
+    """Whether the property name that new adds to old, a closed object, may reject a value of the key that old's
+    patternProperties admitted. They match keys as jsonschema does, so only a string. No payload held the key where no
+    pattern matched or one was false. Each pattern that matched applied, so one from which compatibility() finds no
+    change suffices. Where new keeps every such pattern as it was, they still apply beside the property: a change that
+    only accepts more, or lowers x-personal-data, takes nothing away there."""
+    matched = {pattern: admitted for pattern, admitted in old.get("patternProperties", {}).items()
+               if isinstance(name, str) and re.search(pattern, name)}
+    now = new.get("patternProperties", {})
+    kept = all(pattern in now and same(now[pattern], admitted) for pattern, admitted in matched.items())
+    for admitted in matched.values():
+        changes = []
+        compatibility(admitted, new["properties"][name], "", lambda *change: changes.append(change), False,
+                      loosening=not kept)
+        if admitted is False or not changes:
+            return False
+    return bool(matched)
 
 
 def bound(schema, key):
