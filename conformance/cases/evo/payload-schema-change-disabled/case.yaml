@@ -9,7 +9,7 @@ history:
     {"order_id": "ord_1", "customer_id": "cus_1", "currency": "EUR", "net_minor": 100, "tax_minor": 0, "shipping_minor": 0, "placed_at": "2026-01-01T00:00:00Z", "items": [{"sku": "s", "name": "n", "quantity": 1, "unit_net_minor": 100}]}
   sinks/fixtures/off/basic/expected.json: '{"order_id": "ord_1"}'
   sinks/off.yaml: |
-    sink: off
+    sink: "off"
     enabled: false
     name_transform: explicit
     events: [event:commerce/order.placed]
@@ -29,3 +29,4 @@ expect:
   exit: 0
   diagnostics:
     - {code: SL-EVO-007, path: sinks/schemas/off.order.schema.yaml, severity: warning}
+  absent: [SL-SNK-001]

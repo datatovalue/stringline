@@ -46,6 +46,11 @@ files:
 expect:
   exit: 1
   diagnostics:
+  - code: SL-EVO-009
+    severity: note
+    path: sinks/bigquery.yaml
+    field: mappings[0].fields
+    contains: accepted by schema-change-reviewed
   - code: SL-SNK-016
     path: sinks/bigquery.yaml
     field: mappings[0].fields[5]

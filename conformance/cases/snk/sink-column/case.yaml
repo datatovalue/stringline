@@ -20,6 +20,11 @@ files:
 expect:
   exit: 1
   diagnostics:
+  - code: SL-EVO-009
+    severity: note
+    path: sinks/crm.yaml
+    field: mappings[0].fields
+    contains: accepted by schema-change-reviewed
   - code: SL-SNK-014
     path: sinks/crm.yaml
     field: mappings[0].fields[5]

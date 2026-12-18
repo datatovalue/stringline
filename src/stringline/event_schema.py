@@ -272,14 +272,14 @@ def ordered(keys):
         return sorted(keys, key=lambda key: (not isinstance(key, str), str(key)))
 
 
-def compatibility(old, new, where, report, reviewed, loosening=True):
+def compatibility(old, new, where, report, *, loosening=True):
     """Report what breaks payloads valid under old; consumer-visible loosening needs the review label.
 
     where is the schema pointer, "" at the root; report(where, message, review=False) gets each change. loosening=False
     leaves out each change that only accepts more or lowers x-personal-data, and keeps those that may reject a value.
     """
     def review(change):
-        if not reviewed and loosening:
+        if loosening:
             report(where, f"{change} requires schema-change-reviewed", True)
 
     before = old.get("x-personal-data", "none") if isinstance(old, dict) else "none"
@@ -324,7 +324,7 @@ def compatibility(old, new, where, report, reviewed, loosening=True):
         a, b = [{enum_key(v) for v in values or []} for values in (before, after)]
         if before is None or a - b:
             report(where, "removed enum values or introduced enum")
-        if before is not None and b - a and not reviewed and loosening:
+        if before is not None and b - a and loosening:
             report(where, "added enum values require schema-change-reviewed", True)
     elif before is not None:
         review("removed enum")
@@ -339,21 +339,20 @@ def compatibility(old, new, where, report, reviewed, loosening=True):
             review(f"removed {key}" if key not in new else f"loosened {key} ({before} -> {after})")
     for name in ordered(prior.keys() - current.keys()):
         report(where, f"removed property {name}")
-    if not reviewed:
-        for name in ordered(current.keys() - prior.keys()):
-            if old.get("additionalProperties", True) is not False:
-                report(where, f"property {name} added to an open object requires schema-change-reviewed", True)
-            elif pattern_rejects(old, new, name):
-                # No pattern is quoted: a sink diagnostic may print no text but a plain name.
-                report(where, f"property {name} added to a closed object whose patternProperties admitted it "
-                       "requires schema-change-reviewed", True)
+    for name in ordered(current.keys() - prior.keys()):
+        if old.get("additionalProperties", True) is not False:
+            report(where, f"property {name} added to an open object requires schema-change-reviewed", True)
+        elif pattern_rejects(old, new, name):
+            # No pattern is quoted: a sink diagnostic may print no text but a plain name.
+            report(where, f"property {name} added to a closed object whose patternProperties admitted it "
+                   "requires schema-change-reviewed", True)
     for name in ordered(prior.keys() & current.keys()):
-        compatibility(prior[name], current[name], f"{where}/properties/{escaped(name)}", report, reviewed, loosening)
+        compatibility(prior[name], current[name], f"{where}/properties/{escaped(name)}", report, loosening=loosening)
     for key in ("items", "additionalProperties"):
         if key in old and key not in new and narrows(key, new):
             report(where, f"removed {key}; compatibility is not established")
         elif key in old or key in new:
-            compatibility(old.get(key, True), new.get(key, True), f"{where}/{key}", report, reviewed, loosening)
+            compatibility(old.get(key, True), new.get(key, True), f"{where}/{key}", report, loosening=loosening)
     checked = set(MINIMUMS + MAXIMUMS) | {"type", "required", "enum", "properties", "items", "additionalProperties"}
     for keyword in ordered((old.keys() | new.keys()) - checked - ANNOTATIONS):
         if str(keyword).startswith("x-"):
@@ -379,7 +378,7 @@ def pattern_rejects(old, new, name):
     kept = all(pattern in now and same(now[pattern], admitted) for pattern, admitted in matched.items())
     for admitted in matched.values():
         changes = []
-        compatibility(admitted, new["properties"][name], "", lambda *change: changes.append(change), False,
+        compatibility(admitted, new["properties"][name], "", lambda *change: changes.append(change),
                       loosening=not kept)
         if admitted is False or not changes:
             return False
