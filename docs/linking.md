@@ -122,13 +122,9 @@ the JSON it prints. Run `make producer` from the Stringline checkout.
 
 ## Test a dataset
 
-Where you have warehouse access, install datacontract-cli with the adapter
-for your server and configure its credentials. Run the contract test against
-the server named in the synced contract:
-
-```sh
-datacontract test --server warehouse stringline/contracts/shop/orders.odcs.yaml
-```
+Where you have warehouse access, follow the [warehouse test recipe](recipes.md#test-against-a-warehouse)
+to run the pinned contract tool against the server named in the synced
+contract.
 
 The test reads the warehouse. Offline `stringline check` verifies the
 contract file's SHA-256 against the lock.
