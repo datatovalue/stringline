@@ -221,6 +221,14 @@ workflow templates. `stringline version` prints the release.
 
 `stringline init` writes a `Makefile`. CI runs the same targets.
 
+`stringline install-tools` downloads Cedar, oasdiff and Vacuum into
+`~/.local/bin`. It verifies each release archive's SHA-256 before
+installing any binaries. The binaries are available for Linux and macOS
+on x86-64 and ARM64.
+
+The Python tools run through `uvx` with every dependency version pinned,
+without hash enforcement.
+
 | Target | Does |
 | --- | --- |
 | `make check` | `stringline check --full`, then the estate's own checks |

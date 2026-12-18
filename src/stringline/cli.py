@@ -16,11 +16,12 @@ from . import __version__, agents, federation
 from .checker import HANDLE, PIN, WORKFLOW, cedar_entities, check, from_disk, git, read_manifest, visible
 from .full import full_check, semantic_reader
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
+from .tools import install_tools
 
 TOKENS = {"@STRINGLINE_VERSION@": __version__, "@STRINGLINE_PIN@": PIN}
 # Variables that point Git at a repository; with one set, "not a git repository" means Git cannot read it.
 GIT_OVERRIDES = {"GIT_DIR", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_WORK_TREE"}
-COMMANDS = ("check", "index", "sync", "export", "init", "agents", "data-dir", "version")
+COMMANDS = ("check", "index", "sync", "export", "init", "agents", "install-tools", "data-dir", "version")
 # The owner in a GitHub remote: scp-like git@github.com:OWNER/REPO, or an https or ssh URL, credentials and a port
 # allowed. A port is no owner, and an owner needs a repository after it.
 GITHUB_OWNER = re.compile(r"(?:[^/@:]+@(?ai:github\.com):|(?:https|ssh)://(?:[^/@]+@)?(?ai:github\.com)(?::[0-9]+)?/)"
@@ -112,6 +113,8 @@ def template(source, target, relative=Path()):
 
 def rendered(item, org="", directory="."):
     text = item.read_text(encoding="utf-8")
+    if "@UV_VERSION@" in text:
+        text = text.replace("@UV_VERSION@", (data_dir() / "uv-version.txt").read_text(encoding="utf-8").strip())
     # The directory stands in a double-quoted YAML string, which takes JSON's escapes.
     for token, value in (TOKENS | {"@STRINGLINE_ORG@": org, "@STRINGLINE_DIR@": json.dumps(directory)[1:-1]}).items():
         text = text.replace(token, value)
@@ -277,10 +280,11 @@ def parse(argv):
                          help="with --repo, write the AGENTS.md block alone, for a repository that ships its own skills")
     install.add_argument("--check", action="store_true",
                          help="change nothing; exit 1 if the skill or block is missing or differs from this release")
+    commands.add_parser("install-tools", allow_abbrev=False, help="download and verify the pinned validator binaries")
     commands.add_parser("data-dir", allow_abbrev=False, help="print the packaged meta-schemas and vendored schemas directory")
     commands.add_parser("version", allow_abbrev=False, help="print the Stringline version")
     args = parser.parse_args(argv)
-    if "root" in args and args.command in {"init", "agents", "data-dir", "version"}:
+    if "root" in args and args.command in {"init", "agents", "install-tools", "data-dir", "version"}:
         parser.error(f"--root does not apply to {args.command}")
     if args.command == "agents":
         for flag, given in (("--estate", args.estate is not None), ("--no-skill", not args.skill_files)):
@@ -332,6 +336,9 @@ def run(argv):
         return 0
     if args.command == "data-dir":
         print(data_dir())
+        return 0
+    if args.command == "install-tools":
+        install_tools()
         return 0
     if args.command == "init":
         init(args.dir, args.org)

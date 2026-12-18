@@ -13,8 +13,8 @@ from . import agents
 from .checker import from_disk, git, hidden
 from .diagnostics import Diagnostic, Invalid, git_failure, reason
 from .federation import read_file
+from .tools import binary_command
 
-DATACONTRACT = ["uvx", "--from", "datacontract-cli@1.2.12", "datacontract"]
 OUTPUT_LIMIT = 64 * 1024
 
 
@@ -177,13 +177,18 @@ def tool_command(override, default):
 
 def full_check(base, data, documents):
     diagnostics, summaries, missing = [], [], set()
+    datacontract = (data / "datacontract-requirements.in").read_text(encoding="utf-8").strip()
+    uvx = ["uvx", "--isolated", "--python", ">=3.12"]
     for name, tool, default, calls in (
-        ("vacuum", "VACUUM", ["vacuum"], vacuum(data)),
-        ("oasdiff breaking", "OASDIFF", ["oasdiff"], breaking(base, "services")),
-        ("datacontract breaking", "DATACONTRACT", DATACONTRACT, breaking(base, "contracts")),
-        ("ossie", "OSSIE", ["uv", "run", "--no-project", "--with-requirements", data / "ossie-requirements.txt", "python"], semantic(data, documents)),
-        ("cedar validate", "CEDAR", ["cedar"], cedar("validate")),
-        ("cedar format", "CEDAR", ["cedar"], cedar("format")),
+        ("vacuum", "VACUUM", binary_command("vacuum"), vacuum(data)),
+        ("oasdiff breaking", "OASDIFF", binary_command("oasdiff"), breaking(base, "services")),
+        ("datacontract breaking", "DATACONTRACT",
+         [*uvx, "-c", data / "datacontract-requirements.txt", "--from", datacontract, "datacontract"],
+         breaking(base, "contracts")),
+        ("ossie", "OSSIE", [*uvx, "--with-requirements", data / "ossie-requirements.txt", "python"],
+         semantic(data, documents)),
+        ("cedar validate", "CEDAR", binary_command("cedar"), cedar("validate")),
+        ("cedar format", "CEDAR", binary_command("cedar"), cedar("format")),
     ):
         if tool in missing:
             continue

@@ -16,6 +16,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest import mock
@@ -431,8 +432,8 @@ class Estate(unittest.TestCase):
 
     def test_init_pins_this_release_and_checks_clean(self):
         self.assertIn(f'stringline: "{PIN}"\n', (self.estate / "stringline.yaml").read_text())
-        self.assertIn(f"STRINGLINE_SOURCE ?= git+https://github.com/datatovalue/stringline@v{stringline.__version__}\n",
-                      (self.estate / "Makefile").read_text())
+        self.assertEqual((self.estate / "requirements-stringline.txt").read_text(),
+                         f"stringline=={stringline.__version__}\n")
         self.assertTrue((self.estate / ".github/workflows/stringline.yml").is_file())
         layers = {"org", "services", "events", "contracts"}
         self.assertEqual({path.name for path in self.estate.iterdir() if path.is_dir() and not path.name.startswith(".")},
@@ -780,7 +781,7 @@ class Estate(unittest.TestCase):
         self.assertEqual(plain.stdout, self.make("-n", "check", env=env).stdout)
         result = self.make("check", env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('--from "git+https://github.com/datatovalue/stringline@v',
+        self.assertIn('--from "stringline==',
                       self.make("-n", "install-stringline", env=env).stdout)
         # estate.mk sets a default and adds a target that check runs; its own target never becomes the default.
         (self.estate / "estate.mk").write_text(
@@ -1958,20 +1959,54 @@ class Estate(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("cedar format exited 1: format-output", result.stderr)
 
-    def test_install_oasdiff_takes_the_pinned_release_binary(self):
-        # CI installs oasdiff as Cedar: a release archive checked against its pinned SHA-256, with no Go toolchain.
-        fake = self.tmp / "fake"
-        script(fake / "curl", '#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\n'
-               'printf tampered > "$2"; printf %s "$3" > "$(dirname "$0")/url"\n')
-        result = self.make("-f", str(files("stringline") / "data/install.mk"), "install-oasdiff", f"OASDIFF_DIR={self.tmp / 'bin'}",
-                           env={"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"})
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertFalse((self.tmp / "bin/oasdiff").exists())
-        self.assertRegex((fake / "url").read_text(), r"^https://github\.com/oasdiff/oasdiff/releases/download/"
-                         r"v1\.43\.0/oasdiff_1\.43\.0_(darwin_all|linux_amd64|linux_arm64)\.tar\.gz$")
-        workflow = (files("stringline") / "data/template/.github/workflows/stringline.yml").read_text()
-        self.assertNotIn("go env", workflow)
-        self.assertNotIn("$(Q)go install", (self.estate / "Makefile").read_text())
+    def test_install_tools_rejects_a_wrong_digest(self):
+        dest = self.tmp / "bin"
+        script(dest / "cedar", "#!/bin/sh\necho existing\n")
+        before = snapshot(dest)
+        stderr = io.StringIO()
+        with (mock.patch.dict(os.environ, {f"{tool}_DIR": str(dest) for tool in ("CEDAR", "OASDIFF", "VACUUM")}),
+              mock.patch("platform.system", return_value="Linux"),
+              mock.patch("platform.machine", return_value="x86_64"),
+              mock.patch("urllib.request.urlopen", return_value=io.BytesIO(b"tampered")) as download,
+              contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as result):
+            main(["install-tools"])
+        self.assertEqual(result.exception.code, 1, stderr.getvalue())
+        self.assertIn("SL-TOOL-002", stderr.getvalue())
+        self.assertIn("SHA-256 mismatch", stderr.getvalue())
+        download.assert_called_once_with(
+            "https://github.com/cedar-policy/cedar/releases/download/cedar-policy-cli-v4.15.0/"
+            "cedar-policy-cli-x86_64-unknown-linux-gnu.tar.xz", timeout=60)
+        self.assertEqual(snapshot(dest), before)
+
+        # A bad last archive must also leave every existing binary untouched.
+        from stringline.tools import RELEASES
+
+        machine = ("Linux", "x86_64")
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w") as bundle:
+            for name in ("cedar-policy-cli-x86_64-unknown-linux-gnu/cedar", "oasdiff"):
+                entry = tarfile.TarInfo(name)
+                entry.size = 3
+                bundle.addfile(entry, io.BytesIO(b"new"))
+        payload = archive.getvalue()
+        pins = {}
+        for name in ("cedar", "oasdiff"):
+            url, member, targets = RELEASES[name]
+            target, _ = targets[machine]
+            pins[name] = (url, member, {machine: (target, hashlib.sha256(payload).hexdigest())})
+        stderr = io.StringIO()
+        with (mock.patch.dict(RELEASES, pins),
+              mock.patch.dict(os.environ, {f"{tool}_DIR": str(dest) for tool in ("CEDAR", "OASDIFF", "VACUUM")}),
+              mock.patch("platform.system", return_value=machine[0]),
+              mock.patch("platform.machine", return_value=machine[1]),
+              mock.patch("urllib.request.urlopen", side_effect=[io.BytesIO(payload), io.BytesIO(payload),
+                                                                io.BytesIO(b"tampered")]) as download,
+              contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as result):
+            main(["install-tools"])
+        self.assertEqual(result.exception.code, 1, stderr.getvalue())
+        self.assertIn("SL-TOOL-002 stringline: vacuum: SHA-256 mismatch", stderr.getvalue())
+        self.assertEqual(download.call_count, 3)
+        self.assertEqual(snapshot(dest), before)
 
     def test_sink_mappings_name_their_event_major(self):
         self.example()
@@ -6243,7 +6278,7 @@ class Link(unittest.TestCase):
                 for name, job in (("stringline-check.yml", "check"), ("stringline-sync.yml", "sync-check"))]
         # The same pins as the estate's workflow and Makefile, and the release these templates ship in.
         estate = yaml.safe_load((data / "template/.github/workflows/stringline.yml").read_text())
-        uv = re.search(r"^UV_VERSION := (\S+)$", (data / "template/Makefile").read_text(), re.MULTILINE)[1]
+        uv = (data / "uv-version.txt").read_text().strip()
         release = stringline.__version__
         # The changelog's newest heading names this release, unless it is still marked unreleased.
         heading = re.search(r"^## ([0-9.]+)(.*)$", (ROOT / "CHANGELOG.md").read_text(), re.MULTILINE)
@@ -6252,7 +6287,7 @@ class Link(unittest.TestCase):
         for job in jobs:
             self.assertEqual(job["steps"][0]["uses"], estate["jobs"]["check"]["steps"][0]["uses"])
             self.assertIn(f"pipx install uv=={uv}\n", job["steps"][1]["run"])
-            self.assertEqual(job["env"], {"STRINGLINE_SOURCE": f"git+https://github.com/datatovalue/stringline@v{release}",
+            self.assertEqual(job["env"], {"STRINGLINE_SOURCE": f"stringline=={release}",
                                           "STRINGLINE_SHA256": ""})
         install = jobs[0]["steps"][1]["run"]
         self.assertEqual(jobs[1]["steps"][1]["run"], install)
@@ -6272,9 +6307,9 @@ class Link(unittest.TestCase):
                  ("vendor/link.whl", digest, "must be a wheel in this repository"),
                  (relative, "", f"set STRINGLINE_SHA256 to the SHA-256 of {relative}"),
                  (str(wheel), digest, "must be a wheel in this repository"),
-                 ("git+https://github.com/datatovalue/stringline@v0.1.0", digest, "must be a wheel in this repository"),
+                 ("stringline==0.1.0", digest, "must be a wheel in this repository"),
                  (relative, digest, None),
-                 ("git+https://github.com/datatovalue/stringline@v0.1.0", "", None)]
+                 ("stringline==0.1.0", "", None)]
         for source, sha256, error in cases:
             with self.subTest(source=source, sha256=sha256):
                 log.unlink(missing_ok=True)

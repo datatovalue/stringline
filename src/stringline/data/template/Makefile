@@ -4,9 +4,9 @@ SHELL := /bin/bash -eu -o pipefail
 .DEFAULT_GOAL := check
 BASE_REF ?= HEAD
 export BASE_REF
-STRINGLINE_SOURCE ?= git+https://github.com/datatovalue/stringline@v@STRINGLINE_VERSION@
-STRINGLINE ?= uvx --from $(STRINGLINE_SOURCE) stringline
-UV_VERSION := 0.13.10
+STRINGLINE_SOURCE ?= $(shell cat requirements-stringline.txt)
+STRINGLINE ?= uvx --isolated --from "$(STRINGLINE_SOURCE)" stringline
+UV_VERSION := @UV_VERSION@
 VERBOSE ?=
 Q := $(if $(filter 1,$(VERBOSE)),,@)
 # Export optional schema and installation settings only when configured.
@@ -24,7 +24,7 @@ index:
 
 install-ci:
 	$(Q)pipx install uv==$(UV_VERSION)
-	$(Q)data=$$($(STRINGLINE) data-dir) && $(MAKE) -f "$$data/install.mk" install DATA_DIR="$$data"
+	$(Q)$(STRINGLINE) install-tools
 
 # Kept for estates with the existing workflow.
 install-stringline:

@@ -1,0 +1,1 @@
+stringline==@STRINGLINE_VERSION@
