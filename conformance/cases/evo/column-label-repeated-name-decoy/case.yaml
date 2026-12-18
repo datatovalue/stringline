@@ -1,0 +1,27 @@
+description: A cross-name physical match cannot consume the assessment of an unmatched sibling.
+base: minimal
+history:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - {name: id, physicalName: legacy_id, customProperties: [{property: personalData, value: none}]}
+          - {name: id, physicalName: cur_id, customProperties: [{property: personalData, value: direct}]}
+files:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - {name: id, physicalName: legacy_id, customProperties: [{property: personalData, value: none}]}
+          - {name: id, physicalName: new_id, customProperties: [{property: personalData, value: none}]}
+          - {name: shadow, physicalName: cur_id, customProperties: [{property: personalData, value: direct}]}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-010, path: contracts/shop/customers.odcs.yaml, field: 'schema[0].properties[1]', contains: (direct -> none)}

@@ -1,0 +1,26 @@
+description: Moving the only property ID between retained siblings cannot hide a downgrade.
+base: minimal
+history:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - {name: id, id: legacy, physicalName: legacy_id, customProperties: [{property: personalData, value: none}]}
+          - {name: id, physicalName: current_id, customProperties: [{property: personalData, value: direct}]}
+files:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - {name: id, id: legacy, physicalName: current_id, customProperties: [{property: personalData, value: none}]}
+          - {name: id, physicalName: legacy_id, customProperties: [{property: personalData, value: direct}]}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-010, path: contracts/shop/customers.odcs.yaml, field: 'schema[0].properties[0]', contains: lowered personalData}

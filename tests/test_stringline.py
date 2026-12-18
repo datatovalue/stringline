@@ -2242,9 +2242,10 @@ class Estate(unittest.TestCase):
                          [("SL-SNK-019", lands("direct", "is labelled indirect").split(": ", 1)[1] +
                            " (a warning while the sink is off, enabled: false)")])
 
-    def reviewed(self, label):
-        """The errors of a check against HEAD with or without the schema-change-reviewed label, and its warnings."""
-        result = cli("check", "--root", str(self.estate), "--json", cwd=self.tmp, env={"SCHEMA_CHANGE_REVIEWED": "1" if label else "0"})
+    def reviewed(self, label, base="HEAD"):
+        """The errors and warnings of a check with or without the schema-change-reviewed label."""
+        result = cli("check", "--root", str(self.estate), "--base", base, "--json",
+                     cwd=self.tmp, env={"SCHEMA_CHANGE_REVIEWED": "1" if label else "0"})
         found = json.loads(result.stdout)
         return ([f"{d['code']} {d['file']}" + (f": {d['path']}" if d["path"] else "") + f": {d['message']}"
                  for d in found if d["severity"] == "error"], [d for d in found if d["severity"] == "warning"])
@@ -2269,12 +2270,27 @@ class Estate(unittest.TestCase):
 
         write([column("raised", "none"), column("removed", "direct"), column("added"), column("lowered", "direct"),
                column("old", "direct"), {"name": "nested", "items": column("item", "direct")}])
-        commit(self.estate)
+        assessed = commit(self.estate)
         write([column("lowered", "indirect"), column("removed"), column("raised", "indirect"), column("added", "none"),
                column("renamed", "none"), {"name": "nested", "items": column("item", "none")}])
-        self.assertEqual(self.reviewed(False), ([f"SL-EVO-010 {name}: schema[0].properties[0]: lowered personalData "
-                                                 "(direct -> indirect) requires schema-change-reviewed"], []))
+        lowered_label = (f"SL-EVO-010 {name}: schema[0].properties[0]: lowered personalData "
+                         "(direct -> indirect) requires schema-change-reviewed")
+        self.assertEqual(self.reviewed(False), ([
+            lowered_label,
+            f"SL-EVO-011 {name}: schema[0].properties[1]: removed personalData (direct), which requires schema-change-reviewed",
+        ], []))
         self.assertEqual(self.reviewed(True), ([], []))
+        commit(self.estate)
+        write([column("lowered", "indirect"), column("removed", "none"), column("raised", "indirect"),
+               column("added", "none"), column("renamed", "none"), {"name": "nested", "items": column("item", "none")}])
+        commit(self.estate)
+        # A PR containing both commits still sees the assessed base. Once the removal is accepted
+        # and becomes the base, assessing the column again is allowed.
+        self.assertEqual(self.reviewed(False, assessed), ([
+            lowered_label,
+            f"SL-EVO-010 {name}: schema[0].properties[1]: lowered personalData (direct -> none) requires schema-change-reviewed",
+        ], []))
+        self.assertEqual(self.reviewed(False, "HEAD^"), ([], []))
 
     def test_column_label_review_reports_an_unreadable_base_contract(self):
         self.example()
