@@ -18,7 +18,7 @@ lowercase GitHub logins. Event titles are `<namespace>.<entity>.<action>` (≤63
 characters). The entity may contain dots. Event property names are snake_case
 unless `property_names: any`. When an event references an ontology concept, read
 its relationship sentences and declare any new entity before the event.
-After editing `semantic/`, run `make semantic`
+After editing `semantic/`, run `stringline check --full`
 to check mappings against fields.
 
 | Kind | Location |
