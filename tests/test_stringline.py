@@ -762,7 +762,8 @@ class Estate(unittest.TestCase):
         result = self.make("check")
         self.assertNotEqual(result.returncode, 0)
         for family in (".agents", ".claude"):
-            self.assertIn(f"{family}/skills/stringline/SKILL.md differs", result.stderr)
+            self.assertIn(f"SL-TPL-001 {family}/skills/stringline/SKILL.md: differs", result.stderr)
+        self.assertIn("update the symlink's source or replace the link", result.stderr)
 
     def test_contract_diff_uses_the_base_blob_and_disables_inline_references(self):
         self.example()
