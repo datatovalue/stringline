@@ -340,7 +340,8 @@ class Estate(unittest.TestCase):
         self.assertTrue((self.estate / ".github/workflows/stringline.yml").is_file())
         self.assertTrue((self.estate / "events/.gitkeep").is_file())
         # init installs what `stringline agents install --repo` would, after the template's own text.
-        self.assertRegex((self.estate / "AGENTS.md").read_text(), r"\n`sinks/fixtures/`.*\n\n" + re.escape(agents.BLOCK) + r"\Z")
+        template = rendered(files("stringline") / "data/template/AGENTS.md")
+        self.assertEqual((self.estate / "AGENTS.md").read_text(), template + "\n" + agents.BLOCK)
         result = cli("agents", "install", "--repo", str(self.estate), "--check", cwd=self.tmp, env={"HOME": str(self.tmp)})
         self.assertEqual(result.returncode, 0, result.stderr)
         result = self.check()
