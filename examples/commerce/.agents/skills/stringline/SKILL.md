@@ -10,8 +10,9 @@ A Stringline estate is a directory, usually a repository root, whose
 metrics, sinks, APIs and owners, and its CI checks them. A repository whose
 `stringline.yaml` sets `estate` instead is linked: it pins an estate at a
 commit and lists under `uses` the event majors and datasets its code
-produces or consumes. `stringline sync` writes them to `stringline.lock.json`
-and each used event major's JSON Schema to `stringline/events/`. Declare a
+produces or consumes. `stringline sync` writes them to `stringline.lock.json`,
+each used event major's JSON Schema to `stringline/events/` and each used
+dataset's ODCS contract to `stringline/contracts/`. Declare a
 change in the estate before code produces or consumes it.
 
 1. Find the estate: this repository if a `stringline.yaml` that sets `org`
@@ -24,7 +25,8 @@ change in the estate before code produces or consumes it.
    prints declared IDs and their incoming references as JSON. Reuse an
    existing ID, such as `event:commerce/order.placed`, before adding one. In
    a linked repository, `stringline index` lists what `uses` names; read
-   event schemas from `stringline/events/`, never from the lock, and look up
+   event schemas from `stringline/events/` and dataset contracts from
+   `stringline/contracts/`, never from the lock, and look up
    anything `uses` does not list in the estate.
 3. Declare it: the estate's `AGENTS.md` says which file each kind lives in and
    how to name it. Add or change the declaration and its fixtures on an estate
@@ -38,7 +40,7 @@ change in the estate before code produces or consumes it.
    SHA in `estate` and keep `uses` current with what the code produces or
    consumes. Run `stringline sync`, read what it says changed, then run
    `stringline check`. Commit `stringline.yaml`, `stringline.lock.json` and
-   `stringline/` together. Never edit the lock or the schema files by hand.
+   `stringline/` together. Never edit the lock, schema files or contract files by hand.
 
 ## Not checked automatically yet
 
@@ -47,7 +49,7 @@ change in the estate before code produces or consumes it.
   the declaration IDs in the pull request. In a linked repository,
   `stringline check` covers only what `uses` lists.
 - An estate cannot reference another estate; keep `external: {}`.
-- Offline, nothing proves that the lock and the schema files came from the
+- Offline, nothing proves that the lock, schema files and contract files came from the
   pinned commit. `stringline sync --check` derives them again; it needs read
   access to the estate.
 - Sink mappings: the output and an event input are validated against their
