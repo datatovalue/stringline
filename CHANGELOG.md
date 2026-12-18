@@ -12,6 +12,8 @@
 - **Property names that are no strings.** An unquoted key such as `on` under
   `properties` no longer stops the schema comparison; `SL-EVT-007` reports
   it, and every other change is still reported.
+- `stringline check` reports each change accepted by the
+  `schema-change-reviewed` label as a note in text and JSON output.
 - **Producer tests.** Export working-tree event schemas with `stringline export`
   and validate emitted payloads against them. Linked manifests warn when they
   pin their own repository.

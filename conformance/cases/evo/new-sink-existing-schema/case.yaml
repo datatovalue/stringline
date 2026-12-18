@@ -1,0 +1,23 @@
+description: A new sink can use a repaired payload schema that had no historical consumers.
+base: commerce
+reviewed: true
+history:
+  sinks/schemas/log.schema.yaml: |
+    $ref: '#/$defs/missing'
+files:
+  sinks/log.yaml: |
+    sink: log
+    enabled: true
+    name_transform: identity
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: order
+        payload_schema: sinks/schemas/log.schema.yaml
+        fixtures: [sinks/fixtures/bigquery/order.basic]
+  sinks/schemas/log.schema.yaml: |
+    type: object
+expect:
+  exit: 0
+  diagnostics: []
+  absent: [SL-EVO-007, SL-EVO-008]

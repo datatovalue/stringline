@@ -69,6 +69,8 @@ names the mapping and the pair.
 
 Set `SCHEMA_CHANGE_REVIEWED=1` to accept the changes that need review, in
 [event schemas](#schema-changes), [datasets](#datasets) and [sinks](#sink-changes).
+In text and JSON output, each accepted change keeps its diagnostic code at
+severity `note`, with a message ending in “accepted by schema-change-reviewed”.
 The generated workflow sets it when the pull request has the `schema-change-reviewed`
 label. A successful estate check in text mode also points to `make semantic`
 when it finds an ontology or mapping file.
@@ -525,6 +527,7 @@ Some removals widen a sibling keyword and fail instead: `prefixItems` beside
 label, for each removed assertion without a rule of its own, such as
 `pattern`, `format` or `const`.
 
+Accepted changes appear as notes even when the same check finds a breaking change.
 For a breaking change, add a new major file and keep the old ones.
 
 A major that is `draft` at the merge base is exempt. It is not compared, its
@@ -745,10 +748,10 @@ A released code keeps its meaning.
 | `SL-EVO-004` | a fixture from the merge base was removed |
 | `SL-EVO-005` | a fixture from the merge base fails the current schema |
 | `SL-EVO-006` | an event major that was active or retired at the merge base became draft |
-| `SL-EVO-007` | a sink payload schema changed, was replaced or was removed without the schema-change-reviewed label |
-| `SL-EVO-008` | a sink that was off at the merge base is turned on without the schema-change-reviewed label |
-| `SL-EVO-009` | the fields a sink mapping lists changed without the schema-change-reviewed label |
-| `SL-EVO-010` | a column's personalData label was lowered without the schema-change-reviewed label |
+| `SL-EVO-007` | a sink payload schema changed, was replaced or was removed |
+| `SL-EVO-008` | a sink that was off at the merge base is turned on |
+| `SL-EVO-009` | the fields a sink mapping lists changed |
+| `SL-EVO-010` | a column's personalData label was lowered |
 | `SL-SNK-001` | a sink profile does not match its file name |
 | `SL-SNK-002` | a sink mapping lacks its event major |
 | `SL-SNK-003` | a sink mapping names an event major no file declares |
