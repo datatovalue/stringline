@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -357,6 +358,8 @@ def linked(settings):
 
 def remote_identity(url):
     """Compare Git transports by repository without using or printing credentials."""
+    if url.startswith("/"):
+        return "file", Path(url).resolve()
     if "://" not in url:
         scp = re.fullmatch(r"(?:[^@/:]+@)?([^/:]+):(.+)", url)
         if not scp:
@@ -371,8 +374,11 @@ def remote_identity(url):
     port = parts.port
     if port == {"https": 443, "http": 80, "ssh": 22}[parts.scheme]:
         port = None
-    if parts.hostname == "github.com" and port is None:
-        return "github.com", path.lower().removesuffix(".git")
+    if parts.hostname == "github.com":
+        path = path.lower()
+    path = path.removesuffix(".git")
+    if port is None and parts.scheme in ("https", "ssh"):
+        return parts.hostname, path
     return parts.scheme, parts.hostname, port, path
 
 
@@ -460,7 +466,8 @@ def obstacles(files, destination=None):
         spelled[str(LOCK).casefold()] = LOCK
 
     def report(code, message, path):
-        found.append(Diagnostic(code, message, shown(str(path), "path")))
+        location = "." if destination is not None and path == Path(".") else shown(str(path), "path")
+        found.append(Diagnostic(code, message, location))
 
     def named(path):
         """Whether path, as its directory lists it, is spelled as any path sync writes there; else it is reported."""
@@ -906,7 +913,19 @@ def guarded(path, make=False, command="sync"):
 
 
 def export_files(estate, contracts, destination, typed, check_only):
-    """Stage every schema and contract before inspecting or writing the destination."""
+    """Compare or publish the working estate's schemas and contracts."""
+    try:
+        # Resolve the closest existing ancestor strictly. In particular a dangling link is an
+        # obstacle, even though its target could be created by an ordinary mkdir with parents.
+        existing = next(p for p in (destination, *destination.parents) if os.path.lexists(p))
+        ancestor = existing.resolve(strict=True)
+        root = Path(os.path.normpath(ancestor / destination.relative_to(existing)))
+        if not ancestor.is_dir():
+            return [Diagnostic("SL-LOCK-007", "is not a directory", str(typed))]
+    except (OSError, RuntimeError) as error:
+        message = reason(error) if isinstance(error, OSError) else "symbolic link loop"
+        return [Diagnostic("SL-LOCK-007", f"cannot resolve destination: {message}", str(typed))]
+
     files, found = {}, []
     for id_, definition in estate["definitions"].items():
         if id_.startswith("dataset:"):
@@ -920,27 +939,131 @@ def export_files(estate, contracts, destination, typed, check_only):
     if found:
         return found
 
-    root = Path(os.path.realpath(destination))
     if problems := obstacles(files, root):
-        return [Diagnostic("SL-EXP-001" if check_only else problem.code, problem.message, str(typed / problem.file))
+        return [Diagnostic(problem.code, problem.message, str(typed / problem.file))
                 for problem in problems]
-    changed = {path: data for path, data in files.items() if contents(root / path) != data}
-    extra = extras(files, root)
+    current = {path: contents(root / path) for path in files}
+    changed = {path: data for path, data in files.items() if current[path] != data}
+    try:
+        extra = extras(files, root)
+    except OSError as error:
+        return [Diagnostic("SL-LOCK-007", f"cannot be listed: {reason(error)}", str(typed / FILES))]
     if check_only:
         return [
-            Diagnostic("SL-EXP-001", "differs from what export writes" if os.path.lexists(root / path) else "is missing",
+            Diagnostic("SL-EXP-001", "is missing" if not os.path.lexists(root / path) else
+                       "cannot be read" if current[path] is None else "differs from what export writes",
                        str(typed / path))
             for path in changed
         ] + [
             Diagnostic("SL-EXP-001", "export removes this file", str(typed / shown(str(path), "file")))
             for path in extra
         ]
-    for path, data in changed.items():
-        guarded(root / path, make=True, command="export")
-        replace(root / path, data)
-    for path in extra:
-        guarded(root / path, command="export")
-        (root / path).unlink()
+    return publish_export(root, typed, changed, extra) if changed or extra else []
+
+
+def publish_export(root, typed, changed, extra):
+    """Stage both managed trees before publishing, rolling back earlier renames on failure."""
+    extra = set(extra)
+    paths = changed.keys() | extra
+    targets = {}
+    for tree in MANAGED:
+        selected = {path for path in paths if path.is_relative_to(tree)}
+        if not selected:
+            continue
+        target = root / tree
+        while not os.path.lexists(target.parent):
+            target = target.parent
+        # Both trees can sit below the same missing parent; publish that branch with one rename.
+        targets.setdefault(target, set()).update(selected)
+    at, action = next(iter(targets)), "written"
+    scratch, keep_backup = None, False
+    prepared, displaced, published = {}, set(), set()
+
+    def copy_schema(source, destination):
+        path = Path(source).relative_to(root)
+        if path in extra:
+            # Only the directory permissions matter for unlinking. An obsolete file may be unreadable.
+            Path(destination).touch()
+        elif path not in changed:
+            shutil.copy2(source, destination, follow_symlinks=False)
+
+    try:
+        guarded(at, command="export")
+        scratch = Path(tempfile.mkdtemp(prefix=".stringline-export-", dir=at.parent))
+        for i, (target, selected) in enumerate(targets.items()):
+            at, action = target, "written"
+            guarded(target, command="export")
+            previous = target.lstat() if os.path.lexists(target) else None
+            if previous is not None and (target not in (root / EVENTS, root / CONTRACTS) or not stat.S_ISDIR(previous.st_mode)):
+                raise Invalid("destination changed during export", code="SL-LOCK-007")
+            slot = scratch / str(i)
+            slot.mkdir()
+            stage, backup = slot / "next", slot / "previous"
+            if previous is not None:
+                shutil.copytree(target, stage, symlinks=True, copy_function=copy_schema)
+            else:
+                stage.mkdir(mode=0o777)
+            for path in sorted(selected & changed.keys()):
+                at = root / path
+                staged = stage / at.relative_to(target)
+                guarded(staged, make=True, command="export")
+                replace(staged, changed[path])
+            action = "removed"
+            for path in sorted(selected & extra):
+                at = root / path
+                staged = stage / at.relative_to(target)
+                guarded(staged, command="export")
+                staged.unlink()
+            # A link added to the old tree after preflight may have been copied to staging.
+            for staged in below(stage):
+                at = target / staged.relative_to(stage)
+                if not stat.S_ISREG(staged.lstat().st_mode):
+                    raise Invalid("destination changed during export", code="SL-LOCK-007")
+            prepared[target] = stage, backup, previous
+
+        try:
+            for target, (stage, backup, previous) in prepared.items():
+                at, action = target, "published"
+                guarded(target, command="export")
+                current = target.lstat() if os.path.lexists(target) else None
+                # Listing the old tree can update atime. An inode change or directory modification
+                # means another writer touched the destination while this export was staging.
+                if previous is None and current is not None or previous is not None and (
+                    current is None or (current.st_dev, current.st_ino, current.st_mtime_ns) !=
+                    (previous.st_dev, previous.st_ino, previous.st_mtime_ns)
+                ):
+                    raise Invalid("destination changed during export", code="SL-LOCK-007")
+                if previous is not None:
+                    os.rename(target, backup)
+                    displaced.add(target)
+                os.rename(stage, target)
+                published.add(target)
+        except BaseException:
+            for target in reversed(prepared):
+                stage, backup, _ = prepared[target]
+                try:
+                    if target in published:
+                        os.rename(target, stage)
+                    if target in displaced:
+                        os.rename(backup, target)
+                except OSError as error:
+                    keep_backup = True
+                    raise Invalid(f"cannot restore the previous export: {reason(error)}; staging is saved at {scratch}",
+                                  code="SL-LOCK-007") from error
+            raise
+    except (OSError, Invalid) as error:
+        relative = at.relative_to(root) if at.is_relative_to(root) else Path()
+        location = typed / shown(str(relative), "path") if relative != Path() else typed
+        message = str(error) if isinstance(error, Invalid) else f"cannot be {action}: {reason(error)}"
+        return [Diagnostic("SL-LOCK-007", message, str(location))]
+    finally:
+        if scratch is not None and not keep_backup:
+            # Only directories need write permission for cleanup. A file in the old tree can
+            # have another hard link outside the managed subtree.
+            for directory, _, _ in scratch.walk():
+                with contextlib.suppress(OSError):
+                    directory.chmod(0o700)
+            shutil.rmtree(scratch, ignore_errors=True)
     return []
 
 

@@ -1,0 +1,11 @@
+description: An unreadable destination is an obstacle at the typed path.
+base: commerce
+command: export --to out --check
+files:
+  out/keep.txt: "keep\n"
+modes:
+  out: "000"
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-LOCK-007, path: out, contains: cannot be listed}

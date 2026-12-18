@@ -1,0 +1,11 @@
+description: Export refuses a dangling destination link and leaves its target absent.
+base: commerce
+command: export --to out
+files:
+  out: {symlink: absent}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-LOCK-007, path: out}
+  files:
+    absent: null

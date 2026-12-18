@@ -2,8 +2,8 @@
 
 ## CLI
 
-`check`, `index`, `sync` and `selftest` work on the current directory. `--root DIR` names
-another.
+`check`, `index`, `sync`, `export` and `selftest` work on the current directory.
+`--root DIR` names another.
 
 ### init
 
@@ -133,6 +133,9 @@ files in both subtrees. If
 the estate has errors or a schema cannot be exported, nothing is written.
 `--check` writes nothing and exits 1 with `SL-EXP-001` when a schema or contract file is
 missing, changed or extra.
+Export stages the complete event tree before publishing it and restores the
+previous tree if publication fails. Destination obstacles report their
+structural diagnostic in both modes.
 
 ### agents install
 

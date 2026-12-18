@@ -1,0 +1,9 @@
+description: Case mismatches keep the case diagnostic in check mode.
+base: commerce
+command: export --to out --check
+files:
+  out/Stringline/keep.txt: "keep\n"
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-LOCK-008, path: out/Stringline}

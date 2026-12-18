@@ -1,0 +1,13 @@
+description: A matching repository identity warns across remote spellings.
+base: empty
+origin: git@git.example:Team/App.git
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: {url: "https://git.example/Team/App", rev: "1111111111111111111111111111111111111111"}
+    uses: [{dataset: dataset:commerce/orders}]
+expect:
+  exit: 2
+  diagnostics:
+    - {code: SL-LINK-003, path: stringline.yaml, field: estate, severity: warning}
+    - {code: SL-LOCK-001, path: stringline.lock.json}
