@@ -50,7 +50,7 @@ def stray(path, root):
     """Where path leads through links when that is no shared schema in the estate at root: its path there, or "a file
     outside the estate"; None for a shared schema, and for a missing file or a link loop, which reading reports."""
     try:
-        real = Path(os.path.realpath(path, strict=True))
+        real = Path(os.path.realpath(root / path, strict=True))
     except OSError:
         return None
     inside = real.relative_to(root) if real.is_relative_to(root) else None
@@ -63,7 +63,7 @@ def inert(key):
     return str(key).startswith("x-") or key in ("description", "title", "$comment", "examples")
 
 
-def resolved(path, read, label="", on_disk=True, visit=None, merges=inert, documents=None):
+def resolved(path, read, root, label="", on_disk=True, visit=None, merges=inert, documents=None):
     """Inline the references in the schema at path; label marks the files of another revision in errors, and visit,
     if given, is called with (file, JSON Pointer, schema as written) for each schema object that applies to path's
     instances. Definitions under a shared file's $defs apply only where a reference selects them, so a reference to
@@ -76,7 +76,6 @@ def resolved(path, read, label="", on_disk=True, visit=None, merges=inert, docum
     file that path reaches through links must be a shared schema in the estate too. Any other reference, $id or
     $schema below the root and the keywords in UNSUPPORTED are SL-EVT-012 at their JSON Pointer.
     """
-    root = Path(os.path.realpath("."))
     documents = {} if documents is None else documents
 
     def load(file, source=None, ref=None, at=None):

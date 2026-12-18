@@ -1,6 +1,7 @@
 """Command line for checking a Stringline estate."""
 import argparse
 import contextlib
+import errno
 from importlib.resources import files
 import json
 import os
@@ -13,7 +14,7 @@ import sys
 import yaml
 
 from . import __version__, agents, federation
-from .checker import HANDLE, PIN, WORKFLOW, cedar_entities, check, from_disk, git, read_manifest, visible
+from .checker import Estate, HANDLE, PIN, WORKFLOW, cedar_entities, check, git, read_manifest, visible
 from .full import estate_binaries, full_check, semantic_reader
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
 from .tools import install_tools
@@ -44,50 +45,52 @@ class Parser(argparse.ArgumentParser):
         raise Usage(f"{self.prog}: error: {message}", self.format_usage())
 
 
-def has_history():
+def has_history(root):
     """Say whether HEAD names a commit; only a tree outside Git or on an unborn branch has none."""
+    root = root.resolve()
     try:
-        git("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+        git("rev-parse", "--verify", "--quiet", "HEAD^{commit}", root=root)
         return True
     except subprocess.CalledProcessError as error:
         # Git also says "not a git repository" for a missing object store or an unreadable .git.
-        here = Path.cwd()
         if (error.returncode == 128 and "not a git repository (or any" in error.stderr
                 and not GIT_OVERRIDES & os.environ.keys()
-                and not any(os.path.lexists(path / ".git") for path in (here, *here.parents))):
+                and not any(os.path.lexists(path / ".git") for path in (root, *root.parents))):
             return False
         # Unborn: HEAD names a branch with no ref yet. show-ref exits 1 for a missing ref and 128 for a broken one.
-        branch = subprocess.run(["git", "symbolic-ref", "--quiet", "HEAD"], capture_output=True, text=True).stdout.strip()
-        if error.returncode == 1 and branch and subprocess.run(["git", "show-ref", "--verify", "--quiet", branch], capture_output=True).returncode == 1:
+        branch = subprocess.run(["git", "-C", root, "symbolic-ref", "--quiet", "HEAD"], cwd=root,
+                                capture_output=True, text=True).stdout.strip()
+        if error.returncode == 1 and branch and subprocess.run(["git", "-C", root, "show-ref", "--verify", "--quiet", branch],
+                                                               cwd=root, capture_output=True).returncode == 1:
             return False
         reason = git_failure(error) if error.stderr.strip() else "HEAD names no commit"
         raise Invalid(f"cannot read Git history: {reason}", code="SL-GIT-003") from None
 
 
-def merge_base(ref, *, note_clean=True):
+def merge_base(root, ref, *, note_clean=True):
     """Return the commit to diff against, or None outside Git or on an unborn branch, and the notes on it."""
-    if not has_history():
+    if not has_history(root):
         if ref != "HEAD":
             raise Invalid(f"--base {ref} needs Git history", code="SL-GIT-003")
         return None, [Diagnostic("SL-GIT-001", "no Git history; breaking-change checks skipped", severity="note")]
     try:
         # A force push can replace a commit outside the new branch's ancestry.
         if ref == os.getenv("STRINGLINE_PUSH_BEFORE") and re.fullmatch(r"[a-f0-9]{40}", ref):
-            base = git("rev-parse", "--verify", ref + "^{commit}").strip()
+            base = git("rev-parse", "--verify", ref + "^{commit}", root=root).strip()
         else:
-            base = git("merge-base", "HEAD", ref).strip()
-        listed = git("ls-tree", "--name-only", base, "--", "stringline.yaml").strip()
+            base = git("merge-base", "HEAD", ref, root=root).strip()
+        listed = git("ls-tree", "--name-only", base, "--", "stringline.yaml", root=root).strip()
         # The estate's place in its repository, never on this machine.
-        prefix = git("rev-parse", "--show-prefix").strip()
+        prefix = git("rev-parse", "--show-prefix", root=root).strip()
     except subprocess.CalledProcessError as error:
         raise Invalid(f"cannot find the merge base of HEAD and {ref}: {git_failure(error)}", code="SL-GIT-003") from None
     if not listed:
         return base, [Diagnostic("SL-GIT-002", f"{ref} has no {prefix}stringline.yaml; breaking-change checks compare nothing",
                                  severity="note")]
-    if note_clean and base == git("rev-parse", "HEAD").strip():
+    if note_clean and base == git("rev-parse", "HEAD", root=root).strip():
         # Git can warn about an unreadable directory while reporting a successful, empty status.
-        status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=normal", "--", "."],
-                                capture_output=True, check=True, env=os.environ | {"LC_ALL": "C"})
+        status = subprocess.run(["git", "-C", root, "status", "--porcelain", "--untracked-files=normal", "--", "."],
+                                cwd=root, capture_output=True, check=True, env=os.environ | {"LC_ALL": "C"})
         if any(line.startswith((b"warning:", b"error:", b"fatal:")) for line in status.stderr.splitlines()):
             raise Invalid("cannot read the estate's Git status", code="SL-GIT-003")
         if not status.stdout:
@@ -341,7 +344,7 @@ def run(argv):
     if args.command == "install-tools":
         if args.estate:
             try:
-                names = estate_binaries()
+                names = estate_binaries(Path.cwd())
             except Invalid as error:
                 raise Invalid(str(error), error.file, "SL-TOOL-002") from None
             except OSError as error:
@@ -363,11 +366,23 @@ def run(argv):
         raise InputError(f"{typed} is not a directory" if getattr(args, "dir", None) else f"--root {typed} is not a directory")
     if args.command == "export":
         destination = args.to.absolute()
-    os.chdir(root)
+    if os.name == "posix" and typed != Path("."):
+        # resolve() can retain the typed case on a case-insensitive volume. Get the
+        # physical cwd as before, including on search-only directories, in a child.
+        # Isolated startup keeps the estate and its Python configuration out of imports.
+        physical = subprocess.run([sys.executable, "-I", "-S", "-c", "import os; os.write(1, os.getcwdb())"],
+                                  cwd=root, capture_output=True)
+        if physical.returncode:
+            raise OSError(errno.EIO, "cannot determine the estate's physical directory")
+        root = Path(os.fsdecode(physical.stdout))
+    else:
+        # Traversing "." requires search permission on the estate directory itself.
+        os.stat(os.path.join(root, "."))
+    estate = Estate(root)
     # One reading of stringline.yaml picks the mode: a linked repository sets estate, an estate org.
-    settings, problem = read_manifest()
+    settings, problem = read_manifest(estate.read)
     linked = problem is None and "estate" in settings
-    pin_notes = federation.pin_warnings(settings) if linked and args.command != "export" else []
+    pin_notes = federation.pin_warnings(root, settings) if linked and args.command != "export" else []
     if args.command == "sync":
         clones = dict(args.clones)
         if len(clones) < len(args.clones):
@@ -375,7 +390,7 @@ def run(argv):
         if problem is None and not linked:
             raise InputError("sync: stringline.yaml pins no estate; a linked repository sets estate: "
                              "<owner>/<repo>@<commit SHA>")
-        diagnostics, lines = ([problem], []) if problem else federation.sync(settings, args.check, clones)
+        diagnostics, lines = ([problem], []) if problem else federation.sync(root, settings, args.check, clones)
         emit(None, pin_notes + diagnostics)
         if lines:
             print("\n".join(lines))
@@ -386,7 +401,7 @@ def run(argv):
         return 1
     # A linked repository is checked offline, without comparing Git history, so --base does not apply there.
     if linked and args.command == "check":
-        diagnostics, status, summary = federation.check(settings)
+        diagnostics, status, summary = federation.check(root, settings)
         emit(output(argv), pin_notes + diagnostics)
         if status == 0 and not args.json:
             print(summary)
@@ -400,22 +415,22 @@ def run(argv):
                                            "in the estate", "stringline.yaml")])
         return 2
     if linked:
-        diagnostics, index = federation.index(settings)
+        diagnostics, index = federation.index(root, settings)
         emit(output(argv), pin_notes + diagnostics, index)
         return int(any(d.severity == "error" for d in diagnostics))
     # Export validates the working estate and reports unreadable destinations at the typed path.
-    base, notes = merge_base("HEAD", note_clean=False) if args.command == "export" else merge_base(args.base)
+    base, notes = merge_base(root, "HEAD", note_clean=False) if args.command == "export" else merge_base(root, args.base)
     contracts = {}
-    read = federation.contract_reader(contracts) if args.command == "export" else from_disk
+    read = federation.contract_reader(estate, contracts) if args.command == "export" else estate.read
     documents = {}
     if args.command == "check" and args.full:
-        read = semantic_reader(documents)
+        read = semantic_reader(estate, documents)
     reviewed = os.getenv("SCHEMA_CHANGE_REVIEWED") == "1"
-    diagnostics, index, cedar, estate = check(base, read=read, reviewed=reviewed, parsed=(settings, problem))
+    diagnostics, index, cedar, exported = check(estate, base, read=read, reviewed=reviewed, parsed=(settings, problem))
     diagnostics = notes + diagnostics
     failed = any(d.severity == "error" for d in diagnostics)
     if args.command == "export" and not failed:
-        diagnostics += federation.export_files(estate, contracts, destination, args.to, args.check)
+        diagnostics += federation.export_files(estate, exported, contracts, destination, args.to, args.check)
         failed = any(d.severity == "error" for d in diagnostics)
     steps = []
     if args.command == "check" and args.full:
@@ -427,14 +442,14 @@ def run(argv):
                     or diagnostic.code == "SL-SEM-002"
                     or path.name.endswith(".mapping.yaml") and diagnostic.code == "SL-ONT-006"):
                 documents.pop(path.name, None)
-        extra, steps = full_check(base, data_dir(), documents, reviewed=reviewed)
+        extra, steps = full_check(root, base, data_dir(), documents, reviewed=reviewed)
         diagnostics += extra
     emit(output(argv), diagnostics, index)
     if args.command == "index" and args.cedar and not failed:
         print(json.dumps(list(cedar_entities(*cedar)), indent=2))
     elif args.command == "check" and not args.json and not failed:
         hint = ""
-        if not args.full and (visible("semantic/*.ontology.yaml") or visible("semantic/*.mapping.yaml")):
+        if not args.full and (visible(root, "semantic/*.ontology.yaml") or visible(root, "semantic/*.mapping.yaml")):
             hint = "; stringline check --full checks Ossie's rules"
         print(f"check: {len(index)} definitions; typed references, event compatibility, sink fixtures and CODEOWNERS passed{hint}")
     if steps and not args.json:
@@ -461,7 +476,7 @@ def main(argv=None):
                 "SL-GIT-003" if isinstance(error, subprocess.CalledProcessError) else
                 "SL-CLI-001" if isinstance(error, ValueError) else "SL-CLI-002")
         # Git's own words may hold a configured URL and its token; a system error's repeat the path as written.
-        message = (f"git {error.cmd[1]} failed: {git_failure(error)}" if isinstance(error, subprocess.CalledProcessError)
+        message = (f"git {error.cmd[3]} failed: {git_failure(error)}" if isinstance(error, subprocess.CalledProcessError)
                    else reason(error) if isinstance(error, OSError) else str(error).strip())
         emit(mode, [Diagnostic(code, message, where="stringline")])
         sys.exit(1)

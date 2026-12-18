@@ -26,7 +26,7 @@ conformance:
 
 # Copy the example as a standalone estate and use the selected snapshot as its HEAD.
 define standalone_example
-	history=$$($(CORE_PYTHON) -c 'from stringline.cli import has_history; print(int(has_history()))' 2>/dev/null) || \
+	history=$$($(CORE_PYTHON) -c 'from pathlib import Path; from stringline.cli import has_history; print(int(has_history(Path.cwd())))' 2>/dev/null) || \
 		{ echo "SL-GIT-003 cannot read Git history" >&2; exit 1; }; \
 	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	cp -R examples/commerce "$$tmp/commerce"; \
