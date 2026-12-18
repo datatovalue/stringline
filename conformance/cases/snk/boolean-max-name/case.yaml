@@ -1,0 +1,13 @@
+description: A boolean name limit is a schema violation without a length finding.
+base: commerce
+files:
+  sinks/log.yaml: |
+    sink: log
+    enabled: true
+    name_transform: identity
+    constraints: {max_name: true}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-SNK-022, path: sinks/log.yaml, field: /constraints/max_name}
+  absent: [SL-SNK-010]

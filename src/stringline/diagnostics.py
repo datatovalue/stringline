@@ -1,5 +1,6 @@
 """What the checker reports: diagnostics with stable codes, and the exception for unreadable declarations."""
 from dataclasses import dataclass
+import re
 
 import yaml
 from yaml.reader import ReaderError
@@ -242,6 +243,58 @@ class EstateLoader(SafeLoader):
     """The safe loader, except that plain dates stay strings, as datacontract-cli reads them and as JSON has them."""
     yaml_implicit_resolvers = {first: [(tag, pattern) for tag, pattern in resolvers if tag != "tag:yaml.org,2002:timestamp"]
                                for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()}
+
+
+class DuplicateKey(Unreadable):
+    """Two explicit keys in a declaration mapping would overwrite each other."""
+
+
+class SchemaLoader(EstateLoader):
+    """Read schema-gated declarations with YAML 1.2 core scalar types."""
+
+    yaml_implicit_resolvers = {
+        first: [(tag, pattern) for tag, pattern in resolvers
+                if tag.rsplit(":", 1)[1] not in {"bool", "int", "float"}]
+        for first, resolvers in EstateLoader.yaml_implicit_resolvers.items()
+    }
+
+    def __init__(self, stream):
+        super().__init__(stream)
+        self.checked_keys = set()
+
+    def flatten_mapping(self, node):
+        if node in self.checked_keys:
+            return super().flatten_mapping(node)
+        self.checked_keys.add(node)
+        seen = set()
+        for key_node, _ in node.value:
+            # A local key can override a key inherited through a YAML merge.
+            key = (key_node.tag, key_node.value) if key_node.tag.endswith(":merge") else self.construct_object(key_node)
+            try:
+                if key in seen:
+                    raise DuplicateKey(None, None, "duplicate mapping key", key_node.start_mark)
+                seen.add(key)
+            except TypeError:
+                # The underlying constructor reports an unhashable key with its location.
+                pass
+        return super().flatten_mapping(node)
+
+    def construct_core_int(self, node):
+        value = self.construct_scalar(node)
+        if value.startswith(("0o", "0x")):
+            return int(value, 0)
+        return int(value, 10)
+
+
+SchemaLoader.add_implicit_resolver("tag:yaml.org,2002:bool",
+                                  re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), "tTfF")
+SchemaLoader.add_implicit_resolver("tag:yaml.org,2002:int",
+                                  re.compile(r"^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$"), "-+0123456789")
+SchemaLoader.add_implicit_resolver(
+    "tag:yaml.org,2002:float",
+    re.compile(r"^(?:[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?|"
+               r"[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$"), "-+0123456789.")
+SchemaLoader.add_constructor("tag:yaml.org,2002:int", SchemaLoader.construct_core_int)
 
 
 def place(error):

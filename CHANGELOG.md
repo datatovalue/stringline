@@ -2,6 +2,9 @@
 
 ## 0.2.0 (unreleased)
 
+- Use YAML 1.2 core scalar types and reject duplicate YAML keys in schema-checked declarations. Write sink
+  `enabled` flags as `true` or `false`.
+
 - Validate event metadata, sink profiles, ODCS contracts, Ossie models and payload schemas in `stringline check`.
 - Remove the external JSON Schema checks from the estate Makefile.
 - Sink payload schema diagnostics preserve the detail of changes that do not

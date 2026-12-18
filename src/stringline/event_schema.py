@@ -14,7 +14,7 @@ from referencing import Registry
 import regress
 import yaml
 
-from .diagnostics import EstateLoader, Invalid, reason, yaml_problem
+from .diagnostics import SchemaLoader, Invalid, reason, yaml_problem
 
 MAPS = ("properties", "patternProperties", "dependentSchemas", "$defs", "dependencies")
 SINGLES = ("items", "additionalProperties", "contains", "propertyNames", "not",
@@ -89,7 +89,7 @@ def resolved(path, read, label="", on_disk=True, visit=None, merges=inert, docum
             raise Invalid(f"$ref {ref}: {problem} at {file}", f"{source}{label}", "SL-EVT-011", at) from None
         try:
             # A schema is JSON, which has no date type.
-            return yaml.load(text, Loader=EstateLoader)
+            return yaml.load(text, Loader=SchemaLoader)
         except yaml.YAMLError as error:
             raise Invalid(yaml_problem(error), f"{file}{label}", "SL-READ-001") from None
 
@@ -173,7 +173,7 @@ def written(path, read):
 
     Checked against the metaschema, a $ref is a string, so its errors point into this file alone.
     """
-    return yaml.load(read(path), Loader=EstateLoader)
+    return yaml.load(read(path), Loader=SchemaLoader)
 
 
 def escaped(key):

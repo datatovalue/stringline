@@ -1,0 +1,12 @@
+description: Repeated keys cannot silently disable a sink.
+base: minimal
+files:
+  sinks/orders.yaml: |
+    sink: orders
+    enabled: true
+    enabled: false
+    name_transform: identity
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-READ-001, path: sinks/orders.yaml, contains: "line 3, column 1: duplicate mapping key"}
