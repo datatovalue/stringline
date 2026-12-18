@@ -875,21 +875,31 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             if isinstance(field, dict) and isinstance(name := field.get("name"), str):
                 current[index] = (field.get("physicalName", name), field.get("id"), name)
 
-        assessments = {}
-        unmatched = dict(enumerate(previous))
-        # Reserve physical matches across the table before considering property IDs.
-        for position in (0, 1):
-            old_keys = unique_column_keys(unmatched, position)
+        old_columns = dict(enumerate(previous))
+        matches = defaultdict(set)
+        # Match name, property ID and logical name each track the column independently.
+        for position in (0, 1, 2):
+            old_keys = unique_column_keys(old_columns, position)
             for key, index in unique_column_keys(current, position).items():
                 if key in old_keys:
-                    assessments[index] = unmatched.pop(old_keys[key])[3]
-                    current.pop(index)
+                    matches[index].add(old_keys[key])
+
+        assessments, paired = {}, set()
+        for index, hits in matches.items():
+            assessments[index] = max((previous[i][3] for i in hits if previous[i][3] in LABELS),
+                                     key=LABELS.index, default=UNASSESSED)
+            # Only an unambiguous match within the logical name resolves a sibling for the fallback.
+            if len(hits) == 1:
+                old_index = next(iter(hits))
+                if previous[old_index][2] == current[index][2]:
+                    paired.add(old_index)
         remaining_labels = defaultdict(list)
-        for _, _, name, value in unmatched.values():
-            if value in LABELS:
+        for index, (_, _, name, value) in old_columns.items():
+            if index not in paired and value in LABELS:
                 remaining_labels[name].append(value)
         strongest = {name: max(values, key=LABELS.index) for name, values in remaining_labels.items()}
-        assessments.update({index: strongest[name] for index, (_, _, name) in current.items() if name in strongest})
+        assessments.update({index: strongest[name] for index, (_, _, name) in current.items()
+                            if index not in matches and name in strongest})
         return assessments
 
     def label(path, field, at):
