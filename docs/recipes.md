@@ -3,13 +3,14 @@
 ## Use the pinned contract tools
 
 Use the `stringline` version pinned by your repository and run these commands
-from its root. The function below uses the same datacontract-cli 1.2.12 pin
-and dependency constraints as `stringline check --full`.
+from its root. Save this Bash helper as `scripts/contract-tools.sh`. It uses
+the datacontract-cli 1.2.12 pin and dependency constraints from
+`stringline check --full`.
 
-<!-- sql-import-example:start -->
+<!-- contract-tools:start -->
 
-```sh
-data_dir=$(stringline data-dir)
+```bash
+data_dir=${data_dir:-$(stringline data-dir)} || return
 contract_tool() {
   uvx --isolated --python 3.12 -c "$data_dir/datacontract-requirements.txt" \
     --from "$(cat "$data_dir/datacontract-requirements.in")" "$@"
@@ -17,45 +18,102 @@ contract_tool() {
 datacontract() {
   contract_tool datacontract "$@"
 }
-datacontract --version
+datacontract_bigquery() {
+  uvx --isolated --python 3.12 -c "$data_dir/datacontract-requirements.txt" \
+    --from 'datacontract-cli[bigquery]==1.2.12' datacontract "$@"
+}
 ```
 
-<!-- sql-import-example:offline -->
+<!-- contract-tools:end -->
+
+The BigQuery extra adds dependencies beyond the base lock. To pin those
+versions, add another `-c` for your estate's constraints file.
+
+<!-- contract-tool-version:start -->
+
+```bash
+source scripts/contract-tools.sh && datacontract --version
+```
+
+<!-- contract-tool-version:end -->
 
 ## Import one table
 
-Each Stringline contract describes one schema object (`SL-CON-002`). For
-SQL, put a single table's DDL in `order_items.sql` and select its dialect.
-These commands use `commerce` as the domain and owning group. Set
-`org` to the organization from your estate's
-`stringline.yaml` and use an existing [owner group](reference.md#ontology).
-
-```sh
-org=acme
-domain=commerce
-table=order_items
-owner=commerce
-draft=$(mktemp)
-datacontract import sql --source "$table.sql" --dialect postgres \
-  --id "dataset:$domain/$table" --owner "$owner" \
-  --json-schema "$data_dir/vendor/odcs-v3.2.0.json" --output "$draft"
-```
+Each Stringline contract describes one schema object (`SL-CON-002`). Save
+this as `scripts/import-contract.sh`. Set `org` to the organization from the
+estate's `stringline.yaml`, and set the domain and an existing
+[owner group](reference.md#ontology).
 
 The importer emits ODCS 3.2.0. In 1.2.12, `--id` sets the ODCS ID and
 `--owner` sets the ODCS team's name. The fix-up below supplies the
 path-matching domain and name (`SL-CON-001`) and records the team's
-Stringline group reference in the `owner` custom property. It creates a new
-contract file so a rerun can't overwrite an existing declaration.
+Stringline group reference in the `owner` custom property. The script stops
+on failure, cleans up the temporary import and creates the contract file
+exclusively so a rerun can't overwrite an existing declaration.
 
-```sh
-contract_tool python - "$draft" "$org" "$domain" "$table" <<'PY'
+<!-- import-contract:start -->
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+source scripts/contract-tools.sh
+
+org=acme
+domain=commerce
+owner=commerce
+table=${1:?pass the table or dbt model name}
+format=${2:?pass sql, dbt, bigquery or bigquery-json}
+shift 2
+draft=$(mktemp "${TMPDIR:-/tmp}/stringline-contract.XXXXXXXX")
+trap 'rm -f -- "$draft"' EXIT
+options=(--id "dataset:$domain/$table" --owner "$owner"
+  --json-schema "$data_dir/vendor/odcs-v3.2.0.json" --output "$draft")
+manifest=
+
+case "$format" in
+  sql)
+    datacontract import sql --source "$1" --dialect postgres "${options[@]}"
+    ;;
+  dbt)
+    manifest=$1
+    datacontract import dbt --source "$manifest" --model "$table" "${options[@]}"
+    ;;
+  bigquery)
+    datacontract_bigquery import bigquery --project "$1" --dataset "$2" \
+      --table "$3" "${options[@]}"
+    ;;
+  bigquery-json)
+    datacontract import bigquery --source "$1" "${options[@]}"
+    ;;
+  *) echo "Unknown import format: $format" >&2; exit 2 ;;
+esac
+
+contract_tool python - "$draft" "$org" "$domain" "$table" "$manifest" <<'PY'
+import json
 import sys
 from pathlib import Path
 
 import yaml
 
-source, org, domain, table = sys.argv[1:]
+source, org, domain, table, manifest = sys.argv[1:]
 doc = yaml.safe_load(Path(source).read_text(encoding="utf-8"))
+schemas = doc.get("schema", [])
+if len(schemas) != 1:
+    raise SystemExit("Expected exactly one imported schema object")
+if manifest:
+    nodes = json.loads(Path(manifest).read_text(encoding="utf-8"))["nodes"]
+    models = [node for node in nodes.values()
+              if node.get("resource_type") == "model" and node.get("name") == table]
+    if len(models) != 1:
+        raise SystemExit(f"Expected exactly one dbt model named {table}")
+    model = models[0]
+    if not model.get("columns"):
+        raise SystemExit(f"dbt model {table} has no column metadata; import the warehouse relation instead")
+    if not model.get("alias"):
+        raise SystemExit(f"dbt model {table} has no physical alias in the manifest")
+    schemas[0]["physicalName"] = model["alias"]
+if not schemas[0].get("properties"):
+    raise SystemExit("The imported schema has no columns")
 doc.update(domain=domain, name=table)
 doc.setdefault("customProperties", []).append({
     "property": "owner",
@@ -67,11 +125,19 @@ dest.parent.mkdir(parents=True, exist_ok=True)
 with dest.open("x", encoding="utf-8") as output:
     yaml.safe_dump(doc, output, sort_keys=False)
 PY
-rm "$draft"
 stringline check
 ```
 
-<!-- sql-import-example:end -->
+<!-- import-contract:end -->
+
+### From SQL
+
+Put a single table's DDL in `order_items.sql`. Change `--dialect postgres`
+in the script to match your DDL when needed.
+
+```sh
+bash scripts/import-contract.sh order_items sql order_items.sql
+```
 
 Review the imported column types, nullability and server settings before
 committing. SQL imports can include placeholder connection settings.
@@ -80,40 +146,36 @@ label remain [unassessed](reference.md#datasets).
 
 ### From dbt
 
-Use the same variables and fix-up, replacing the SQL import with the
-command below. Use a single `--model` from the generated dbt manifest.
+Use the name of a single model in the generated dbt manifest. The model's
+alias becomes the contract schema's `physicalName`.
 
 ```sh
-datacontract import dbt --source target/manifest.json --model "$table" \
-  --id "dataset:$domain/$table" --owner "$owner" \
-  --json-schema "$data_dir/vendor/odcs-v3.2.0.json" --output "$draft"
+bash scripts/import-contract.sh order_items dbt target/manifest.json
 ```
+
+When the manifest lacks columns, build the model and import its physical
+relation from the warehouse. For BigQuery, use the manifest node's
+`database` as the project, `schema` as the dataset and `alias` as the table.
+For other warehouses, retrieve the relation's DDL and run the SQL import
+with the matching dialect. Use the dbt model name as the first script
+argument if you want to keep it as the Stringline dataset name.
 
 ### From BigQuery
 
 For a live import, give the runner Google Application Default Credentials
-with permission to read the table metadata. This wrapper retains the base
-constraints and adds the BigQuery extra at the same CLI version. The extra's
-additional dependencies resolve outside the base lock. To lock those too,
-maintain a constraints file for the extra in your estate and pass it with
-another `-c`.
+with permission to read the table metadata. This example imports the
+physical table `warehouse_items` as the Stringline dataset `order_items`.
 
 ```sh
-datacontract_bigquery() {
-  uvx --isolated --python 3.12 -c "$data_dir/datacontract-requirements.txt" \
-    --from 'datacontract-cli[bigquery]==1.2.12' datacontract "$@"
-}
-
-datacontract_bigquery import bigquery --project example-project \
-  --dataset "$domain" --table "$table" --id "dataset:$domain/$table" \
-  --owner "$owner" --json-schema "$data_dir/vendor/odcs-v3.2.0.json" \
-  --output "$draft"
+bash scripts/import-contract.sh order_items bigquery example-project commerce warehouse_items
 ```
 
-Use the same fix-up after importing. To import offline, run
-`datacontract import bigquery` with `--source table.json` in place of
-`--project`, `--dataset` and `--table`. Supply a BigQuery table resource
-JSON file containing `tableReference` and `schema.fields`.
+To import offline, supply a BigQuery table resource JSON file containing
+`tableReference` and `schema.fields`.
+
+```sh
+bash scripts/import-contract.sh order_items bigquery-json table.json
+```
 
 ## Test against a warehouse
 
@@ -122,10 +184,12 @@ read-only warehouse identity. The contract must have a BigQuery server
 entry under `servers` with `server: warehouse`, `type: bigquery`, the
 project and dataset, and a schema object that names the physical table.
 The runner needs Application Default Credentials that can submit query
-jobs and read the table.
+jobs and read the table. Save the [pinned helper](#use-the-pinned-contract-tools)
+before running the following in Bash.
 
 ```sh
-datacontract_bigquery test --server warehouse --no-inline-references \
+source scripts/contract-tools.sh && \
+  datacontract_bigquery test --server warehouse --no-inline-references \
   --json-schema "$data_dir/vendor/odcs-v3.2.0.json" \
   stringline/contracts/commerce/orders.odcs.yaml
 ```
@@ -133,14 +197,23 @@ datacontract_bigquery test --server warehouse --no-inline-references \
 For an estate, pass the source contract under `contracts/` instead. Set
 `--server` to match the server key if it differs (the live BigQuery importer
 calls it `bigquery`). Run the check on a schedule where the credentials are
-available. To include it in an estate check, put the command in an
-`estate.mk` target and add that target to `ESTATE_CHECKS`.
+available. To include it in an estate check, add this to `estate.mk`.
+
+```make
+ESTATE_CHECKS += check-warehouse
+check-warehouse:
+	data_dir=$$($(STRINGLINE) data-dir) && . scripts/contract-tools.sh && \
+	datacontract_bigquery test --server warehouse --no-inline-references \
+	  --json-schema "$$data_dir/vendor/odcs-v3.2.0.json" \
+	  contracts/commerce/orders.odcs.yaml
+```
 
 ## Render contract documentation
 
 Export one HTML page or publish a catalog from the estate root. Use the
 local ODCS schema and turn off reference inlining for the individual export
-so it doesn't try to fetch Stringline concept references.
+so it doesn't try to fetch Stringline concept references. Source the
+[pinned helper](#use-the-pinned-contract-tools) first.
 
 ```sh
 datacontract export html contracts/commerce/order_items.odcs.yaml \
