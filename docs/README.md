@@ -176,7 +176,7 @@ git restore events
 make check
 ```
 
-`make check` runs `stringline check --strict-schemas` for the packaged
+`make check` runs `stringline check` for the packaged
 schemas, plus OpenAPI and ODCS breaking-change checks and the OpenAPI,
 Ossie and Cedar validators. A layer you have not
 used yet is skipped. The validators are pinned and fetched on first use,
