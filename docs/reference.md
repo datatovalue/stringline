@@ -37,6 +37,10 @@ ref for event and sink comparisons; the comparison uses the merge base of
 `HEAD` and that ref. It defaults to `HEAD`, which compares your uncommitted
 changes with the last commit.
 
+Check reads schema-validated declarations with YAML 1.2 core scalar types.
+Duplicate keys and violations of the packaged schemas are errors, including
+in disabled sinks.
+
 Errors print on stderr as `<code> <location>: <message>`, without the
 location when a finding has none. Warnings and notes start with `warning:` or
 `note:`.
@@ -674,14 +678,12 @@ mappings:
 - A file or folder under `sinks/` must not be a symbolic link.
 
 `enabled: false` declares a sink that is not live. It is checked in full, and
-linked repositories do not see it. While it is off, what would fail it is a
-warning with the same code; it is an error once the sink is on. Some findings
-stay errors: one in a shared schema under `events/`, one in a payload schema
-that a sink that is not off also names, and a path that leaves the estate
-when a linked repository syncs (`SL-SYNC-002`). `stringline check` also
-reports structural failures that the packaged profile schema finds.
-`make check` uses `--strict-schemas` so an authored schema violation such as
-`major: 0` fails the gate even when its diagnostic is a warning.
+linked repositories do not see it. Invalid authored profiles and payload
+schemas fail `stringline check`, including `SL-SNK-022` and duplicate YAML
+keys. Other sink findings, such as a missing payload file, an unresolved
+reference, an absent fixture file or a compatibility change, warn while the
+sink is off. A finding shared with an enabled sink or event can still fail,
+as can a path that leaves the estate during sync (`SL-SYNC-002`).
 
 Without `events`, a sink selects every event, unless it maps only datasets.
 One that is off can then warn about each event, so list the ones it will send.
