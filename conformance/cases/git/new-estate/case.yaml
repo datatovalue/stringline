@@ -2,7 +2,7 @@ description: A base without a manifest compares nothing.
 base: empty
 files:
   stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     org: acme
     external: {}
 expect:

@@ -18,7 +18,7 @@ estate:
 command: sync
 files:
   stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     estate: {repo: acme/estate, rev: "@ESTATE_REV@", path: hubs/data}
 expect:
   exit: 1
