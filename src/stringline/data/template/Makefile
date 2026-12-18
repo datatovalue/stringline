@@ -24,7 +24,7 @@ index:
 
 install-ci:
 	$(Q)pipx install uv==$(UV_VERSION)
-	$(Q)$(STRINGLINE) install-tools
+	$(Q)$(STRINGLINE) install-tools --estate
 
 # Kept for estates with the existing workflow.
 install-stringline:

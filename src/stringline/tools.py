@@ -1,6 +1,7 @@
 """Install the release binaries used by full checks."""
 from contextlib import ExitStack
 import hashlib
+from http.client import HTTPException
 import os
 from pathlib import Path
 import platform
@@ -78,31 +79,39 @@ def stage_binary(archive, url, expected, member, binary):
     binary.chmod(0o755)
 
 
-def install_tools():
-    system = (platform.system(), platform.machine())
-    with TemporaryDirectory(prefix="stringline-tools-") as directory, ExitStack() as staging:
-        scratch = Path(directory)
-        for name, (url, member, targets) in RELEASES.items():
-            if system not in targets:
-                raise Invalid(f"{name}: no release for {' '.join(system)}", code="SL-TOOL-002")
-            target, digest = targets[system]
-            try:
+def install_tools(names=tuple(RELEASES)):
+    if not names:
+        return
+    name = names[0]
+    try:
+        system = (platform.system(), platform.machine())
+        with TemporaryDirectory(prefix="stringline-tools-") as directory, ExitStack() as staging:
+            scratch = Path(directory)
+            for name in names:
+                url, member, targets = RELEASES[name]
+                if system not in targets:
+                    raise Invalid(f"{name}: no release for {' '.join(system)}", code="SL-TOOL-002")
+                target, digest = targets[system]
                 stage_binary(scratch / "release", url.format(target=target), digest,
                              member.format(target=target), scratch / name)
-            except (OSError, EOFError, KeyError, tarfile.TarError) as error:
-                detail = reason(error) if isinstance(error, OSError) else "invalid release archive"
-                raise Invalid(f"{name}: {detail}", code="SL-TOOL-002") from None
 
-        # Verify the entire set before touching any destination. Each replacement
-        # is performed on the destination filesystem so readers see a whole binary.
-        installs = []
-        for name in RELEASES:
-            dest = bin_path(name)
-            if dest.is_dir():
-                raise Invalid(f"{name}: install destination is a directory", code="SL-TOOL-002")
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            pending = Path(staging.enter_context(TemporaryDirectory(prefix=".stringline-", dir=dest.parent))) / name
-            shutil.copy2(scratch / name, pending)
-            installs.append((pending, dest))
-        for pending, dest in installs:
-            pending.replace(dest)
+            # Verify the entire set before touching any destination. Each replacement
+            # is performed on the destination filesystem so readers see a whole binary.
+            installs = {}
+            for name in names:
+                dest = bin_path(name)
+                if dest.is_dir():
+                    raise Invalid(f"{name}: install destination is a directory", code="SL-TOOL-002")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                pending = Path(staging.enter_context(TemporaryDirectory(prefix=".stringline-", dir=dest.parent))) / name
+                shutil.copy2(scratch / name, pending)
+                installs[name] = (pending, dest)
+            for name, (pending, dest) in installs.items():
+                pending.replace(dest)
+    except (OSError, RuntimeError) as error:
+        detail = reason(error) if isinstance(error, OSError) else str(error)
+        raise Invalid(f"{name}: {detail}", code="SL-TOOL-002") from None
+    except HTTPException:
+        raise Invalid(f"{name}: incomplete download", code="SL-TOOL-002") from None
+    except (EOFError, KeyError, tarfile.TarError):
+        raise Invalid(f"{name}: invalid release archive", code="SL-TOOL-002") from None

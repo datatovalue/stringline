@@ -2008,6 +2008,61 @@ class Estate(unittest.TestCase):
         self.assertEqual(download.call_count, 3)
         self.assertEqual(snapshot(dest), before)
 
+    def test_install_tools_reports_invalid_destination(self):
+        dest = self.tmp / "not-a-directory"
+        dest.write_text("existing file")
+
+        def stage(_archive, _url, _digest, _member, binary):
+            binary.write_bytes(b"fixture")
+
+        stderr = io.StringIO()
+        with (mock.patch("stringline.tools.stage_binary", side_effect=stage),
+              mock.patch("platform.system", return_value="Linux"),
+              mock.patch("platform.machine", return_value="x86_64"),
+              mock.patch.dict(os.environ, {"CEDAR_DIR": str(dest)}),
+              contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as result):
+            main(["install-tools"])
+        self.assertEqual(result.exception.code, 1, stderr.getvalue())
+        self.assertIn("SL-TOOL-002 stringline: cedar:", stderr.getvalue())
+        self.assertEqual(dest.read_text(), "existing file")
+
+    def test_make_install_ci_downloads_only_the_binaries_the_estate_uses(self):
+        bin_ = self.tmp / "bin"
+        script(bin_ / "pipx", "#!/bin/sh\nexit 0\n")
+        # Refuse every release request without depending on external network access.
+        offline = {"https_proxy": "http://127.0.0.1:1", "no_proxy": "",
+                   "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"}
+        result = self.make("install-ci", env=offline)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        with contextlib.chdir(self.estate), mock.patch("stringline.cli.install_tools") as install:
+            (self.estate / "policies").mkdir()
+            policy = self.estate / "policies/example.cedar"
+            policy.touch()
+            self.assertEqual(run(["install-tools", "--estate"]), 0)
+            install.assert_called_once_with(("cedar",))
+            install.reset_mock()
+            policy.unlink()
+            service = self.estate / "services/example"
+            service.mkdir()
+            (service / "openapi.yaml").touch()
+            self.assertEqual(run(["install-tools", "--estate"]), 0)
+            install.assert_called_once_with(("oasdiff", "vacuum"))
+
+    @unittest.skipIf(os.geteuid() == 0, "permission checks require an unprivileged user")
+    def test_full_check_does_not_read_an_unused_binary_directory(self):
+        home = self.tmp / "home"
+        bin_ = home / ".local/bin"
+        bin_.mkdir(parents=True)
+        bin_.chmod(0)
+        self.addCleanup(bin_.chmod, 0o700)
+        result = cli("check", "--full", cwd=self.estate, env={"HOME": str(home)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("agents install: passed", result.stdout)
+        self.example()
+        result = self.make("check", "CEDAR=true", "VACUUM=true", "OSSIE=true", env={"HOME": str(home)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_sink_mappings_name_their_event_major(self):
         self.example()
         # A breaking v2 renames order_id while v1 stays active.

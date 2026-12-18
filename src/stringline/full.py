@@ -61,6 +61,12 @@ def vacuum(data):
         yield ["lint", "-d", "-b", "-r", data / "vacuum.ruleset.yaml", *apis], None
 
 
+def estate_binaries():
+    policies = ("cedar",) if inputs("policies", "*.cedar") else ()
+    apis = ("oasdiff", "vacuum") if inputs("services", "openapi.yaml", nested=True) else ()
+    return policies + apis
+
+
 def breaking(base, layer):
     if not base:
         return
@@ -164,7 +170,7 @@ def run_tool(command):
 
 def tool_command(override, default):
     if not override:
-        return default
+        return binary_command(default) if isinstance(default, str) else default
     # Try a literal executable first: its path can contain spaces. Otherwise
     # parse the program and its quoted arguments without running a shell.
     if executable := shutil.which(override):
@@ -180,15 +186,15 @@ def full_check(base, data, documents):
     datacontract = (data / "datacontract-requirements.in").read_text(encoding="utf-8").strip()
     uvx = ["uvx", "--isolated", "--python", ">=3.12"]
     for name, tool, default, calls in (
-        ("vacuum", "VACUUM", binary_command("vacuum"), vacuum(data)),
-        ("oasdiff breaking", "OASDIFF", binary_command("oasdiff"), breaking(base, "services")),
+        ("vacuum", "VACUUM", "vacuum", vacuum(data)),
+        ("oasdiff breaking", "OASDIFF", "oasdiff", breaking(base, "services")),
         ("datacontract breaking", "DATACONTRACT",
          [*uvx, "-c", data / "datacontract-requirements.txt", "--from", datacontract, "datacontract"],
          breaking(base, "contracts")),
         ("ossie", "OSSIE", [*uvx, "--with-requirements", data / "ossie-requirements.txt", "python"],
          semantic(data, documents)),
-        ("cedar validate", "CEDAR", binary_command("cedar"), cedar("validate")),
-        ("cedar format", "CEDAR", binary_command("cedar"), cedar("format")),
+        ("cedar validate", "CEDAR", "cedar", cedar("validate")),
+        ("cedar format", "CEDAR", "cedar", cedar("format")),
     ):
         if tool in missing:
             continue

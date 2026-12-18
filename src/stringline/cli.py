@@ -14,7 +14,7 @@ import yaml
 
 from . import __version__, agents, federation
 from .checker import HANDLE, PIN, WORKFLOW, cedar_entities, check, from_disk, git, read_manifest, visible
-from .full import full_check, semantic_reader
+from .full import estate_binaries, full_check, semantic_reader
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
 from .tools import install_tools
 
@@ -280,7 +280,8 @@ def parse(argv):
                          help="with --repo, write the AGENTS.md block alone, for a repository that ships its own skills")
     install.add_argument("--check", action="store_true",
                          help="change nothing; exit 1 if the skill or block is missing or differs from this release")
-    commands.add_parser("install-tools", allow_abbrev=False, help="download and verify the pinned validator binaries")
+    tools = commands.add_parser("install-tools", allow_abbrev=False, help="download and verify the pinned validator binaries")
+    tools.add_argument("--estate", action="store_true", help="install only binaries used by the current estate's layers")
     commands.add_parser("data-dir", allow_abbrev=False, help="print the packaged meta-schemas and vendored schemas directory")
     commands.add_parser("version", allow_abbrev=False, help="print the Stringline version")
     args = parser.parse_args(argv)
@@ -338,7 +339,16 @@ def run(argv):
         print(data_dir())
         return 0
     if args.command == "install-tools":
-        install_tools()
+        if args.estate:
+            try:
+                names = estate_binaries()
+            except Invalid as error:
+                raise Invalid(str(error), error.file, "SL-TOOL-002") from None
+            except OSError as error:
+                raise Invalid(reason(error), code="SL-TOOL-002") from None
+            install_tools(names)
+        else:
+            install_tools()
         return 0
     if args.command == "init":
         init(args.dir, args.org)
