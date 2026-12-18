@@ -141,7 +141,7 @@
   <rect class="tag" x="664" y="304" width="52" height="19" rx="4"/>
   <text class="code-sm" x="690" y="317" text-anchor="middle">Cedar</text>
   <text class="code" x="404" y="340">policies/*.cedar → <tspan class="code-accent">policy:&lt;ns&gt;/&lt;name&gt;</tspan></text>
-  <text class="body" x="404" y="360">Evaluates <tspan class="code-accent">Group</tspan> &amp; <tspan class="code-accent">User</tspan> access to <tspan class="code-accent">Dataset</tspan> &amp; <tspan class="code-accent">Column</tspan></text>
+  <text class="body" x="404" y="360">Rules for <tspan class="code-accent">Group</tspan> &amp; <tspan class="code-accent">User</tspan> access to <tspan class="code-accent">Dataset</tspan> &amp; <tspan class="code-accent">Column</tspan></text>
 
   <!-- Sinks -> Events & Contracts -->
   <circle class="pin-accent" cx="141" cy="298" r="2.5"/>
