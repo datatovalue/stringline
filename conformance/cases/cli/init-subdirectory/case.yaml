@@ -5,8 +5,10 @@ expect:
   exit: 0
   diagnostics: []
   stdout_contains:
-    - CODEOWNERS
+    - configure a reviewer in the repository's CODEOWNERS
     - /hubs/da"ta/
+    - /.github/workflows/stringline.yml
+    - "or use a * rule"
     - stringline agents install --repo .
   created:
     - .github/workflows/stringline.yml

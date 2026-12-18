@@ -1,7 +1,6 @@
 description: A 32-character namespace exceeds the 31-character namespace limit.
 base: minimal
 files:
-  CODEOWNERS: "/org/catalog-info.yaml @acme/ops\n"
   org/catalog-info.yaml: |
     apiVersion: backstage.io/v1alpha1
     kind: Group

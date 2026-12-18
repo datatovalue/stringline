@@ -1,10 +1,10 @@
 description: Sync checks the nested estate against the repository's highest-priority CODEOWNERS.
 base: empty
 estate:
-  CODEOWNERS: "/hubs/data/org/ @acme/ops"
-  .github/CODEOWNERS: "/hubs/data/org/ @acme/other"
+  CODEOWNERS: "* @acme/ops"
+  .github/CODEOWNERS: "* @acme/other"
   hubs/data/stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     org: acme
     external: {}
   hubs/data/org/catalog-info.yaml: |

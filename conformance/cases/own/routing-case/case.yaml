@@ -1,0 +1,11 @@
+description: Owner identities compare case-insensitively while CODEOWNERS paths remain case-sensitive.
+base: commerce
+files:
+  CODEOWNERS: |
+    * @acme/commerce
+    /events/ @ACME/Commerce
+    /Events/
+expect:
+  exit: 0
+  diagnostics: []
+  absent: [SL-OWN-005]

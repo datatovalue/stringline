@@ -125,8 +125,7 @@ One example payload, in `events/fixtures/shop/order.placed.v1/basic.json`:
 Last, add the team to `CODEOWNERS`, so GitHub asks it to review changes:
 
 ```text
-/org/catalog-info.yaml @acme/shop
-/services/shop.checkout/ @acme/shop
+* @acme/shop
 ```
 
 ## 4. Check it

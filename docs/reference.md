@@ -381,12 +381,35 @@ target kind.
 values in it. A rule is an anchored file (`/org/catalog-info.yaml`), a
 directory (`/services/shop.checkout/`) or the fallback `*`; as on GitHub, the
 last rule that matches a file names its owners. Any other pattern, such as
-one with `**`, fails with `SL-OWN-001` unless it is anchored outside the estate and cannot apply to it. A catalog file that declares only
-groups and users owns nothing and is not compared. For an estate in a
+one with `**`, fails with `SL-OWN-001` unless it is anchored and cannot
+reach the estate or its repository-level control files. A catalog file that declares only
+groups and users has no `spec.owner` values to compare. For an estate in a
 subdirectory, `check` reads the repository's `CODEOWNERS`, where a rule starts
 at the repository root: `/data/services/shop.checkout/`. The repository lookup order is
 `.github/CODEOWNERS`, `CODEOWNERS`, then `docs/CODEOWNERS`. If the repository
 has none, it reads the estate's own.
+
+Coverage uses the repository's `CODEOWNERS` file. A nested estate's
+fallback applies only to the catalog comparison. An effective owner file
+must be under 3 MB to supply rules.
+
+Once `org` is set, every visible file under a layer folder and every
+existing estate control file needs a code owner. The control files are
+`Makefile`, `estate.mk`, `stringline.yaml`, `AGENTS.md`,
+`requirements-stringline.txt`, the effective `CODEOWNERS` file, and
+`.github/workflows/stringline.yml` at the repository root or in the estate.
+Declarations and controls reached through links need coverage at the visible
+path, at the target inside the repository, and at each link entry used to
+reach it.
+A single fallback such as `* @acme/platform` covers them all. For a
+non-catalog declaration with an explicit owner, `SL-OWN-005` warns when
+that owner is absent from the effective rule. That warning compares owner
+identities case-insensitively. Paths match case-sensitively. Sync runs
+these checks on the pinned estate commit.
+
+Require code-owner review in the branch ruleset so a matching owner must
+approve a change before it can merge. Give the named reviewers write access
+to the repository. See [GitHub's CODEOWNERS documentation](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners).
 
 ## Naming
 
@@ -754,6 +777,8 @@ A released code keeps its meaning.
 | `SL-OWN-001` | a CODEOWNERS pattern is not supported |
 | `SL-OWN-002` | CODEOWNERS differs from the catalog owners |
 | `SL-OWN-003` | a group or user is outside the default namespace |
+| `SL-OWN-004` | a declaration or control file has no code owner |
+| `SL-OWN-005` | a declared owner is not among the code owners |
 | `SL-CAT-001` | a service directory does not match its namespace and name |
 | `SL-CAT-002` | an entity kind is in the wrong catalog file |
 | `SL-CAT-003` | an OpenAPI API does not point to ./openapi.yaml |

@@ -1,0 +1,43 @@
+description: A nested estate checks coverage and owner routing at a linked file in a sibling directory.
+base: empty
+command: check data
+commit: true
+files:
+  CODEOWNERS: |
+    /CODEOWNERS @acme/ops
+    /data/ @acme/ops
+    /shared/invoices.odcs.yaml @acme/platform
+  data/stringline.yaml: |
+    stringline: "0.2"
+    org: acme
+    external: {}
+  data/org/catalog-info.yaml: |
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+  shared/orders.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    status: active
+    domain: shop
+    name: orders
+    id: dataset:shop/orders
+    schema: [{name: orders, properties: [{name: id, logicalType: string}]}]
+  shared/invoices.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    status: active
+    domain: shop
+    name: invoices
+    id: dataset:shop/invoices
+    schema: [{name: invoices, properties: [{name: id, logicalType: string}]}]
+    customProperties: [{property: owner, value: 'group:default/ops'}]
+  data/contracts/shop/orders.odcs.yaml: {symlink: ../../../shared/orders.odcs.yaml}
+  data/contracts/shop/invoices.odcs.yaml: {symlink: ../../../shared/invoices.odcs.yaml}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-OWN-004, path: ../shared/orders.odcs.yaml}
+    - {code: SL-OWN-005, severity: warning, path: ../shared/invoices.odcs.yaml, field: 'customProperties[0].value (owner)'}

@@ -26,6 +26,9 @@
 - **Producer tests.** Export working-tree event schemas with `stringline export`
   and validate emitted payloads against them. Linked manifests warn when they
   pin their own repository.
+- Require code owners for estate declarations and control files. Warn when a
+  declaration's owner is absent from its review rule. Sync checks both against
+  the pinned estate commit.
 - **Dataset contracts.** Sync copies each used dataset's ODCS file to
   `stringline/contracts/` and reports version changes. Run `stringline sync`
   to upgrade a format-2 lock. Working-tree export also writes contracts.

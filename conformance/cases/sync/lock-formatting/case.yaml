@@ -1,6 +1,9 @@
-description: Sync check rejects a lock file that is not in canonical JSON formatting.
+description: Sync check rejects noncanonical lock formatting even when the pinned estate has a warning.
 base: empty
-estate: {}
+estate:
+  CODEOWNERS: |
+    * @acme/commerce
+    /events/commerce/order.placed.v1.schema.yaml @acme/platform
 command: sync --check
 files:
   stringline.yaml: |
@@ -11,6 +14,10 @@ files:
 expect:
   exit: 1
   diagnostics:
+  - code: SL-OWN-005
+    path: stringline.yaml
+    severity: warning
+    contains: events/commerce/order.placed.v1.schema.yaml
   - code: SL-SYNC-004
     path: stringline.lock.json
     contains: is not in the form sync writes

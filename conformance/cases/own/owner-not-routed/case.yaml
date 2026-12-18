@@ -1,0 +1,10 @@
+description: A declaration routed to a different team passes with an owner warning.
+base: commerce
+files:
+  CODEOWNERS: |
+    * @acme/commerce
+    /events/commerce/order.placed.v1.schema.yaml @acme/platform
+expect:
+  exit: 0
+  diagnostics:
+    - {code: SL-OWN-005, severity: warning, path: events/commerce/order.placed.v1.schema.yaml, field: x-event.owner}
