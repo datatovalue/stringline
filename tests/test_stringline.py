@@ -3559,7 +3559,8 @@ class Estate(unittest.TestCase):
         result = self.check("--base", "HEAD~1")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("HEAD~1 has no stringline.yaml", result.stderr)
-        self.assertNotIn("note:", self.check().stderr)
+        clean = self.check("--json")
+        self.assertEqual([(d["code"], d["severity"]) for d in json.loads(clean.stdout)], [("SL-GIT-004", "note")])
 
     def test_an_ossie_file_named_after_no_namespace_is_reported_once(self):
         self.example()
