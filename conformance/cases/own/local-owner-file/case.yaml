@@ -1,0 +1,23 @@
+description: A nested CODEOWNERS feeds catalog comparison without providing GitHub coverage.
+base: empty
+command: check data
+files:
+  data/CODEOWNERS: "* @acme/platform"
+  data/stringline.yaml: |
+    stringline: "0.1"
+    org: acme
+    external: {}
+  data/org/catalog-info.yaml: |
+    kind: Group
+    metadata: {namespace: default, name: platform}
+    spec: {type: team, children: []}
+    ---
+    kind: Domain
+    metadata: {namespace: default, name: shop}
+    spec: {owner: group:default/platform}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-OWN-004, path: CODEOWNERS}
+    - {code: SL-OWN-004, path: stringline.yaml}
+    - {code: SL-OWN-004, path: org/catalog-info.yaml}

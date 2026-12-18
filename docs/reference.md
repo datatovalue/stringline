@@ -346,6 +346,10 @@ at the repository root: `/data/services/shop.checkout/`. The repository lookup o
 `.github/CODEOWNERS`, `CODEOWNERS`, then `docs/CODEOWNERS`. If the repository
 has none, it reads the estate's own.
 
+Coverage uses the repository's `CODEOWNERS` file. A nested estate's
+fallback applies only to the catalog comparison. An effective owner file
+must be under 3 MB to supply rules.
+
 Once `org` is set, every visible file under a layer folder and every
 existing estate control file needs a code owner. The control files are
 `Makefile`, `estate.mk`, `stringline.yaml`, `AGENTS.md`,
@@ -353,7 +357,8 @@ existing estate control file needs a code owner. The control files are
 `.github/workflows/stringline.yml` at the repository root or in the estate.
 A single fallback such as `* @acme/platform` covers them all. For a
 non-catalog declaration with an explicit owner, `SL-OWN-005` warns when
-that owner is absent from the effective rule. Sync runs these checks on
+that owner is absent from the effective rule. Owner identities compare
+case-insensitively and paths match case-sensitively. Sync runs these checks on
 the pinned estate commit.
 
 Require code-owner review in the branch ruleset so a matching owner must

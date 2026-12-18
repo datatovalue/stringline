@@ -3957,12 +3957,12 @@ class Estate(unittest.TestCase):
 
     def test_init_takes_org_from_the_flag_or_the_github_origin(self):
         # init never rewrites an existing stringline.yaml, so a rerun with --org would change nothing.
-        unset = "next: set org in stringline.yaml, then run make check"
-        self.assertEqual(cli("init", str(self.tmp / "plain"), cwd=self.tmp).stdout.splitlines()[-1], unset)
+        unset = "next: set org in stringline.yaml, configure a reviewer in CODEOWNERS, then run make check in "
+        self.assertEqual(cli("init", str(self.tmp / "plain"), cwd=self.tmp).stdout.splitlines()[-1], unset + str(self.tmp / "plain"))
         result = cli("init", "flagged", "--org", "acme-labs", cwd=self.tmp)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('\norg: "acme-labs"\n', (self.tmp / "flagged/stringline.yaml").read_text())
-        self.assertEqual(result.stdout.splitlines()[-1], "next: run make check in flagged")
+        self.assertEqual(result.stdout.splitlines()[-1], "next: configure a reviewer in CODEOWNERS, then run make check in flagged")
         result = cli("check", "flagged", cwd=self.tmp)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("SL-OWN-004 Makefile:", result.stderr)
@@ -3992,7 +3992,9 @@ class Estate(unittest.TestCase):
                 # The handle init took is printed for review; a personal owner's login is no organization.
                 inferred = f"init: org {org}, the owner of the GitHub origin remote; check it in stringline.yaml"
                 self.assertEqual(inferred in result.stdout.splitlines(), bool(org))
-                self.assertIn(f"next: run make check in {clone / 'estate'}" if org else unset, result.stdout.splitlines())
+                guidance = "configure a reviewer in the repository's CODEOWNERS for /estate/<path> and the repository workflow"
+                set_org = "" if org else "set org in stringline.yaml, "
+                self.assertIn(f"next: {set_org}{guidance}, then run make check in {clone / 'estate'}", result.stdout.splitlines())
 
     def test_check_and_index_take_the_estate_as_an_argument(self):
         for args in (["check", "estate"], ["check", "estate", "--json"], ["index", "estate"], ["check", "--root", "estate"]):
@@ -4016,6 +4018,19 @@ class Estate(unittest.TestCase):
             "services/commerce.checkout/catalog-info.yaml: CODEOWNERS expected @acme/commerce"])
         codeowners.write_text("* @acme/commerce\n*.yaml @acme/commerce\n")
         self.assertEqual(self.errors(self.check()), ["CODEOWNERS: unsupported pattern *.yaml"])
+
+    def test_codeowners_must_be_under_three_megabytes(self):
+        self.example()
+        owners = self.estate / ".github/CODEOWNERS"
+        owners.parent.mkdir()
+        rule = b"* @acme/commerce\n"
+        owners.write_bytes(rule + b"#" * (2_999_999 - len(rule)))
+        self.assertEqual(self.check().returncode, 0)
+        with owners.open("ab") as file:
+            file.write(b"#")
+        result = self.check("--json")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(("SL-OWN-004", "Makefile"), {(d["code"], d["file"]) for d in json.loads(result.stdout)})
 
     def test_an_estate_in_a_subdirectory(self):
         repo = self.tmp / "repo"
@@ -4042,7 +4057,8 @@ class Estate(unittest.TestCase):
         shutil.rmtree(repo / odd)
         (repo / ".github/workflows/stringline.yml").unlink()
         self.assertEqual(cli("init", "repo/data", "--org", "acme", cwd=self.tmp).returncode, 0)
-        self.assertEqual(lines[-2:], ["next: put the estate's owner rules in the repository's CODEOWNERS, as /data/<path>",
+        self.assertEqual(lines[-2:], ["next: configure a reviewer in the repository's CODEOWNERS for /data/<path> "
+                                      "and the repository workflow, then run make check in repo/data",
                                       "next: run `stringline agents install --repo repo` so agents at the repository root "
                                       "find the skill"])
         # The estate's .gitignore takes back vendor/, which holds a vendored core.
@@ -4067,9 +4083,11 @@ class Estate(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         shutil.copytree(EXAMPLE, repo / "hubs/data")
         own = repo / "hubs/data/CODEOWNERS"
-        # Standalone, with no repository CODEOWNERS, the estate's own file stands, anchored at the estate.
+        # A local fallback can pass the catalog comparison without providing GitHub coverage.
         result = cli("check", "repo/hubs/data", cwd=self.tmp)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("SL-OWN-004 Makefile:", result.stderr)
+        self.assertNotIn("SL-OWN-002", result.stderr)
         # A repository file is the one GitHub reads; the estate's own file cannot mask it.
         (repo / ".github").mkdir()
         (repo / ".github/CODEOWNERS").write_text("* @acme/analytics\n")
@@ -4103,6 +4121,16 @@ class Link(unittest.TestCase):
 
     EVENT, V1 = "event:commerce/order.placed", "stringline/events/commerce/order.placed.v1.schema.json"
     USES = [{"dataset": "dataset:commerce/orders"}, {"event": "event:commerce/order.placed", "major": 1}]
+
+    def test_sync_refuses_an_oversized_codeowners(self):
+        owners = self.source / "CODEOWNERS"
+        with owners.open("ab") as file:
+            file.write(b"#" * 3_000_000)
+        self.link(commit(self.source, "oversized owner file"))
+        result = self.sync()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("SL-OWN-004 in Makefile", result.stderr)
+        self.assertFalse(self.lock.exists())
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -4610,6 +4638,7 @@ class Link(unittest.TestCase):
     def test_an_estate_in_a_subdirectory(self):
         mono = self.tmp / "mono"
         shutil.copytree(EXAMPLE, mono / "estate")
+        (mono / "CODEOWNERS").write_text("* @acme/commerce\n")
         (mono / "src").mkdir()
         (mono / "src/app.py").write_text("print('app')\n")
         # Links outside the estate directory are never read.

@@ -1,0 +1,17 @@
+description: CODEOWNERS accepts managed users and rejects logins longer than 39 characters.
+base: minimal
+files:
+  CODEOWNERS: |
+    * @acme/platform
+    /Makefile @acme/platform @mona-cat_octo
+    /AGENTS.md @aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    /estate.mk @aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    /requirements-stringline.txt @aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_octo
+  Makefile: ""
+  AGENTS.md: ""
+  estate.mk: ""
+  requirements-stringline.txt: ""
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-OWN-004, path: AGENTS.md}

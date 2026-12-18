@@ -29,7 +29,10 @@ TEAM_SLUG = r"(?=[_-]*[a-z0-9])[a-z0-9_]+(?:-+[a-z0-9_]+)*"
 OWNER_FILES = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
 WORKFLOW = ".github/workflows/stringline.yml"
 CONTROL_FILES = ("Makefile", "estate.mk", "stringline.yaml", WORKFLOW, "AGENTS.md", "requirements-stringline.txt")
-CODEOWNER = re.compile(rf"@{HANDLE}(?:/{TEAM_SLUG})?|[^@\s]+@[^@\s]+\.[^@\s]+", re.ASCII | re.IGNORECASE)
+OWNER_FILE_LIMIT = 3_000_000
+CODEOWNER = re.compile(
+    rf"@(?=[a-z0-9_-]{{1,39}}(?:/|$))(?:{HANDLE}/{TEAM_SLUG}|{HANDLE}(?:_[a-z0-9]{{3,8}})?)"
+    r"|[^@\s]+@[^@\s]+\.[^@\s]+", re.ASCII | re.IGNORECASE)
 # A user is a GitHub account; its name is the handle.
 REF = re.compile(rf"({KINDS}):({NS})/({SEG}(?:\.{SEG})*)|(user):(default)/({HANDLE})|(group):(default)/({TEAM_SLUG})")
 OWNER = ("group", "user")
@@ -512,7 +515,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             edges.append((target, str(path), field, sink_off))
             if kinds == OWNER and path not in catalogs and (reviewers := codeowners.get(path)):
                 reviewer = owner_handle(parts[0], parts[2])
-                if reviewer not in reviewers:
+                if reviewer.casefold() not in {owner.casefold() for owner in reviewers}:
                     report("SL-OWN-005", path, f"declared owner {reviewer} is not among the code owners", field,
                            severity="warning")
 
@@ -577,40 +580,40 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             prefix = git("rev-parse", "--show-prefix").strip()
         except (OSError, subprocess.CalledProcessError):
             prefix = ""
-    # GitHub reads the first of the repository's CODEOWNERS files, and none in a subdirectory. Without one, an estate in
-    # a subdirectory reads its own, as if it stood alone. No file means no rules.
+    # Only the repository's first CODEOWNERS file governs review. A nested estate's fallback is for catalog comparison.
     up = "../" * prefix.count("/")
-    owners_file, anchor = next(((path, at) for path, at in [
-        *((Path(f"{up}{name}"), prefix) for name in OWNER_FILES),
-        (Path("CODEOWNERS"), "")] if path.is_file()), (None, ""))
+    repository_owners = next((path for name in OWNER_FILES if (path := Path(f"{up}{name}")).is_file()), None)
+    local_owners = Path("CODEOWNERS")
+    owners_file = repository_owners or (local_owners if local_owners.is_file() else None)
+    anchor = prefix if repository_owners else ""
     controls = {path: f"/{anchor}{path}" for name in CONTROL_FILES if (path := Path(name)).is_file()}
     if owners_file:
         controls[owners_file] = f"/{owners_file.as_posix().removeprefix(up)}"
     root_workflow = Path(f"{up}{WORKFLOW}")
     if prefix and root_workflow.is_file():
-        # A standalone fallback owner file cannot route review for a workflow above the estate.
-        controls[root_workflow] = f"/{WORKFLOW}" if anchor else None
+        controls[root_workflow] = f"/{WORKFLOW}"
     root_controls = [name for path, name in controls.items() if name and path.parts[0] == ".."]
     rules = []
     if owners_file:
         with reading(owners_file.as_posix()):
-            rules = [re.split(r"\s+#", line.strip(), maxsplit=1)[0].split()
-                     for line in (read_owners or read)(owners_file).splitlines()
-                     if line.strip() and not line.lstrip().startswith("#")]
-            # Keep rules that could reach the estate or its repository-level controls.
-            rules = [rule for rule in rules if not rule[0].startswith("/") or reaches(rule[0], f"/{anchor}")
-                     or any(reaches(rule[0], name) for name in root_controls)]
+            if owners_file.stat().st_size < OWNER_FILE_LIMIT:
+                rules = [re.split(r"\s+#", line.strip(), maxsplit=1)[0].split()
+                         for line in (read_owners or read)(owners_file).splitlines()
+                         if line.strip() and not line.lstrip().startswith("#")]
+                # Keep rules that could reach the estate or its repository-level controls.
+                rules = [rule for rule in rules if not rule[0].startswith("/") or reaches(rule[0], f"/{anchor}")
+                         or any(reaches(rule[0], name) for name in root_controls)]
     for pattern, *_ in rules:
         require(pattern == "*" or re.fullmatch(r"/[a-zA-Z0-9._/-]+", pattern), "SL-OWN-001", owners_file.as_posix(),
                 f"unsupported pattern {pattern}")
 
     def effective_owners(name):
-        return next((owners for pattern, *owners in reversed(rules) if name and covers(pattern, name)), [])
+        return next((owners for pattern, *owners in reversed(rules) if covers(pattern, name)), [])
 
     def owner_handle(kind, name):
         return f"@{org}/{name}" if kind == "group" else f"@{name}"
 
-    codeowners = {path: effective_owners(name) for path, name in
+    codeowners = {path: effective_owners(name) if repository_owners else [] for path, name in
                   ({path: f"/{anchor}{path}" for path in layer_files} | controls).items()}
     # An unconfigured scaffold has no declarations and init cannot choose a reviewer on the user's behalf.
     if org:

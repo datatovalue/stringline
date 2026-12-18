@@ -198,10 +198,11 @@ def init(typed, org=None):
     if "added stringline.yaml" in added and inferred and org:
         print(f"init: org {org}, the owner of the GitHub origin remote; check it in stringline.yaml")
     # init never rewrites stringline.yaml, so a rerun with --org would change nothing.
-    print("next: set org in stringline.yaml, then run make check"
-          if "added stringline.yaml" in added and not org else f"next: run make check in {typed}")
+    set_org = "set org in stringline.yaml, " if "added stringline.yaml" in added and not org else ""
+    owner_rules = (f"the repository's CODEOWNERS for /{prefix.as_posix()}/<path> and the repository workflow"
+                   if prefix else "CODEOWNERS")
+    print(f"next: {set_org}configure a reviewer in {owner_rules}, then run make check in {typed}")
     if prefix:
-        print(f"next: put the estate's owner rules in the repository's CODEOWNERS, as /{prefix.as_posix()}/<path>")
         print(f"next: run `stringline agents install --repo {shlex.quote(os.path.normpath(typed / up))}` so agents at "
               "the repository root find the skill")
 

@@ -1,0 +1,21 @@
+description: Sync requires a repository-level CODEOWNERS for a nested estate.
+base: empty
+estate:
+  CODEOWNERS: null
+  data/CODEOWNERS: "* @acme/platform"
+  data/stringline.yaml: |
+    stringline: "0.1"
+    org: acme
+    external: {}
+command: sync
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: {repo: acme/estate, rev: "@ESTATE_REV@", path: data}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-SYNC-003, path: stringline.yaml, contains: SL-OWN-004 in CODEOWNERS}
+    - {code: SL-SYNC-003, path: stringline.yaml, contains: SL-OWN-004 in stringline.yaml}
+  files:
+    stringline.lock.json: null
