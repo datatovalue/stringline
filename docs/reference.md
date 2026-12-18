@@ -218,11 +218,9 @@ workflow templates. `stringline version` prints the release.
 
 | Target | Does |
 | --- | --- |
-| `make check` | Every [step](concepts.md#two-checks), in order |
+| `make check` | `stringline check --full`, then the estate's own checks |
 | `make index` | `stringline index`, as JSON on stdout |
-| `make install-cedar` | Installs the pinned Cedar CLI after checking its SHA-256 |
-| `make install-oasdiff` | Installs the pinned oasdiff release after checking its SHA-256 |
-| `make install-ci` | Installs what a CI runner lacks: uv, oasdiff with APIs, Cedar with policies |
+| `make install-ci` | Installs uv, Vacuum and oasdiff with APIs, and Cedar with policies. Checks each release archive's SHA-256. |
 
 | Variable | Use |
 | --- | --- |
