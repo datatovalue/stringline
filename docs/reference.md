@@ -355,6 +355,8 @@ existing estate control file needs a code owner. The control files are
 `Makefile`, `estate.mk`, `stringline.yaml`, `AGENTS.md`,
 `requirements-stringline.txt`, the effective `CODEOWNERS` file, and
 `.github/workflows/stringline.yml` at the repository root or in the estate.
+Files read through internal links need coverage at both the visible path and
+the target path inside the estate.
 A single fallback such as `* @acme/platform` covers them all. For a
 non-catalog declaration with an explicit owner, `SL-OWN-005` warns when
 that owner is absent from the effective rule. That warning compares owner

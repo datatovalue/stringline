@@ -6,6 +6,7 @@ BASE_REF ?= HEAD
 export BASE_REF
 JSONSCHEMA := uvx check-jsonschema@0.40.0
 STRINGLINE := uv run --python 3.12 --locked stringline
+CORE_PYTHON := uv run --python 3.12 --locked python
 # Estates run this checkout's CLI, not the release their Makefile pins.
 ESTATE_STRINGLINE := uv run --python 3.12 --project $(CURDIR) --locked stringline
 META := src/stringline/data/meta
@@ -34,9 +35,11 @@ selftest:
 
 # Check the example as a standalone estate against the snapshot from the original merge base.
 example:
+	history=$$($(CORE_PYTHON) -c 'from stringline.cli import has_history; print(int(has_history()))' 2>/dev/null) || \
+		{ echo "SL-GIT-003 cannot read Git history" >&2; exit 1; }; \
 	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	cp -R examples/commerce "$$tmp/commerce"; \
-	if git rev-parse --verify HEAD >/dev/null 2>&1; then \
+	if [[ "$$history" == 1 ]]; then \
 		base=$$(git merge-base -- HEAD "$$BASE_REF" 2>/dev/null) || \
 			{ echo "cannot find the merge base of HEAD and BASE_REF" >&2; exit 1; }; \
 		mkdir "$$tmp/base"; \

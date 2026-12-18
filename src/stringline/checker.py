@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+import posixpath
 import re
 import subprocess
 
@@ -363,6 +364,9 @@ def reaches(pattern, here):
     """Whether an anchored CODEOWNERS pattern could apply to the directory here, such as /hubs/data/, or below it: each
     of its segments matches here's as far as both go. A ** segment may stand for any depth, and fnmatch reads [ and \\
     otherwise than Git, so those segments may match; within a segment, ** matches like *, around its literal parts."""
+    # Normalize for scope only. The rule is still validated as written.
+    if unnormalized(pattern):
+        pattern = posixpath.normpath(f"/{pattern.lstrip('/')}")
     for part, name in zip(pattern.strip("/").split("/"), [name for name in here.split("/") if name]):
         if part == "**" or "[" in part or "\\" in part:
             return True
@@ -468,6 +472,10 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
     org = settings.get("org")
     # init writes org: "", which must be set before the first file in any layer.
     layer_files = [path for layer in LAYERS for path in visible_layer_files(layer)]
+    root = Path.cwd()
+    link_targets = {path: relative for path in layer_files
+                    if (target := Path(os.path.realpath(path))).is_relative_to(root)
+                    and (relative := target.relative_to(root)) != path}
     if (org == "" and layer_files) or (org != "" and not (isinstance(org, str) and len(org) <= 39 and re.fullmatch(HANDLE, org))):
         return [Diagnostic("SL-MAN-003", f"org must be the GitHub organization handle, lowercase, matching {HANDLE} "
                            f"and at most 39 characters, e.g. org: acme (got {org!r})", "stringline.yaml")], {}, None, None
@@ -536,11 +544,12 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             report("SL-REF-003", path, f"expected {' or '.join(kinds)}, got {parts[0]} ({target})", field)
         else:
             edges.append((target, str(path), field, sink_off))
-            if kinds == OWNER and path not in catalogs and (reviewers := codeowners.get(path)):
+            if kinds == OWNER and path not in catalogs:
                 reviewer = owner_handle(parts[0], parts[2])
-                if reviewer.casefold() not in reviewers:
-                    report("SL-OWN-005", path, f"declared owner {reviewer} is not among the code owners", field,
-                           severity="warning")
+                for file in (path, link_targets.get(path)):
+                    if (reviewers := codeowners.get(file)) and reviewer.casefold() not in reviewers:
+                        report("SL-OWN-005", file, f"declared owner {reviewer} is not among the code owners", field,
+                               severity="warning")
 
     def payload(schema, data, path, code):
         """Report each way data at path fails schema. A schema that cannot validate payloads is None here; it is
@@ -624,8 +633,8 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                          for line in (read_owners or read)(owners_file).splitlines()
                          if line.strip() and not line.lstrip().startswith("#")]
                 # Keep rules that could reach the estate or its repository-level controls.
-                rules = [rule for rule in rules if not rule[0].startswith("/") or unnormalized(rule[0])
-                         or reaches(rule[0], f"/{anchor}") or any(reaches(rule[0], name) for name in root_controls)]
+                rules = [rule for rule in rules if not rule[0].startswith("/") or reaches(rule[0], f"/{anchor}")
+                         or any(reaches(rule[0], name) for name in root_controls)]
     for pattern, *_ in rules:
         require(pattern == "*" or (re.fullmatch(r"/[a-zA-Z0-9._/-]+", pattern) and not unnormalized(pattern)),
                 "SL-OWN-001", owners_file.as_posix(), f"unsupported pattern {pattern}")
@@ -638,7 +647,8 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
 
     # An unconfigured scaffold has no declarations and init cannot choose a reviewer on the user's behalf.
     codeowners = {}
-    for path, name in ({path: f"/{anchor}{path}" for path in layer_files} | controls).items():
+    declarations = {path: f"/{anchor}{path}" for path in [*layer_files, *link_targets.values()]}
+    for path, name in (declarations | controls).items():
         owners = effective_owners(name) if repository_owners else []
         if owners and all(CODEOWNER.fullmatch(owner) for owner in owners):
             codeowners[path] = {owner.casefold() for owner in owners}

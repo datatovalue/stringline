@@ -3477,6 +3477,22 @@ class Estate(unittest.TestCase):
         self.assertIn(' -C "$tmp/commerce" check', result.stdout)
         self.assertNotIn("EXAMPLE_ONLY", result.stdout + result.stderr)
 
+    def test_the_core_example_step_refuses_unreadable_history(self):
+        root = self.tmp / "core"
+        shutil.copytree(EXAMPLE, root / "examples/commerce")
+        shutil.copyfile(ROOT / "Makefile", root / "Makefile")
+        command = ["make", "example", "BASE_REF=HEAD", "MAKE_COMMAND=true", f"CORE_PYTHON={shlex.quote(sys.executable)}"]
+        result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (root / ".git").mkdir()
+        result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot read Git history", result.stderr)
+        (root / ".git").rename(self.tmp / "unreadable-git")
+        git(root, "init", "-q")
+        result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_a_base_that_is_no_revision_is_refused_unprinted(self):
         commit(self.estate)
         # A URL in a rejected value may carry a token, an option would reach Git as one, and a path names a place.
