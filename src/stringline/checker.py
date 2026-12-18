@@ -473,8 +473,9 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
     # init writes org: "", which must be set before the first file in any layer.
     layer_files = [path for layer in LAYERS for path in visible_layer_files(layer)]
     root = Path.cwd()
+    # Sinks already reject every link, so their targets cannot serve as estate declarations.
     link_targets = {path: relative for path in layer_files
-                    if (target := Path(os.path.realpath(path))).is_relative_to(root)
+                    if path.parts[0] != "sinks" and (target := Path(os.path.realpath(path))).is_relative_to(root)
                     and (relative := target.relative_to(root)) != path}
     if (org == "" and layer_files) or (org != "" and not (isinstance(org, str) and len(org) <= 39 and re.fullmatch(HANDLE, org))):
         return [Diagnostic("SL-MAN-003", f"org must be the GitHub organization handle, lowercase, matching {HANDLE} "
