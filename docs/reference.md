@@ -127,9 +127,14 @@ Checks the working estate against `HEAD` and exports every declared event
 major and dataset contract. Uncommitted schema changes are included. `DIR` is relative to the
 directory where you run the command.
 
-The schema and contract files have the same bytes and layout as `sync`, under
-`DIR/stringline/events/` and `DIR/stringline/contracts/`. Export removes extra
-files in both subtrees. If
+Export uses the same layout as `sync`: event schemas under
+`DIR/stringline/events/` and contracts under `DIR/stringline/contracts/`.
+Given the same schema inputs, both commands write the same schema bytes.
+Export copies each contract's working-tree bytes. Sync copies its pinned Git
+blob. If checkout converts line endings, these bytes can differ in a clean
+checkout. An estate that needs identical bytes can set `contracts/** -text`
+in its own `.gitattributes` and verify the result in a fresh checkout.
+Export removes extra files in both subtrees. If
 the estate has errors or a schema cannot be exported, nothing is written.
 `--check` writes nothing and exits 1 with `SL-EXP-001` when a schema or contract file is
 missing, changed or extra.
