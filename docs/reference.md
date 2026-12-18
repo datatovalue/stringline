@@ -81,7 +81,7 @@ In text and JSON output, each accepted change keeps its diagnostic code at
 severity `note`, with a message ending in “accepted by schema-change-reviewed”.
 The generated workflow sets it when a same-repository pull request has the
 `schema-change-reviewed` label and a review status for that pull request on
-its current head commit. A successful estate check in text mode also points to `make semantic`
+its current head commit. A successful core estate check in text mode also points to `stringline check --full`
 when it finds an ontology or mapping file.
 
 The workflow reads the current head and labels from GitHub on each run,
