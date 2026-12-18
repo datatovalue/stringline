@@ -124,12 +124,13 @@ one line. A failing validator prints its output. CI runs this command through `m
 
 | Step | Runs |
 | --- | --- |
-| `openapi` | Vacuum lint; `oasdiff breaking` against the merge base |
-| `contracts` | `datacontract breaking` against the merge base |
-| `semantic` | Ossie's semantic, ontology and mapping validator |
-| `policy` | `cedar validate` and `cedar format --check` |
 | `stringline` | `stringline check` |
-| `agent-map` | `stringline agents install --repo . --check` |
+| `vacuum` | Vacuum lint |
+| `oasdiff` | `oasdiff breaking` against the merge base |
+| `datacontract` | `datacontract breaking` against the merge base |
+| `ossie` | Ossie's semantic, ontology and mapping validator |
+| `cedar` | `cedar validate` and `cedar format --check` |
+| `agents` | `stringline agents install --repo . --check` |
 
 An estate adds steps of its own in [`estate.mk`](reference.md#estatemk).
 
