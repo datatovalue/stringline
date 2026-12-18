@@ -4091,6 +4091,34 @@ class Estate(unittest.TestCase):
 
 
 class Federation(unittest.TestCase):
+    @unittest.skipUnless(hasattr(os, "chflags") and hasattr(stat, "UF_IMMUTABLE"), "requires file flags")
+    def test_export_leaves_the_entire_destination_when_an_obsolete_file_is_immutable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            destination = root / "out"
+            events = destination / federation.EVENTS
+            obsolete = events / "obsolete/old.json"
+            schema = events / "commerce/order.placed.v1.schema.json"
+            for path, data in ((obsolete, "keep\n"), (schema, "{}\n"), (destination / ".keep", "hidden\n")):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(data)
+            try:
+                os.chflags(obsolete, stat.UF_IMMUTABLE)
+            except OSError as error:
+                if error.errno in {errno.ENOSYS, errno.ENOTSUP}:
+                    self.skipTest("fixture filesystem does not support immutable flags")
+                raise
+            try:
+                before = snapshot(destination)
+                result = cli("export", "--root", str(EXAMPLE), "--to", "out", cwd=root)
+                self.assertEqual(snapshot(destination), before)
+                self.assertTrue(obsolete.stat().st_flags & stat.UF_IMMUTABLE)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("SL-LOCK-007 out/stringline/events/obsolete/old.json: cannot be removed", result.stderr)
+            finally:
+                for path in destination.rglob("old.json"):
+                    os.chflags(path, 0)
+
     def test_remote_identity_compares_repository_paths_across_transports(self):
         identity = federation.remote_identity
         with tempfile.TemporaryDirectory() as tmp:
@@ -4130,6 +4158,27 @@ class Federation(unittest.TestCase):
             self.assertEqual(failed, [True])
             self.assertEqual([(d.code, d.file) for d in found], [("SL-LOCK-007", "out/stringline/contracts")])
             self.assertEqual(snapshot(root), before)
+
+    def test_export_reports_a_backup_cleanup_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            events = root / federation.EVENTS
+            events.mkdir(parents=True)
+            (events / "obsolete.json").write_text("old\n")
+            rmtree = shutil.rmtree
+
+            def refuse(path, *args, **kwargs):
+                if Path(path).name.startswith(".stringline-export-"):
+                    self.assertEqual((Path(path) / "0/previous/obsolete.json").read_text(), "old\n")
+                    if not kwargs.get("ignore_errors"):
+                        raise PermissionError(errno.EACCES, "Permission denied")
+                    return
+                return rmtree(path, *args, **kwargs)
+
+            with mock.patch.object(federation.shutil, "rmtree", side_effect=refuse):
+                found = federation.export_files({"definitions": {}}, {}, root, Path("out"), False)
+            self.assertEqual([(d.code, d.file) for d in found], [("SL-LOCK-007", "out")])
+            self.assertIn("cannot clean up staging directory", found[0].message)
 
 
 class Link(unittest.TestCase):

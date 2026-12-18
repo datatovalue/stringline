@@ -942,23 +942,43 @@ def export_files(estate, contracts, destination, typed, check_only):
     if problems := obstacles(files, root):
         return [Diagnostic(problem.code, problem.message, str(typed / problem.file))
                 for problem in problems]
-    current = {path: contents(root / path) for path in files}
-    changed = {path: data for path, data in files.items() if current[path] != data}
     try:
         extra = extras(files, root)
     except OSError as error:
         return [Diagnostic("SL-LOCK-007", f"cannot be listed: {reason(error)}", str(typed / FILES))]
     if check_only:
-        return [
-            Diagnostic("SL-EXP-001", "is missing" if not os.path.lexists(root / path) else
-                       "cannot be read" if current[path] is None else "differs from what export writes",
-                       str(typed / path))
-            for path in changed
-        ] + [
+        for path, data in files.items():
+            try:
+                current = read_file(root / path)
+            except FileNotFoundError:
+                found.append(Diagnostic("SL-EXP-001", "is missing", str(typed / path)))
+            except OSError as error:
+                found.append(Diagnostic("SL-LOCK-007", f"cannot be read: {reason(error)}", str(typed / path)))
+            else:
+                if current != data:
+                    found.append(Diagnostic("SL-EXP-001", "differs from what export writes", str(typed / path)))
+        return found + [
             Diagnostic("SL-EXP-001", "export removes this file", str(typed / shown(str(path), "file")))
             for path in extra
         ]
+    changed = {path: data for path, data in files.items() if contents(root / path) != data}
     return publish_export(root, typed, changed, extra) if changed or extra else []
+
+
+def check_removable_flags(tree):
+    """A published backup must be removable, including files whose staged placeholders are removable."""
+    if not hasattr(os.stat_result, "st_flags"):
+        return
+    flags = sum(getattr(stat, name, 0) for name in (
+        "UF_IMMUTABLE", "SF_IMMUTABLE", "UF_APPEND", "SF_APPEND", "UF_NOUNLINK", "SF_NOUNLINK"))
+
+    def failed(error):
+        raise error
+
+    for directory, _, filenames in tree.walk(on_error=failed):
+        for path in (directory, *(directory / name for name in filenames)):
+            if path.lstat().st_flags & flags:
+                raise Invalid("cannot be removed: file flags prevent removal", str(path), "SL-LOCK-007")
 
 
 def publish_export(root, typed, changed, extra):
@@ -977,6 +997,7 @@ def publish_export(root, typed, changed, extra):
         targets.setdefault(target, set()).update(selected)
     at, action = next(iter(targets)), "written"
     scratch, keep_backup = None, False
+    found = []
     prepared, displaced, published = {}, set(), set()
 
     def copy_schema(source, destination):
@@ -1000,6 +1021,7 @@ def publish_export(root, typed, changed, extra):
             slot.mkdir()
             stage, backup = slot / "next", slot / "previous"
             if previous is not None:
+                check_removable_flags(target)
                 shutil.copytree(target, stage, symlinks=True, copy_function=copy_schema)
             else:
                 stage.mkdir(mode=0o777)
@@ -1034,6 +1056,7 @@ def publish_export(root, typed, changed, extra):
                 ):
                     raise Invalid("destination changed during export", code="SL-LOCK-007")
                 if previous is not None:
+                    check_removable_flags(target)
                     os.rename(target, backup)
                     displaced.add(target)
                 os.rename(stage, target)
@@ -1052,10 +1075,13 @@ def publish_export(root, typed, changed, extra):
                                   code="SL-LOCK-007") from error
             raise
     except (OSError, Invalid) as error:
-        relative = at.relative_to(root) if at.is_relative_to(root) else Path()
+        affected = Path(error.file) if isinstance(error, Invalid) and error.file else at
+        if not affected.is_relative_to(root):
+            affected = at
+        relative = affected.relative_to(root) if affected.is_relative_to(root) else Path()
         location = typed / shown(str(relative), "path") if relative != Path() else typed
         message = str(error) if isinstance(error, Invalid) else f"cannot be {action}: {reason(error)}"
-        return [Diagnostic("SL-LOCK-007", message, str(location))]
+        found.append(Diagnostic("SL-LOCK-007", message, str(location)))
     finally:
         if scratch is not None and not keep_backup:
             # Only directories need write permission for cleanup. A file in the old tree can
@@ -1063,8 +1089,12 @@ def publish_export(root, typed, changed, extra):
             for directory, _, _ in scratch.walk():
                 with contextlib.suppress(OSError):
                     directory.chmod(0o700)
-            shutil.rmtree(scratch, ignore_errors=True)
-    return []
+            try:
+                shutil.rmtree(scratch)
+            except OSError as error:
+                found.append(Diagnostic("SL-LOCK-007", f"cannot clean up staging directory {scratch}: {reason(error)}",
+                                        str(typed)))
+    return found
 
 
 def sync(settings, check_only=False, clones=None):

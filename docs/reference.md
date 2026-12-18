@@ -135,7 +135,8 @@ the estate has errors or a schema cannot be exported, nothing is written.
 missing, changed or extra.
 Export stages the changed event and contract trees before publishing either
 and restores the previous trees if publication fails. Destination obstacles report their
-structural diagnostic in both modes.
+structural diagnostic in both modes. An unreadable schema reports
+`SL-LOCK-007` in check mode. An unreadable contract reports the same code.
 
 ### agents install
 

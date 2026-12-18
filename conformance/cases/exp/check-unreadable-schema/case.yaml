@@ -2,11 +2,12 @@ description: Export check distinguishes an unreadable schema from changed bytes.
 base: commerce
 command: export --to out --check
 files:
-  out/stringline/events/commerce/order.placed.v1.schema.json: "{}\n"
+  out/stringline/events/commerce/order.placed.v1.schema.json:
+    from: order.placed.v1.schema.json
 modes:
   out/stringline/events/commerce/order.placed.v1.schema.json: "000"
 expect:
   exit: 1
   diagnostics:
     - {code: SL-EXP-001, path: out/stringline/contracts/commerce/orders.odcs.yaml, contains: missing}
-    - {code: SL-EXP-001, path: out/stringline/events/commerce/order.placed.v1.schema.json, contains: cannot be read}
+    - {code: SL-LOCK-007, path: out/stringline/events/commerce/order.placed.v1.schema.json, contains: cannot be read}
