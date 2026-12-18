@@ -133,8 +133,8 @@ files in both subtrees. If
 the estate has errors or a schema cannot be exported, nothing is written.
 `--check` writes nothing and exits 1 with `SL-EXP-001` when a schema or contract file is
 missing, changed or extra.
-Export stages the complete event tree before publishing it and restores the
-previous tree if publication fails. Destination obstacles report their
+Export stages the changed event and contract trees before publishing either
+and restores the previous trees if publication fails. Destination obstacles report their
 structural diagnostic in both modes.
 
 ### agents install
