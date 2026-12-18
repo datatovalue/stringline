@@ -32,7 +32,7 @@ change in the estate before code produces or consumes it.
    `semantic/<namespace>.ontology.yaml`. Declare a new entity there before its event.
 4. Implement the producer or consumer against that declaration.
 5. Check: run the estate's `make check` as its `AGENTS.md` says. It runs
-   `stringline check` and each layer's validator. Fix every failure.
+   `stringline check` and the external validators. Fix every failure.
    After editing `semantic/`, run `make semantic` for Ossie's mapping checks against semantic model fields.
 6. In a linked repository, once the estate change is merged, set its commit
    SHA in `estate` and keep `uses` current with what the code produces or
