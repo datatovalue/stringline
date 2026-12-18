@@ -495,7 +495,8 @@ and `check` prints a note.
 
 A closed object counts as open for a new property whose name a
 `patternProperties` pattern matched, unless that pattern was `false` or the
-property's schema adds no constraint to the pattern's.
+checker can establish that the property imposes no constraint beyond the
+matching patterns.
 
 Some removals widen a sibling keyword and fail instead: `prefixItems` beside
 `items`, `patternProperties` beside `additionalProperties`, and `items` or

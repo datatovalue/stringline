@@ -381,7 +381,8 @@ class Evolution(unittest.TestCase):
             ({**closed, "properties": {}}, {**closed, "properties": {True: string, "promo_id": string}},
              [("", "property promo_id added to a closed object whose patternProperties admitted it requires "
                    "schema-change-reviewed", True)]),
-            # Names are sorted strings first, also on an open object and where both revisions name them.
+            # Names that do not compare are sorted strings first, also on an open object and where both revisions
+            # name them.
             ({"properties": {}}, {"properties": {True: {}, "a": {}}},
              [("", f"property {name} added to an open object requires schema-change-reviewed", True)
               for name in ("a", "True")]),
@@ -391,6 +392,9 @@ class Evolution(unittest.TestCase):
              [("", "removed property a", False), ("", "removed property True", False)]),
             ({"properties": {"a": {"maxLength": 9, True: 1}}}, {"properties": {"a": {"maxLength": 5}}},
              [tightened, ("/properties/a", "removed True requires schema-change-reviewed", True)]),
+            # Names that compare keep their own order: unquoted 2 and 10 are numbers, and 2 comes first.
+            (yaml.safe_load("properties: {10: {}, 2: {}}"), {"properties": {}},
+             [("", "removed property 2", False), ("", "removed property 10", False)]),
         ]
         for old, new, changes in cases:
             with self.subTest(old=old, new=new):

@@ -264,9 +264,12 @@ def enum_key(value):
 
 
 def ordered(keys):
-    """keys sorted, strings first: YAML reads an unquoted key such as on or 1 as another type, which SL-EVT-007
-    reports."""
-    return sorted(keys, key=lambda key: (not isinstance(key, str), str(key)))
+    """keys sorted. YAML reads an unquoted key such as on or 1 as another type, which SL-EVT-007 reports; where such
+    keys do not compare with the others, strings come first, then the rest by their text."""
+    try:
+        return sorted(keys)
+    except TypeError:
+        return sorted(keys, key=lambda key: (not isinstance(key, str), str(key)))
 
 
 def compatibility(old, new, where, report, reviewed, loosening=True):
