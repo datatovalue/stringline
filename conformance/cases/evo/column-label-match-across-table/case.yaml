@@ -1,4 +1,4 @@
-description: Column personal-data review compares by logical name, not physicalName.
+description: Column assessment matching spans the table, with a logical-name fallback.
 base: commerce
 history:
   contracts/commerce/customers.odcs.yaml: |
@@ -14,6 +14,10 @@ history:
           - name: email_old
             physicalName: email_col
             customProperties: [{property: personalData, value: direct}]
+          - id: account
+            name: account_old
+            physicalName: account_col_old
+            customProperties: [{property: personalData, value: direct}]
 files:
   contracts/commerce/customers.odcs.yaml: |
     id: dataset:commerce/customers
@@ -28,7 +32,13 @@ files:
           - name: email_new
             physicalName: email_col
             customProperties: [{property: personalData, value: indirect}]
+          - id: account
+            name: account_new
+            physicalName: account_col_new
+            customProperties: [{property: personalData, value: indirect}]
 expect:
   exit: 1
   diagnostics:
     - {code: SL-EVO-010, path: contracts/commerce/customers.odcs.yaml, field: 'schema[0].properties[0]', contains: lowered personalData}
+    - {code: SL-EVO-010, path: contracts/commerce/customers.odcs.yaml, field: 'schema[0].properties[1]', contains: lowered personalData}
+    - {code: SL-EVO-010, path: contracts/commerce/customers.odcs.yaml, field: 'schema[0].properties[2]', contains: lowered personalData}

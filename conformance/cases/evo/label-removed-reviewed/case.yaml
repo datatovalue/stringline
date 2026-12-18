@@ -1,0 +1,26 @@
+description: A reviewed column label removal succeeds and records the waiver as a note.
+base: minimal
+reviewed: true
+history:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: customer_id
+            customProperties: [{property: personalData, value: direct}]
+files:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: customer_id
+expect:
+  exit: 0
+  diagnostics:
+    - {code: SL-EVO-011, severity: note, path: contracts/shop/customers.odcs.yaml, field: 'schema[0].properties[0]', contains: accepted by schema-change-reviewed}

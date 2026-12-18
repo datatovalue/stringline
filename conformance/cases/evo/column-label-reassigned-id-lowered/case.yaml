@@ -1,0 +1,25 @@
+description: An assessed physical column needs review for lowering after taking a removed sibling's ID.
+base: minimal
+history:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - {name: id, id: legacy, physicalName: legacy_id, customProperties: [{property: personalData, value: none}]}
+          - {name: id, id: current, physicalName: current_id, customProperties: [{property: personalData, value: direct}]}
+files:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - {name: id, id: legacy, physicalName: current_id, customProperties: [{property: personalData, value: none}]}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-010, path: contracts/shop/customers.odcs.yaml, field: 'schema[0].properties[0]', contains: lowered personalData}

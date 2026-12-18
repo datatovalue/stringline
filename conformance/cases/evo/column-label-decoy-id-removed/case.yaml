@@ -1,0 +1,25 @@
+description: A decoy property ID cannot hide removing the assessment of the default match name.
+base: minimal
+history:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - {name: email, id: customer_email, customProperties: [{property: personalData, value: direct}]}
+files:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - {name: email}
+          - {name: email, id: customer_email, physicalName: email_shadow, customProperties: [{property: personalData, value: direct}]}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-011, path: contracts/shop/customers.odcs.yaml, field: 'schema[0].properties[0]', contains: removed personalData}
