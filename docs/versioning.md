@@ -18,9 +18,9 @@ An estate pins Stringline twice:
 stringline: "0.1"
 ```
 
-```make
-# Makefile: the exact release that make check and CI install
-STRINGLINE_SOURCE ?= git+https://github.com/datatovalue/stringline@v0.1.0
+```text
+# requirements-stringline.txt contains the exact release that make check and CI install
+stringline==0.2.0
 ```
 
 A CLI of another major.minor refuses to run `check` or `index` on the
