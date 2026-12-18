@@ -8,10 +8,11 @@ files:
     estate: acme/estate@@ESTATE_REV@
     uses: [{dataset: dataset:commerce/orders}]
   stringline.lock.json: |
-    {"format":2,"external":{"estate":{
+    {"format":3,"external":{"estate":{
       "committed":"","org":"acme","path":".","repo":"acme/estate","rev":"@ESTATE_REV@","stringline":"0.1",
       "sinks":[{"sink":"crm","name":"legacy","dataset":"dataset:shop/legacy","implemented_by":null,"fields":[]}],
       "definitions":{"dataset:shop/legacy":{"address":["bigquery:acme-prod.commerce.orders"],"columns":{},
+        "version": "1.0.0", "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
         "file":"contracts/shop/legacy.odcs.yaml","owner":"group:default/ops","status":"active"}}
     }}}
 expect:

@@ -32,7 +32,7 @@ files:
           "stringline": "0.1"
         }
       },
-      "format": 2
+      "format": 3
     }
   stringline/events/commerce/order.placed.v1.schema.json: '{}'
 expect:

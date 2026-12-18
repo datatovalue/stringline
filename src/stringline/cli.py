@@ -13,7 +13,7 @@ import sys
 import yaml
 
 from . import __version__, agents, federation
-from .checker import HANDLE, PIN, cedar_entities, check, git, read_manifest, visible
+from .checker import HANDLE, PIN, cedar_entities, check, from_disk, git, read_manifest, visible
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
 
 TOKENS = {"@STRINGLINE_VERSION@": __version__, "@STRINGLINE_PIN@": PIN}
@@ -246,16 +246,16 @@ def parse(argv):
                                 help="print definitions, references and diagnostics as JSON")
     index.add_argument("--cedar", action="store_true", help="print Cedar entities instead of the index; nothing on errors")
     sync = commands.add_parser("sync", parents=[root], allow_abbrev=False,
-                               help="write stringline.lock.json and the schema files under stringline/events/ from "
+                               help="write stringline.lock.json and the event schemas and dataset contracts from "
                                     "the estate that stringline.yaml pins")
     sync.add_argument("--check", action="store_true",
-                      help="change nothing; exit 1 if the lock or a schema file differs from what sync writes")
+                      help="change nothing; exit 1 if the lock or a synced file differs from what sync writes")
     sync.add_argument("--from", dest="clones", action="append", type=clone, default=[], metavar="ALIAS=CLONE",
                       help="read the pinned commit from a local clone's objects, never its working tree")
     export = commands.add_parser("export", parents=[root], allow_abbrev=False,
-                                 help="write the working estate's event schemas with the same layout as sync")
+                                 help="write the working estate's schemas and contracts with the same layout as sync")
     export.add_argument("--to", type=Path, required=True, metavar="DIR", help="destination relative to the caller")
-    export.add_argument("--check", action="store_true", help="change nothing; exit 1 if the event schema files differ")
+    export.add_argument("--check", action="store_true", help="change nothing; exit 1 if the exported files differ")
     init_ = commands.add_parser("init", allow_abbrev=False, help="initialize an estate or add missing files to an existing repository")
     init_.add_argument("dir", type=Path)
     init_.add_argument("--org", metavar="HANDLE",
@@ -385,12 +385,14 @@ def run(argv):
         return int(any(d.severity == "error" for d in diagnostics))
     # Export validates the working estate and reports unreadable destinations at the typed path.
     base, notes = merge_base("HEAD", note_clean=False) if args.command == "export" else merge_base(args.base)
-    diagnostics, index, cedar, estate = check(base, reviewed=os.getenv("SCHEMA_CHANGE_REVIEWED") == "1",
+    contracts = {}
+    read = federation.contract_reader(contracts) if args.command == "export" else from_disk
+    diagnostics, index, cedar, estate = check(base, read=read, reviewed=os.getenv("SCHEMA_CHANGE_REVIEWED") == "1",
                                                parsed=(settings, problem))
     diagnostics = notes + diagnostics
     failed = any(d.severity == "error" for d in diagnostics)
     if args.command == "export" and not failed:
-        diagnostics += federation.export_events(estate, destination, args.to, args.check)
+        diagnostics += federation.export_files(estate, contracts, destination, args.to, args.check)
         failed = any(d.severity == "error" for d in diagnostics)
     emit(output(argv), diagnostics, index)
     if failed:

@@ -1,0 +1,37 @@
+description: Export publishes event schemas and ODCS files when the catalog also defines a dataset without a contract.
+base: commerce
+command: export --to out
+files:
+  org/catalog-info.yaml: |
+    kind: Domain
+    metadata: {namespace: default, name: commerce}
+    spec: {owner: group:default/commerce}
+    ---
+    kind: System
+    metadata: {namespace: commerce, name: commerce}
+    spec: {owner: group:default/commerce, domain: domain:default/commerce}
+    ---
+    kind: Group
+    metadata: {namespace: default, name: commerce}
+    spec: {type: team, children: []}
+    ---
+    kind: Group
+    metadata: {namespace: default, name: analytics}
+    spec: {type: team, children: []}
+    ---
+    kind: Group
+    metadata: {namespace: default, name: privacy}
+    spec: {type: team, children: []}
+    ---
+    kind: Dataset
+    metadata: {namespace: commerce, name: other}
+    spec: {owner: group:default/commerce}
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    out/stringline/events/commerce/order.placed.v1.schema.json:
+      json_subset: {title: commerce.order.placed}
+    out/stringline/contracts/commerce/orders.odcs.yaml:
+      json_subset: {kind: DataContract, id: 'dataset:commerce/orders'}
+    out/stringline/contracts/commerce/other.odcs.yaml: null

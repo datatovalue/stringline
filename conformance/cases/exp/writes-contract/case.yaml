@@ -1,0 +1,18 @@
+description: Export writes the working ODCS file and prunes obsolete contracts.
+base: minimal
+command: export --to out
+files:
+  contracts/shop/orders.odcs.yaml: &contract |
+    # Uncommitted contract for the application test.
+    version: 1.1.0
+    id: dataset:shop/orders
+    domain: shop
+    name: orders
+    schema: [{name: orders, properties: []}]
+  out/stringline/contracts/shop/old.odcs.yaml: old
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    out/stringline/contracts/shop/orders.odcs.yaml: *contract
+    out/stringline/contracts/shop/old.odcs.yaml: null

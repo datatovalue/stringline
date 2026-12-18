@@ -7,7 +7,7 @@ files:
     stringline: "0.2"
     estate: acme/estate@@ESTATE_REV@
     component: component:commerce/checkout
-  stringline.lock.json: '{"format":2,"external":{"estate":{"committed":"2026-01-01T01:00:00+01:00","definitions":{"component:commerce/checkout":{"file":"services/commerce.checkout/catalog-info.yaml","owner":"group:default/commerce","status":"production"}},"org":"acme","path":".","repo":"acme/estate","rev":"@ESTATE_REV@","sinks":[],"stringline":"0.2"}}}'
+  stringline.lock.json: '{"format":3,"external":{"estate":{"committed":"2026-01-01T01:00:00+01:00","definitions":{"component:commerce/checkout":{"file":"services/commerce.checkout/catalog-info.yaml","owner":"group:default/commerce","status":"production"}},"org":"acme","path":".","repo":"acme/estate","rev":"@ESTATE_REV@","sinks":[],"stringline":"0.2"}}}'
 expect:
   exit: 0
   diagnostics: []
@@ -35,5 +35,5 @@ expect:
             "stringline": "0.2"
           }
         },
-        "format": 2
+        "format": 3
       }
