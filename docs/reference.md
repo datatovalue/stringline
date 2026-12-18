@@ -605,7 +605,7 @@ deleted. This holds also in the pull request that makes it `active` or
 the label.
 
 In `make check`, contracts are diffed by `datacontract breaking` and APIs by
-`oasdiff breaking`. Removing a contract or an OpenAPI file fails.
+`oasdiff breaking`. Removing an OpenAPI file fails.
 
 Fixture replay is regression coverage, not a compatibility proof.
 
