@@ -258,8 +258,8 @@ optionally `component`, and `uses` instead of `org`.
   digits. Groups and users use `default`.
 - **name**: snake_case segments (`[a-z][a-z0-9_]*`) joined by dots, at most 63 characters. A
   group name may also be a team slug with lowercase letters, digits,
-  underscores and inner hyphens. A user's name is its GitHub login,
-  lowercased, at most 39 characters.
+  underscores and inner hyphens. The slug must contain a letter or digit.
+  A user's name is its GitHub login, lowercased, at most 39 characters.
 
 | Kind | Defined in | ID comes from |
 | --- | --- | --- |

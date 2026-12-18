@@ -24,7 +24,7 @@ SEG = r"[a-z][a-z0-9_]*"
 KINDS = "component|api|system|domain|group|resource|concept|event|dataset|metric|policy"
 # A GitHub organization or user handle, lowercased; GitHub allows at most 39 characters.
 HANDLE = r"[a-z0-9](?:-?[a-z0-9])*"
-TEAM_SLUG = r"[a-z0-9_]+(?:-+[a-z0-9_]+)*"
+TEAM_SLUG = r"(?=[_-]*[a-z0-9])[a-z0-9_]+(?:-+[a-z0-9_]+)*"
 # The CODEOWNERS files GitHub looks for, in its order, in a repository's root.
 OWNER_FILES = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
 # A user is a GitHub account; its name is the handle.
