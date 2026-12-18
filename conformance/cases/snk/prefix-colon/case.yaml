@@ -1,0 +1,12 @@
+description: A prefix name_transform keeps colons inside the prefix itself.
+base: commerce
+files:
+  sinks/log.yaml: |
+    sink: log
+    enabled: true
+    name_transform: 'prefix:app:v1:'
+    constraints: {max_name: 27}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-SNK-010, path: sinks/log.yaml, contains: '28 characters, over max_name 27'}

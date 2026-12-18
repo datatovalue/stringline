@@ -1,0 +1,22 @@
+description: Setting property_names to any permits non-snake event property names.
+base: commerce
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    org: acme
+    property_names: any
+    external: {}
+  events/commerce/order.shipped.v1.schema.yaml: |
+    title: commerce.order.shipped
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    type: object
+    properties:
+      $exception_list:
+        type: array
+expect:
+  exit: 0
+  diagnostics: []

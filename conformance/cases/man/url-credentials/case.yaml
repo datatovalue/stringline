@@ -1,0 +1,15 @@
+description: An estate URL cannot carry embedded credentials.
+base: empty
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate:
+      url: https://user:secret@example.com/acme/estate.git
+      rev: 1111111111111111111111111111111111111111
+    uses: [{dataset: dataset:commerce/orders}]
+expect:
+  exit: 2
+  diagnostics:
+  - code: SL-MAN-006
+    path: stringline.yaml
+    contains: must not carry a password

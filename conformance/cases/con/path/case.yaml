@@ -1,0 +1,10 @@
+description: Dataset identity must match the contract path.
+base: commerce
+files:
+  contracts/commerce/orders.odcs.yaml:
+    from: orders.odcs.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-CON-001
+    path: contracts/commerce/orders.odcs.yaml

@@ -1,0 +1,12 @@
+description: An organization must be a GitHub handle.
+base: minimal
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    org: a_b
+    external: {}
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-MAN-003
+    path: stringline.yaml

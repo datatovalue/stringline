@@ -1,0 +1,16 @@
+description: The effective service owner must match the catalog owner.
+base: commerce
+files:
+  CODEOWNERS: |
+    /org/catalog-info.yaml @acme/commerce
+    /services/commerce.checkout/ @acme/analytics
+    /context/commerce/ @acme/commerce
+    /events/ @acme/commerce
+    /contracts/commerce/ @acme/commerce
+    /semantic/ @acme/commerce
+    /policies/ @acme/commerce
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-OWN-002
+    path: services/commerce.checkout/catalog-info.yaml

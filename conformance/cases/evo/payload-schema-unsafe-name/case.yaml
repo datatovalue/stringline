@@ -1,0 +1,33 @@
+description: A payload schema change involving a non-plain property name uses fixed wording instead of printing the name.
+base: commerce
+history:
+  sinks/schemas/crm.order.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    additionalProperties: false
+    required: [external_id, contact_id, currency, amount, closed_at]
+    properties:
+      external_id: {type: string, minLength: 1}
+      contact_id: {type: string, minLength: 1}
+      currency: {type: string, pattern: '^[A-Z]{3}$'}
+      amount: {type: number, minimum: 0}
+      closed_at: {type: string, format: date-time}
+      "https://secret.example/token": {type: string}
+files:
+  sinks/schemas/crm.order.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    additionalProperties: false
+    required: [external_id, contact_id, currency, amount, closed_at]
+    properties:
+      external_id: {type: string, minLength: 1}
+      contact_id: {type: string, minLength: 1}
+      currency: {type: string, pattern: '^[A-Z]{3}$'}
+      amount: {type: number, minimum: 0}
+      closed_at: {type: string, format: date-time}
+expect:
+  exit: 1
+  diagnostics:
+    - code: SL-EVO-007
+      path: sinks/schemas/crm.order.schema.yaml
+      contains: changed in more than descriptions and other annotations

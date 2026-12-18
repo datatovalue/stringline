@@ -1,0 +1,9 @@
+description: Bad YAML in a catalog is a parse diagnostic.
+base: minimal
+files:
+  org/catalog-info.yaml: '[oops'
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-READ-001
+    path: org/catalog-info.yaml

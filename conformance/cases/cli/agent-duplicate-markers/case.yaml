@@ -1,0 +1,18 @@
+description: Duplicate stringline markers in AGENTS.md fail agents install --check cleanly.
+base: commerce
+command: agents install --check --repo . --no-skill
+files:
+  AGENTS.md: |
+    # Agents
+
+    <!-- stringline:begin (managed by stringline agents install) -->
+    <!-- stringline:begin (duplicate) -->
+    Before adding or changing events, tracking, tables, datasets, metrics, sinks,
+    APIs or schemas, use the `stringline` skill: find the Stringline estate,
+    declare the change there first, then implement and run its checks.
+    <!-- stringline:end -->
+expect:
+  exit: 1
+  diagnostics: []
+  stderr_contains:
+    - "expected one <!-- stringline:begin"

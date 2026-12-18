@@ -1,0 +1,13 @@
+description: A cross-namespace stub must use its target's PascalCase name.
+base: commerce
+files:
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: Purchase, type: EntityType, annotations: {x-acme-concept: concept:commerce/order}}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/shop.ontology.yaml, field: 'concepts[0].annotations.x-acme-concept', contains: '; name it Order'}

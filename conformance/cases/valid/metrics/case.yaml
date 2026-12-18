@@ -1,0 +1,50 @@
+description: Model metrics, dataset metrics, and cross-namespace dataset extensions are indexed.
+base: commerce
+command: index
+layers:
+- metrics
+files:
+  semantic/shop.ossie.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    datasets:
+      - name: sales
+        source: {kind: table, identifier: [acme, commerce, orders]}
+        fields: [{name: order_id, expression: {sql: order_id}, datatype: String}]
+        metrics:
+          - name: order_count
+            expression: {sql: "count(*)"}
+            nonportable_extensions:
+              - {vendor_name: other, data: {owner: group:default/absent}}
+              - vendor_name: acme
+                data: {concept: "concept:commerce/order", owner: "group:default/commerce"}
+        nonportable_extensions:
+          - vendor_name: acme
+            data: {dataset: "dataset:commerce/orders"}
+expect:
+  exit: 0
+  diagnostics: []
+  json_subset:
+    definitions:
+      metric:commerce/net_revenue:
+        definitions:
+        - semantic/commerce.ossie.yaml
+        referenced_by: []
+      metric:shop/sales.order_count:
+        definitions:
+        - semantic/shop.ossie.yaml
+        referenced_by: []
+      dataset:commerce/orders:
+        definitions:
+        - contracts/commerce/orders.odcs.yaml
+        referenced_by:
+        - semantic/shop.ossie.yaml:datasets[0].nonportable_extensions[0].data.dataset
+      concept:commerce/order:
+        referenced_by:
+        - semantic/shop.ossie.yaml:datasets[0].metrics[0].nonportable_extensions[1].data.concept
+      group:default/commerce:
+        definitions:
+        - org/catalog-info.yaml
+        referenced_by:
+        - semantic/commerce.ossie.yaml:metrics[0].nonportable_extensions[0].data.owner
+        - semantic/shop.ossie.yaml:datasets[0].metrics[0].nonportable_extensions[1].data.owner

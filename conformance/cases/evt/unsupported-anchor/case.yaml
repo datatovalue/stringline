@@ -1,0 +1,17 @@
+description: Anchors fall outside the supported schema subset.
+base: commerce
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    $anchor: test
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-012
+    path: events/commerce/order.placed.v2.schema.yaml
+    field: /$anchor

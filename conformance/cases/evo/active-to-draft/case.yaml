@@ -1,0 +1,12 @@
+description: Review cannot move an active major back to draft.
+base: commerce
+reviewed: true
+files:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: order.placed.v1.schema.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-006
+    path: events/commerce/order.placed.v1.schema.yaml
+    field: x-event.status

@@ -1,0 +1,9 @@
+description: Schema-only fixture comparisons report a note.
+base: commerce
+files: {}
+expect:
+  exit: 0
+  diagnostics:
+  - code: SL-SNK-008
+    path: sinks/segment_spec.yaml
+    severity: note

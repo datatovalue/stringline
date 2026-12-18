@@ -1,0 +1,17 @@
+description: A stub supertype that neither namespace declares still fails resolution.
+base: commerce
+files:
+  context/shop/sale.md: |
+    ---
+    x-acme-owner: group:default/commerce
+    ---
+  semantic/billing.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: billing
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: Sale, type: EntityType, extends: [Unknown], annotations: {x-acme-concept: concept:shop/sale}}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/billing.ontology.yaml, field: 'concepts[0].extends', contains: Unknown}

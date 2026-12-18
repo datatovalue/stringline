@@ -1,0 +1,35 @@
+description: CloudEvents version must follow the envelope schema.
+base: commerce
+files:
+  events/fixtures/commerce/order.placed.v1/placed.cloudevent.json: |
+    {
+      "specversion": "0.3",
+      "id": "order-100-placed",
+      "type": "com.acme.commerce.order.placed",
+      "source": "/commerce/checkout",
+      "dataschema": "https://schemas.acme.example/events/commerce/order.placed/v1.json",
+      "datacontenttype": "application/json",
+      "data": {
+        "order_id": "order-100",
+        "customer_id": "customer-7",
+        "currency": "EUR",
+        "net_minor": 2000,
+        "tax_minor": 420,
+        "shipping_minor": 495,
+        "placed_at": "2026-12-16T08:30:00Z",
+        "items": [
+          {
+            "sku": "SKU-42",
+            "name": "Widget",
+            "quantity": 2,
+            "unit_net_minor": 1000
+          }
+        ]
+      }
+    }
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-014
+    path: events/fixtures/commerce/order.placed.v1/placed.cloudevent.json
+    field: $.specversion

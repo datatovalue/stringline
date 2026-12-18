@@ -1,0 +1,70 @@
+# Fails unless stringline.lock.json and the schema files under stringline/events/ are what
+# stringline sync writes for the estate that stringline.yaml pins.
+# Copy to .github/workflows/stringline-sync.yml in a linked repository, and list it, stringline.yaml,
+# stringline.lock.json and stringline/ in CODEOWNERS with code-owner review required. Replace main below
+# with your default branch.
+#
+# The job reads the estate with STRINGLINE_ESTATE_TOKEN, a read-only token (contents: read) for the
+# estate repository alone. Keep it in an environment named stringline-sync whose deployment branches are
+# limited to the default branch, so it never reaches unreviewed code. On GitHub Free a private repository
+# has no environments: make it a repository secret, which any workflow there can read, and delete the
+# environment line.
+# To install the core from a wheel committed to this repository, set STRINGLINE_SOURCE to its path and
+# STRINGLINE_SHA256 to its SHA-256, here and in stringline-check.yml.
+name: Stringline sync
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  sync-check:
+    runs-on: ubuntu-latest
+    environment: stringline-sync
+    env:
+      STRINGLINE_SOURCE: git+https://github.com/datatovalue/stringline@v0.1.0
+      STRINGLINE_SHA256: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Stringline core
+        shell: bash
+        run: |
+          if [[ -n "$STRINGLINE_SHA256" ]]; then
+            # The wheel's real path, links resolved, must lie inside this checkout.
+            wheel=""
+            if [[ "$STRINGLINE_SOURCE" == *.whl && "$STRINGLINE_SOURCE" != /* && -f "$STRINGLINE_SOURCE" ]]; then
+              wheel=$(realpath -- "$STRINGLINE_SOURCE")
+            fi
+            if [[ "$wheel" != "$(pwd -P)"/* || ! -f "$wheel" ]]; then
+              echo "STRINGLINE_SHA256 is set, so STRINGLINE_SOURCE must be a wheel in this repository" >&2
+              exit 1
+            fi
+            actual=$(sha256sum -- "$wheel" | cut -d " " -f 1)
+            if [[ "$actual" != "$STRINGLINE_SHA256" ]]; then
+              echo "$STRINGLINE_SOURCE does not have the SHA-256 in STRINGLINE_SHA256" >&2
+              exit 1
+            fi
+            STRINGLINE_SOURCE=$wheel
+          elif [[ "$STRINGLINE_SOURCE" == *.whl ]]; then
+            echo "set STRINGLINE_SHA256 to the SHA-256 of $STRINGLINE_SOURCE" >&2
+            exit 1
+          fi
+          pipx install uv==0.13.10
+          uv tool install --from "$STRINGLINE_SOURCE" stringline
+      - name: Compare the lock with the pinned estate
+        shell: bash
+        env:
+          STRINGLINE_ESTATE_TOKEN: ${{ secrets.STRINGLINE_ESTATE_TOKEN }}
+        run: |
+          if [[ -n "$STRINGLINE_ESTATE_TOKEN" ]]; then
+            export GIT_CONFIG_COUNT=1
+            export GIT_CONFIG_KEY_0="url.https://x-access-token:${STRINGLINE_ESTATE_TOKEN}@github.com/.insteadOf"
+            export GIT_CONFIG_VALUE_0="https://github.com/"
+          fi
+          "$(uv tool dir --bin)/stringline" sync --check

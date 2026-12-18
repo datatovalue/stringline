@@ -1,0 +1,12 @@
+description: Checking an empty agent installation reports the missing files.
+base: empty
+command: agents install --check --repo .
+files: {}
+expect:
+  exit: 1
+  diagnostics: []
+  stderr_contains:
+  - .agents/skills/stringline/SKILL.md is missing
+  - .claude/skills/stringline/SKILL.md is missing
+  - AGENTS.md is missing
+  - 'run `stringline agents install --repo .`'

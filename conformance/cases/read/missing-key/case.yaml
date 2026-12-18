@@ -1,0 +1,10 @@
+description: A catalog entity needs its kind.
+base: minimal
+files:
+  org/catalog-info.yaml: 'metadata: {}'
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-READ-003
+    path: org/catalog-info.yaml
+    field: doc[1]

@@ -1,0 +1,5 @@
+file: sinks/segment_spec.yaml
+replace:
+  - 'sinks/fixtures/segment_spec/order_completed.basic'
+  - 'sinks/fixtures/segment_spec/missing.basic'
+expect: 'lacks a fixture pair at'

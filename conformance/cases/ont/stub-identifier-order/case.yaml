@@ -1,0 +1,35 @@
+description: A stub repeats its target’s compound identifier in the declared order.
+base: minimal
+files:
+  org/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/ops}
+    concepts:
+      - name: Pair
+        type: EntityType
+        identify_by: [left, right]
+        relationships:
+          - {name: left, verbalizes: ["{Pair} has left {String}"], roles: [{concept: String}]}
+          - {name: right, verbalizes: ["{Pair} has right {Integer}"], roles: [{concept: Integer}]}
+  semantic/orders.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: orders
+    annotations: {x-acme-owner: group:default/ops}
+    concepts:
+      - name: Pair
+        type: EntityType
+        annotations: {x-acme-concept: concept:shop/pair}
+        identify_by: [right, left]
+        relationships:
+          - {name: left, verbalizes: ["{Pair} has left {String}"], roles: [{concept: String}]}
+          - {name: right, verbalizes: ["{Pair} has right {Integer}"], roles: [{concept: Integer}]}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/orders.ontology.yaml, field: 'concepts[0].identify_by'}

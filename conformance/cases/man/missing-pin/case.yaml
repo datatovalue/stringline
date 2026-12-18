@@ -1,0 +1,9 @@
+description: The release pin is required.
+base: minimal
+files:
+  stringline.yaml: 'org: acme'
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-MAN-002
+    path: stringline.yaml

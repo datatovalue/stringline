@@ -1,0 +1,7 @@
+description: A global installation rejects the repository-only --estate option.
+base: empty
+command: agents install --global --estate acme/estate
+expect:
+  exit: 2
+  diagnostics:
+    - {code: SL-CLI-001, path: null}

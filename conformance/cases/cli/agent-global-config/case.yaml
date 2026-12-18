@@ -1,0 +1,12 @@
+description: Global install puts each user skill in its configured home and leaves the repository alone.
+base: empty
+command: agents install --global
+claude_config_dir: claude-work
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    .agents/skills/stringline/SKILL.md: {contains: ["name: stringline"]}
+    claude-work/skills/stringline/SKILL.md: {contains: ["name: stringline"]}
+    .claude/skills/stringline/SKILL.md: null
+    repo/AGENTS.md: null

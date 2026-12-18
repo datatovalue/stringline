@@ -1,0 +1,285 @@
+---
+import "../styles/global.css";
+import Wordmark from "../components/Wordmark.astro";
+
+// The latest release. Update it with the release tag, here and in README.md and docs/.
+const tag = "v0.1.0";
+
+// From examples/commerce, trimmed after the first property.
+const eventYaml = `$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://schemas.acme.example/events/commerce/order.placed/v1.json
+title: commerce.order.placed
+description: A customer order was confirmed and accepted for fulfilment.
+x-event:
+  category: domain
+  owner: group:default/commerce
+  producer: component:commerce/checkout
+  concept: concept:commerce/order
+  status: active
+type: object
+required: [order_id, customer_id, currency, net_minor, tax_minor, shipping_minor, placed_at, items]
+properties:
+  order_id: {$ref: ../_shared.schema.yaml#/$defs/order_id}`;
+
+// Output of stringline check on examples/commerce.
+const command = ["$ stringline check --base main", "muted"];
+const failing = [
+  command,
+  ["SL-EVO-001 events/commerce/order.placed.v1.schema.yaml: removed property shipping_minor", "fail"],
+  ["SL-SNK-015 sinks/bigquery.yaml:mappings[0].fields[5]: copies 'shipping_minor', which event:commerce/order.placed v1 does not declare", "fail"],
+  ["note: SL-SNK-008 sinks/bigquery.yaml: fixture pairs are schema-checked and the fields a mapping lists are checked as copies, nothing else; Stringline does not run this sink's adapter", "muted"],
+  ["note: SL-SNK-008 sinks/crm.yaml: fixture pairs are schema-checked only; Stringline does not run this sink's adapter", "muted"],
+  ["note: SL-SNK-008 sinks/segment_spec.yaml: fixture pairs are schema-checked only; Stringline does not run this sink's adapter", "muted"],
+  ["SL-REF-004 events/commerce/order.placed.v1.schema.yaml:x-event.producer: dangling reference component:commerce/checkout_v2", "fail"],
+];
+const passing = [
+  command,
+  ["note: SL-SNK-008 sinks/bigquery.yaml: fixture pairs are schema-checked and the fields a mapping lists are checked as copies, nothing else; Stringline does not run this sink's adapter", "muted"],
+  ["note: SL-SNK-008 sinks/crm.yaml: fixture pairs are schema-checked only; Stringline does not run this sink's adapter", "muted"],
+  ["note: SL-SNK-008 sinks/segment_spec.yaml: fixture pairs are schema-checked only; Stringline does not run this sink's adapter", "muted"],
+  ["check: 16 definitions; typed references, event compatibility, sink fixtures and CODEOWNERS passed; make semantic checks Ossie's rules", "pass"],
+];
+
+const agentsMd = `<!-- stringline:begin (managed by stringline agents install) -->
+Before adding or changing events, tracking, tables, datasets, metrics, sinks,
+APIs or schemas, use the \`stringline\` skill: find the Stringline estate,
+declare the change there first, then implement and run its checks.
+<!-- stringline:end -->`;
+
+const indexJson = `"event:commerce/order.placed": {
+  "definitions": [
+    "events/commerce/order.placed.v1.schema.yaml"
+  ],
+  "referenced_by": [
+    "contracts/commerce/orders.odcs.yaml:customProperties[1].value (sourceEvent)",
+    "sinks/bigquery.yaml:events[0]",
+    "sinks/bigquery.yaml:mappings[0].event",
+    "sinks/segment_spec.yaml:mappings[0].event"
+  ]
+}`;
+
+const layers = [
+  ["Ownership", "org/", "Backstage catalog, CODEOWNERS", "Backstage validator; Stringline compares CODEOWNERS"],
+  ["Services and APIs", "services/", "Backstage, OpenAPI 3.1", "Backstage validator, Vacuum, oasdiff"],
+  ["Business context", "context/", "Markdown with frontmatter, Open Knowledge Format (OKF) v0.3", "Stringline"],
+  ["Events", "events/", "JSON Schema 2020-12, CloudEvents 1.0", "check-jsonschema; Stringline for payloads and schema changes"],
+  ["Data contracts", "contracts/", "Open Data Contract Standard (ODCS) v3.2.0", "datacontract-cli, check-jsonschema; Stringline for references"],
+  ["Ontology", "semantic/", "Apache Ossie", "Ossie's validator; Stringline for references"],
+  ["Metrics", "semantic/", "Apache Ossie", "check-jsonschema, Ossie's validator; Stringline for references"],
+  ["Analytics sinks", "sinks/", "Stringline's own sink profiles, with fixture pairs", "check-jsonschema; Stringline for fixture pairs"],
+  ["Access policy", "policies/", "Cedar", "Cedar CLI; Stringline for IDs and references"],
+  ["Agent map", "AGENTS.md", "AGENTS.md and the stringline skill", "markdownlint; Stringline"],
+];
+
+const title = "Stringline · Declare your data estate in Git";
+const description =
+  "A repository layout and a CI check for events, data contracts, an ontology, metrics, owners and access policies. Plain text on open standards, joined by typed references, for people and coding agents.";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={Astro.site} />
+    <meta property="og:image" content={new URL("/og.png", Astro.site)} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Stringline — Declare your data estate in Git." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href={Astro.site} />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="wrap">
+        <Wordmark />
+        <nav aria-label="Site">
+          <ul>
+            <li><a href="#checks">Checks</a></li>
+            <li><a href="#layers">Layers</a></li>
+            <li><a href="#agents">Agents</a></li>
+            <li><a href="/docs/">Docs</a></li>
+            <li><a href="https://github.com/datatovalue/stringline">GitHub</a></li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" aria-labelledby="title">
+        <div class="wrap">
+          <p class="status">{tag}</p>
+          <h1 id="title">Declare your data estate in Git.</h1>
+          <p class="lead prose">
+            Stringline is a repository layout and a CI check for events, data contracts, an ontology, metrics, owners and access policies.
+            Plain text, open standards, no server. Typed references join the layers, and a pull request that breaks one fails.
+          </p>
+          <div class="actions">
+            <a class="button" href="/docs/">Quickstart</a>
+            <a href="#layers">See the layers</a>
+          </div>
+          <p class="caption"><code>events/commerce/order.placed.v1.schema.yaml</code>, trimmed</p>
+          <pre tabindex="0"><code>{eventYaml}</code></pre>
+          <p class="caption prose">
+            The owner, producer and concept are typed IDs. Each must resolve to one declaration of the right kind, or the pull
+            request fails.
+          </p>
+        </div>
+      </section>
+
+      <section aria-labelledby="why">
+        <div class="wrap">
+          <h2 id="why">What you get</h2>
+          <ul class="pillars">
+            <li>
+              <h3>Open standards, pinned</h3>
+              <p>
+                No new schema language and no platform to run. The layers use existing standards at pinned versions. Only sink
+                profiles are Stringline's own format.
+              </p>
+            </li>
+            <li>
+              <h3>Checked in CI</h3>
+              <p>
+                A broken reference, a catalog owner that differs from <code>CODEOWNERS</code>, an invalid example payload or a
+                breaking schema change fails the pull request.
+              </p>
+            </li>
+            <li>
+              <h3>For people and agents</h3>
+              <p>
+                YAML and Markdown read well in review. A skill and an <code>AGENTS.md</code> block tell coding agents to declare
+                a data change before they write the code.
+              </p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="checks" aria-labelledby="checks-h">
+        <div class="wrap">
+          <h2 id="checks-h">A breaking change fails the pull request</h2>
+          <p class="prose">
+            <code>stringline check</code> runs offline, in seconds. It resolves every reference, compares catalog owners with
+            <code>CODEOWNERS</code>, validates example payloads and compares event schemas with the last commit, or in a pull
+            request with the target branch.
+            <code>make check</code> adds each standard's own validator, and CI runs the same target.
+          </p>
+          <p class="label">A pull request renames the producer and drops a property</p>
+          <pre class="transcript"><code>{failing.map(([line, tone], i) => <>{i ? "\n" : ""}<span class={tone}>{line}</span></>)}</code></pre>
+          <p class="label">The commerce example as committed</p>
+          <pre class="transcript"><code>{passing.map(([line, tone], i) => <>{i ? "\n" : ""}<span class={tone}>{line}</span></>)}</code></pre>
+          <p class="prose">
+            Every finding from <code>stringline check</code> has a
+            <a href="/docs/reference/#diagnostic-codes">stable code</a> that keeps its meaning across releases.
+            <code>stringline check --json</code> prints the findings for tools.
+          </p>
+        </div>
+      </section>
+
+      <section id="layers" aria-labelledby="layers-h">
+        <div class="wrap">
+          <h2 id="layers-h">Adopt only the layers you need</h2>
+          <p class="prose">
+            One estate per organization. Each layer is a folder, and a layer with no files is skipped.
+          </p>
+          <table>
+            <thead>
+              <tr><th scope="col">Layer</th><th scope="col">Standard</th><th scope="col">Checked by</th></tr>
+            </thead>
+            <tbody>
+              {
+                layers.map(([layer, folder, standard, checked]) => (
+                  <tr>
+                    <th scope="row">
+                      {layer}
+                      <br />
+                      <code>{folder}</code>
+                    </th>
+                    <td data-label="Standard">{standard}</td>
+                    <td data-label="Checked by">{checked}</td>
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="agents" aria-labelledby="agents-h">
+        <div class="wrap">
+          <h2 id="agents-h">Give agents the map before they write code</h2>
+          <p class="prose">
+            <code>stringline agents install --repo .</code> puts a skill where coding agents look for it and adds a short
+            block to <code>AGENTS.md</code>. The skill tells an agent to find the estate, reuse the IDs it declares and declare
+            a change before implementing it. The estate's <code>make check</code> fails when the skill or the block is missing
+            or stale.
+          </p>
+          <p class="label">The block in <code>AGENTS.md</code></p>
+          <pre tabindex="0"><code>{agentsMd}</code></pre>
+          <p class="label">What an agent looks up first: one entry from <code>stringline index</code></p>
+          <pre tabindex="0"><code>{indexJson}</code></pre>
+        </div>
+      </section>
+
+      <section id="quickstart" aria-labelledby="quickstart-h">
+        <div class="wrap">
+          <h2 id="quickstart-h">Start an estate in two commands</h2>
+          <p class="prose">
+            You need Git, <a href="https://docs.astral.sh/uv/">uv</a>, Make and Node.js (for <code>npx</code>).
+          </p>
+          <pre tabindex="0"><code>uvx --from git+https://github.com/datatovalue/stringline@{tag} stringline init my-estate
+cd my-estate &amp;&amp; git init &amp;&amp; make check</code></pre>
+          <p class="prose">
+            The <a href="/docs/">quickstart</a> goes on to declare a first event and break it, in about ten minutes.
+          </p>
+        </div>
+      </section>
+
+      <section id="limits" aria-labelledby="limits-h">
+        <div class="wrap">
+          <h2 id="limits-h">What {tag} does not do</h2>
+          <ul class="limits prose">
+            <li>
+              <strong>Declarations only.</strong> Nothing compares application code or live events with the estate. A producer can
+              still send a field the estate does not declare.
+            </li>
+            <li>
+              <strong>One estate.</strong> References resolve inside one estate. A code repository
+              <a href="/docs/linking/">links an estate</a> at a pinned commit and checks only what it lists.
+            </li>
+            <li>
+              <strong>A JSON Schema subset.</strong> Event schemas reference only local <code>#/$defs</code> and the shared
+              schemas under <code>events/</code>. Replaying example payloads is regression coverage, not a compatibility proof.
+            </li>
+            <li>
+              <strong>No sink adapters.</strong> Sink fixtures are checked against schemas, and the fields a mapping lists
+              as copies are compared. Stringline runs no vendor code.
+            </li>
+            <li>
+              <strong>Tool boundaries.</strong> Only HTTP APIs in OpenAPI are linted and diffed. Policy validation and formatting
+              need the Cedar CLI; Stringline checks policy IDs and references on its own.
+            </li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        Stringline {tag} · <a href="/docs/">Docs</a> · <a href="/docs/changelog/">Changelog</a> · <a href="https://github.com/datatovalue/stringline">GitHub</a> · Maintained by
+        <a href="https://datatovalue.com">Data to Value</a>
+      </div>
+    </footer>
+  </body>
+</html>

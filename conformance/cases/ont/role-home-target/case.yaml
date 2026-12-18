@@ -1,0 +1,28 @@
+description: An identifying role on a stub may resolve to a concept defined locally in the stub's own namespace.
+base: commerce
+files:
+  semantic/commerce.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: commerce
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: Order, type: EntityType}
+      - {name: OrderNumber, type: ValueType, extends: [String]}
+      - name: Sale
+        type: EntityType
+        annotations: {x-acme-concept: concept:shop/sale}
+        identify_by: [number]
+        relationships: [{name: number, verbalizes: ["{Sale} has {OrderNumber}"], roles: [{concept: OrderNumber}]}]
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: OrderNumber, type: ValueType, extends: [String], annotations: {x-acme-concept: concept:commerce/order_number}}
+      - name: Sale
+        type: EntityType
+        identify_by: [number]
+        relationships: [{name: number, verbalizes: ["{Sale} has {OrderNumber}"], roles: [{concept: OrderNumber}]}]
+expect:
+  exit: 0
+  diagnostics: []

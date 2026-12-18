@@ -1,0 +1,7 @@
+description: Check rejects a positional directory combined with --root.
+base: minimal
+command: check . --root .
+expect:
+  exit: 2
+  diagnostics:
+    - {code: SL-CLI-001, path: null, contains: 'not both'}

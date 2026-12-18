@@ -1,0 +1,11 @@
+description: A page owner must agree with the ontology concept owner.
+base: commerce
+files:
+  context/commerce/order.md:
+    from: order.md
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-ONT-004
+    path: context/commerce/order.md
+    field: x-acme-owner

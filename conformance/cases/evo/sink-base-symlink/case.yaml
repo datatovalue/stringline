@@ -1,0 +1,13 @@
+description: A symbolic link under sinks/ at the merge base produces a note instead of blocking comparison.
+base: commerce
+history:
+  sinks/alias.yaml: {symlink: crm.yaml}
+files:
+  sinks/alias.yaml: null
+expect:
+  exit: 0
+  diagnostics:
+    - code: SL-SNK-021
+      path: sinks/alias.yaml (merge-base)
+      severity: note
+      contains: was a symbolic link at the merge base

@@ -1,0 +1,24 @@
+version: 0.3.0.dev0
+name: commerce
+description: Commerce semantic model. Single currency (EUR), enforced by the ODCS quality rule.
+datasets:
+  - name: orders                                  # dataset:commerce/orders
+    source: {kind: table, identifier: [acme-prod, commerce, orders]}
+    primary_key: [order_id]
+    fields:
+      - {name: order_id, expression: {sql: order_id}, datatype: String}
+      - {name: status, expression: {sql: status}, datatype: String}
+      - {name: placed_at, expression: {sql: placed_at}, datatype: DateTimeTz}
+      - {name: net_minor, expression: {sql: net_minor}, datatype: Integer}
+metrics:
+  - name: net_revenue                             # metric:commerce/net_revenue
+    display_name: Net revenue (EUR)
+    description: Net merchandise revenue excl. VAT and shipping, non-cancelled orders.
+    expression:
+      sql: SUM(CASE WHEN orders.status <> 'cancelled' THEN orders.net_minor END) / 100.0
+    datatype: Decimal
+    ai_context:
+      synonyms: [revenue, sales, omzet]
+    nonportable_extensions:
+      - vendor_name: acme
+        data: {concept: "concept:commerce/order", owner: "group:default/commerce"}

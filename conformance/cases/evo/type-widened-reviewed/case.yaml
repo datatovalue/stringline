@@ -1,0 +1,30 @@
+description: Allowing null in a string property needs review. The review label accepts it.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      value:
+        type: string
+reviewed: true
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      value:
+        type:
+        - string
+        - 'null'
+expect:
+  exit: 0
+  diagnostics: []

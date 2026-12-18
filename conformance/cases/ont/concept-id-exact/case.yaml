@@ -1,0 +1,17 @@
+description: A reversible concept name whose snake_case ID is exactly 63 characters is valid.
+base: minimal
+files:
+  org/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/ops}
+    concepts:
+      - {name: AaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaBbb, type: EntityType}
+expect:
+  exit: 0
+  diagnostics: []

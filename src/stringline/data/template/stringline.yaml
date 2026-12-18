@@ -1,0 +1,11 @@
+# Stringline release (major.minor) this estate is checked with. Upgrade it in its own PR.
+stringline: "@STRINGLINE_PIN@"
+# Set to the GitHub organization handle, lowercase, before declaring anything. It sets the
+# CODEOWNERS teams (@<org>/<group>), the context owner key (x-<org>-owner) and the CloudEvents
+# types (com.<org>.<event>). The Ossie vendor and the Cedar namespace use its token, - as _:
+# acme-labs gives vendor acme_labs and Acme_labs::.
+org: "@STRINGLINE_ORG@"
+# Past-tense event actions beyond Stringline's built-in list may be added as verbs: [clicked, rendered].
+# Event property names are snake_case; property_names: any keeps the keys producers really send.
+# Keep external: {}; an estate cannot reference another estate.
+external: {}

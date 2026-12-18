@@ -1,0 +1,12 @@
+description: A group belongs in the org catalog.
+base: minimal
+files:
+  services/test.team/catalog-info.yaml: |
+    kind: Group
+    metadata: {namespace: default, name: team}
+    spec: {}
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-CAT-002
+    path: services/test.team/catalog-info.yaml

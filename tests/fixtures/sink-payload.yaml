@@ -1,0 +1,3 @@
+file: sinks/fixtures/segment_spec/order_completed.basic/expected.json
+replace: ['"revenue": 20', '"revenue": "20"']
+expect: '$.revenue: fails type: "number"'

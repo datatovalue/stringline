@@ -1,0 +1,12 @@
+description: A 39-character GitHub user handle passes.
+base: minimal
+files:
+  org/catalog-info.yaml: |
+    kind: User
+    metadata:
+      namespace: default
+      name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    spec: {}
+expect:
+  exit: 0
+  diagnostics: []

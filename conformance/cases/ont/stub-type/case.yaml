@@ -1,0 +1,15 @@
+description: A stub has the type declared by its target.
+base: commerce
+files:
+  semantic/billing.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: billing
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - name: Order
+        type: ValueType
+        annotations: {x-acme-concept: concept:commerce/order}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/billing.ontology.yaml, field: 'concepts[0].type', contains: EntityType}

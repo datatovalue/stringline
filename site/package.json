@@ -1,0 +1,19 @@
+{
+  "name": "stringline-site",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build --force",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/markdown-satteri": "0.5.0",
+    "@astrojs/starlight": "0.43.3",
+    "astro": "7.5.2"
+  },
+  "devDependencies": {
+    "wrangler": "4.174.0"
+  }
+}

@@ -1,0 +1,16 @@
+description: A 64-character reference name fails as malformed.
+base: commerce
+files:
+  events/commerce/order.shipped.v1.schema.yaml: |
+    title: commerce.order.shipped
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      concept: concept:commerce/order
+      status: active
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-REF-002
+    path: events/commerce/order.shipped.v1.schema.yaml
+    field: x-event.producer

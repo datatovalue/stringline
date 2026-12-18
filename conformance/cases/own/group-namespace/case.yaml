@@ -1,0 +1,12 @@
+description: A group belongs to the default namespace.
+base: minimal
+files:
+  org/catalog-info.yaml: |
+    kind: Group
+    metadata: {namespace: shop, name: team}
+    spec: {}
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-OWN-003
+    path: org/catalog-info.yaml

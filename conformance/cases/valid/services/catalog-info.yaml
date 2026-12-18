@@ -1,0 +1,48 @@
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+  namespace: default
+  name: commerce
+spec:
+  owner: group:default/commerce
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  namespace: commerce
+  name: commerce
+spec:
+  owner: group:default/commerce
+  domain: domain:default/commerce
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  namespace: default
+  name: commerce
+spec:
+  type: team
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  namespace: default
+  name: analytics
+spec:
+  type: team
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  namespace: default
+  name: privacy
+spec:
+  type: team
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata: {namespace: commerce, name: storage}
+spec: {type: storage, owner: "group:default/commerce"}

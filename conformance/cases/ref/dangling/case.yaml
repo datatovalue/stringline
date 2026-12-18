@@ -1,0 +1,11 @@
+description: An event producer must exist.
+base: commerce
+files:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: order.placed.v1.schema.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-REF-004
+    path: events/commerce/order.placed.v1.schema.yaml
+    field: x-event.producer

@@ -1,0 +1,37 @@
+description: A broken payload schema shared by an earlier disabled sink and an enabled sink stays an error.
+base: commerce
+files:
+  sinks/schemas/shared.order.schema.yaml: |
+    type: not_a_type
+  sinks/fixtures/shared/basic/input.json: |
+    {"order_id": "ord_1", "customer_id": "cus_1", "currency": "EUR", "net_minor": 100, "tax_minor": 0, "shipping_minor": 0, "placed_at": "2026-01-01T00:00:00Z", "items": [{"sku": "s", "name": "n", "quantity": 1, "unit_net_minor": 100}]}
+  sinks/fixtures/shared/basic/expected.json: |
+    {"id": "ord_1"}
+  sinks/aaa.yaml: |
+    sink: aaa
+    enabled: false
+    name_transform: explicit
+    events: [event:commerce/order.placed]
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: order
+        payload_schema: sinks/schemas/shared.order.schema.yaml
+        fixtures: [sinks/fixtures/shared/basic]
+  sinks/zzz.yaml: |
+    sink: zzz
+    enabled: true
+    name_transform: explicit
+    events: [event:commerce/order.placed]
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: order
+        payload_schema: sinks/schemas/shared.order.schema.yaml
+        fixtures: [sinks/fixtures/shared/basic]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVT-002, path: sinks/schemas/shared.order.schema.yaml, field: /type}
+  absent:
+    - warning:SL-EVT-002

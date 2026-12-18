@@ -1,0 +1,75 @@
+description: Services index API, dependency, and implementation references.
+base: commerce
+command: index
+layers:
+- services
+files:
+  services/commerce.checkout/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Component
+    metadata:
+      namespace: commerce
+      name: checkout                      # component:commerce/checkout
+      description: Turns a cart into a placed order.
+    spec:
+      type: service
+      lifecycle: production
+      owner: group:default/commerce
+      system: system:commerce/commerce
+      dependsOn: [resource:commerce/storage]
+      consumesApis: [api:commerce/checkout]
+      providesApis: [api:commerce/checkout]
+    ---
+    apiVersion: backstage.io/v1alpha1
+    kind: API
+    metadata:
+      namespace: commerce
+      name: checkout                      # api:commerce/checkout
+      description: Checkout HTTP API.
+    spec:
+      type: openapi
+      lifecycle: production
+      owner: group:default/commerce
+      system: system:commerce/commerce
+      definition:
+        $text: ./openapi.yaml
+  org/catalog-info.yaml:
+    from: catalog-info.yaml
+  sinks/crm.yaml: |
+    sink: crm
+    enabled: true
+    mappings:
+      - dataset: dataset:commerce/orders
+        implemented_by: component:commerce/checkout
+        name: order
+        fields:
+          - [order_id, columns.external_id]
+          - [customer_id, columns.contact_id]
+          - [currency, columns.currency]
+          - [net_minor, columns.amount_minor]
+          - [placed_at, columns.closed_at]
+        payload_schema: sinks/schemas/crm.order.schema.yaml
+        fixtures: [sinks/fixtures/crm/order.basic]
+        notes: amount = net_minor in major units
+expect:
+  exit: 0
+  diagnostics: []
+  json_subset:
+    definitions:
+      component:commerce/checkout:
+        definitions:
+        - services/commerce.checkout/catalog-info.yaml
+        referenced_by:
+        - sinks/crm.yaml:mappings[0].implemented_by
+        - events/commerce/order.placed.v1.schema.yaml:x-event.producer
+      api:commerce/checkout:
+        definitions:
+        - services/commerce.checkout/catalog-info.yaml
+        referenced_by:
+        - services/commerce.checkout/catalog-info.yaml:doc[1].spec.providesApis[0]
+        - services/commerce.checkout/catalog-info.yaml:doc[1].spec.consumesApis[0]
+      resource:commerce/storage:
+        definitions:
+        - org/catalog-info.yaml
+        referenced_by:
+        - services/commerce.checkout/catalog-info.yaml:doc[1].spec.dependsOn[0]

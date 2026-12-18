@@ -1,0 +1,17 @@
+description: An unsupported owner pattern fails even when a later literal rule wins.
+base: commerce
+files:
+  CODEOWNERS: |
+    /org/*.yaml @acme/analytics
+    /org/catalog-info.yaml @acme/commerce
+    /services/commerce.checkout/ @acme/commerce
+    /context/commerce/ @acme/commerce
+    /events/ @acme/commerce
+    /contracts/commerce/ @acme/commerce
+    /semantic/ @acme/commerce
+    /policies/ @acme/commerce
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-OWN-001
+    path: CODEOWNERS

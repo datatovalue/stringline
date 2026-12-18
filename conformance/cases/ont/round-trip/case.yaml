@@ -1,0 +1,11 @@
+description: An acronym that loses casing cannot define a reversible concept ID.
+base: commerce
+files:
+  semantic/commerce.ontology.yaml:
+    from: commerce.ontology.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-ONT-003
+    path: semantic/commerce.ontology.yaml
+    field: concepts[1].name

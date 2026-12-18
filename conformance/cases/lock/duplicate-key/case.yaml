@@ -1,0 +1,13 @@
+description: Duplicate JSON keys invalidate the lock.
+base: empty
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@1111111111111111111111111111111111111111
+    uses: [{dataset: dataset:commerce/orders}]
+  stringline.lock.json: '{"format":2,"format":2}'
+expect:
+  exit: 2
+  diagnostics:
+  - code: SL-LOCK-003
+    path: stringline.lock.json

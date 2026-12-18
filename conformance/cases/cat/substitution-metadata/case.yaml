@@ -1,0 +1,36 @@
+description: Substitutions in catalog metadata must resolve.
+base: commerce
+files:
+  services/commerce.checkout/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Component
+    metadata:
+      namespace: commerce
+      name: checkout                      # component:commerce/checkout
+      description: Turns a cart into a placed order.
+    spec:
+      type: service
+      lifecycle: production
+      owner: group:default/commerce
+      system: system:commerce/commerce
+      providesApis: [api:commerce/checkout]
+    ---
+    apiVersion: backstage.io/v1alpha1
+    kind: API
+    metadata:
+      namespace: commerce
+      name: checkout                      # api:commerce/checkout
+      description: {$text: ./missing.txt}
+    spec:
+      type: openapi
+      lifecycle: production
+      owner: group:default/commerce
+      system: system:commerce/commerce
+      definition:
+        $text: ./openapi.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-CAT-005
+    path: services/commerce.checkout/catalog-info.yaml
+    field: doc[2].metadata.description.$text

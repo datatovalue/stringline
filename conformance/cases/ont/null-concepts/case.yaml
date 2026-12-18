@@ -1,0 +1,12 @@
+description: An explicit null is the wrong type for the ontology concepts collection.
+base: commerce
+files:
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts: null
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-READ-005, path: semantic/shop.ontology.yaml, field: concepts}

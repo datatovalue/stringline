@@ -1,0 +1,19 @@
+description: An identifying relationship names the same role concept as its target.
+base: commerce
+files:
+  semantic/billing.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: billing
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - name: Order
+        type: EntityType
+        annotations: {x-acme-concept: concept:commerce/order}
+        identify_by: [number]
+        relationships:
+          - name: number
+            roles: [{concept: String}]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/billing.ontology.yaml, field: 'concepts[0].relationships', contains: OrderNumber}

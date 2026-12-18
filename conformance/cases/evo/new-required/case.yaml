@@ -1,0 +1,41 @@
+description: Making an optional property required breaks compatibility.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      value:
+        type: object
+        properties:
+          order_id:
+            type: string
+commit: true
+command: check --base HEAD^
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      value:
+        type: object
+        properties:
+          order_id:
+            type: string
+        required:
+        - order_id
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-001
+    path: events/commerce/order.placed.v2.schema.yaml
+    contains: "new required properties: order_id"
+    field: /properties/value

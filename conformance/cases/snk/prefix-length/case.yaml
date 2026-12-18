@@ -1,0 +1,12 @@
+description: The prefix counts toward the maximum name length.
+base: commerce
+files:
+  sinks/log.yaml: |
+    sink: log
+    enabled: true
+    name_transform: 'prefix:p.'
+    constraints: {max_name: 22}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-SNK-010, path: sinks/log.yaml, contains: '23 characters, over max_name 22'}

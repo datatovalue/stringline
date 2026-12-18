@@ -1,0 +1,58 @@
+description: A sink mapping whose event major was draft at the merge base may change fields and payload schema freely.
+base: commerce
+history:
+  events/commerce/cart.created.v1.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: commerce.cart.created
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: draft
+    type: object
+    properties:
+      cart_id: {type: string}
+  sinks/schemas/draft_sink.cart.schema.yaml: |
+    type: object
+    properties:
+      cart_id: {type: string}
+  sinks/fixtures/draft_sink/basic/input.json: '{"cart_id": "c1"}'
+  sinks/fixtures/draft_sink/basic/expected.json: '{"cart_id": "c1"}'
+  sinks/draft_sink.yaml: |
+    sink: draft_sink
+    enabled: true
+    name_transform: explicit
+    events: [event:commerce/cart.created]
+    mappings:
+      - event: event:commerce/cart.created
+        major: 1
+        name: cart
+        fields: [[cart_id, cart_id]]
+        payload_schema: sinks/schemas/draft_sink.cart.schema.yaml
+        fixtures: [sinks/fixtures/draft_sink/basic]
+commit: true
+command: check --base HEAD^
+files:
+  sinks/schemas/draft_sink.cart.schema.yaml: |
+    type: object
+    additionalProperties: false
+    properties:
+      id: {type: string}
+  sinks/fixtures/draft_sink/basic/expected.json: '{"id": "c1"}'
+  sinks/draft_sink.yaml: |
+    sink: draft_sink
+    enabled: true
+    name_transform: explicit
+    events: [event:commerce/cart.created]
+    mappings:
+      - event: event:commerce/cart.created
+        major: 1
+        name: cart
+        fields: [[cart_id, id]]
+        payload_schema: sinks/schemas/draft_sink.cart.schema.yaml
+        fixtures: [sinks/fixtures/draft_sink/basic]
+expect:
+  exit: 0
+  diagnostics: []
+  absent: [SL-EVO-007, SL-EVO-009]

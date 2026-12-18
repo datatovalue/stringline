@@ -1,0 +1,18 @@
+description: Property names must be snake_case.
+base: commerce
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      notCamel: {}
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-007
+    path: events/commerce/order.placed.v2.schema.yaml
+    field: /properties/notCamel

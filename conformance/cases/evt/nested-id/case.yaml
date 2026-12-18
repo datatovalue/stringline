@@ -1,0 +1,21 @@
+description: An event schema cannot declare $id below the root.
+base: commerce
+files:
+  events/commerce/order.updated.v1.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: commerce.order.updated
+    type: object
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      order_id:
+        $id: https://acme.example/order_id
+        type: string
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVT-012, path: events/commerce/order.updated.v1.schema.yaml, field: /properties/order_id/$id}

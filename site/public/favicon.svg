@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="Stringline">
+  <style>
+    :root {
+      --bg: #FAFAF8;
+      --ink: #141517;
+      --accent: #1D4ED8;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111214;
+        --ink: #ECEEF2;
+        --accent: #60A5FA;
+      }
+    }
+    .bg { fill: var(--bg); }
+    .line { stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; }
+    .pin { fill: var(--ink); }
+  </style>
+  <rect class="bg" width="32" height="32" rx="6"/>
+  <!-- Taut horizontal stringline stretched between two pins -->
+  <line class="line" x1="7" y1="16" x2="25" y2="16"/>
+  <circle class="pin" cx="7" cy="16" r="3"/>
+  <circle class="pin" cx="25" cy="16" r="3"/>
+</svg>

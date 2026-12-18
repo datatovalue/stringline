@@ -1,0 +1,20 @@
+description: A fresh repository install writes both skill copies and a titled AGENTS.md.
+base: empty
+command: agents install --repo
+files: {}
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    AGENTS.md: |
+      # Agents
+
+      <!-- stringline:begin (managed by stringline agents install) -->
+      Before adding or changing events, tracking, tables, datasets, metrics, sinks,
+      APIs or schemas, use the `stringline` skill: find the Stringline estate,
+      declare the change there first, then implement and run its checks.
+      <!-- stringline:end -->
+    .agents/skills/stringline/SKILL.md:
+      contains: ["name: stringline"]
+    .claude/skills/stringline/SKILL.md:
+      contains: ["name: stringline"]

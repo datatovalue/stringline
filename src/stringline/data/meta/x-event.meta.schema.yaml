@@ -1,0 +1,14 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+required: [x-event]
+properties:
+  x-event:
+    type: object
+    additionalProperties: false
+    required: [category, owner, producer, concept, status]
+    properties:
+      category: {enum: [domain, analytics, observability]}
+      owner: {type: string}
+      producer: {type: string}
+      concept: {type: string}
+      status: {enum: [draft, active, retired]}

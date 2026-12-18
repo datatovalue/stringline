@@ -1,0 +1,58 @@
+description: Sync strips x-event, examples, and inlined whole-file shared $id/$schema from synced event schemas.
+base: empty
+estate:
+  events/_shared/money.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    $id: https://schemas.acme.example/shared/money.json
+    type: integer
+    minimum: 0
+  events/commerce/order.placed.v1.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    $id: https://schemas.acme.example/events/commerce/order.placed/v1.json
+    title: commerce.order.placed
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    type: object
+    required: [order_id, customer_id, currency, net_minor, tax_minor, shipping_minor, placed_at, items]
+    additionalProperties: true
+    properties:
+      order_id: {type: string, examples: ["ORD-1"]}
+      customer_id: {type: string, minLength: 1, x-personal-data: indirect}
+      currency: {$ref: ../_shared.schema.yaml#/$defs/currency}
+      net_minor: {$ref: ../_shared/money.schema.yaml}
+      tax_minor: {$ref: ../_shared.schema.yaml#/$defs/money_minor}
+      shipping_minor: {$ref: ../_shared.schema.yaml#/$defs/money_minor}
+      placed_at: {type: string, format: date-time}
+      items:
+        type: array
+        minItems: 1
+        items:
+          type: object
+          required: [sku, name, quantity, unit_net_minor]
+          properties:
+            sku: {type: string, minLength: 1, x-personal-data: none}
+            name: {type: string, minLength: 1}
+            quantity: {type: integer, minimum: 1}
+            unit_net_minor: {$ref: ../_shared.schema.yaml#/$defs/money_minor}
+command: sync
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@@ESTATE_REV@
+    uses:
+      - {event: event:commerce/order.placed, major: 1}
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    stringline/events/commerce/order.placed.v1.schema.json:
+      absent: ['"x-event"', '"examples"', 'https://schemas.acme.example/shared/money.json']
+      json_subset:
+        properties:
+          order_id: {type: string}
+          net_minor: {type: integer, minimum: 0}
+      contains: ['"x-personal-data": "indirect"']

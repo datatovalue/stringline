@@ -1,0 +1,28 @@
+description: The lock must match the pinned commit.
+base: empty
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@1111111111111111111111111111111111111111
+    uses: [{dataset: dataset:commerce/orders}]
+  stringline.lock.json: |
+    {
+      "external": {
+        "estate": {
+          "committed": "2026-01-01T00:00:00+00:00",
+          "definitions": {},
+          "org": "acme",
+          "path": ".",
+          "repo": "acme/estate",
+          "rev": "2222222222222222222222222222222222222222",
+          "sinks": [],
+          "stringline": "0.1"
+        }
+      },
+      "format": 2
+    }
+expect:
+  exit: 2
+  diagnostics:
+  - code: SL-LOCK-004
+    path: stringline.lock.json

@@ -1,0 +1,37 @@
+description: Removing additionalProperties beside unevaluatedProperties breaks compatibility.
+base: commerce
+history:
+  events/commerce/meta.updated.v1.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: commerce.meta.updated
+    type: object
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      meta:
+        type: object
+        additionalProperties: {type: string}
+        unevaluatedProperties: false
+files:
+  events/commerce/meta.updated.v1.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: commerce.meta.updated
+    type: object
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      meta:
+        type: object
+        unevaluatedProperties: false
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-001, path: events/commerce/meta.updated.v1.schema.yaml, field: /properties/meta, contains: removed additionalProperties}

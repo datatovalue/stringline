@@ -1,0 +1,7 @@
+description: A global installation rejects the repository-only --no-skill option.
+base: empty
+command: agents install --global --no-skill
+expect:
+  exit: 2
+  diagnostics:
+    - {code: SL-CLI-001, path: null}

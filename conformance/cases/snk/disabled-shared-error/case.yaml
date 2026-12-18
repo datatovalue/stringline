@@ -1,0 +1,31 @@
+description: A broken shared schema referenced by a disabled sink stays a single error without a duplicate warning.
+base: commerce
+files:
+  events/_shared/broken.schema.yaml: |
+    $defs: [unterminated
+  sinks/schemas/posthog.order.schema.yaml: |
+    type: object
+    properties:
+      id: {$ref: ../../events/_shared/broken.schema.yaml#/$defs/id}
+  sinks/fixtures/posthog/basic/input.json: |
+    {"order_id": "ord_1", "customer_id": "cus_1", "currency": "EUR", "net_minor": 100, "tax_minor": 0, "shipping_minor": 0, "placed_at": "2026-01-01T00:00:00Z", "items": [{"sku": "s", "name": "n", "quantity": 1, "unit_net_minor": 100}]}
+  sinks/fixtures/posthog/basic/expected.json: |
+    {"id": "ord_1"}
+  sinks/posthog.yaml: |
+    sink: posthog
+    enabled: false
+    name_transform: explicit
+    events: [event:commerce/order.placed]
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: order
+        payload_schema: sinks/schemas/posthog.order.schema.yaml
+        fixtures: [sinks/fixtures/posthog/basic]
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-READ-001
+    path: events/_shared/broken.schema.yaml
+  absent:
+  - warning:SL-READ-001

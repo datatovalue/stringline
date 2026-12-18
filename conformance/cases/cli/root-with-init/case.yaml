@@ -1,0 +1,8 @@
+description: The --root option is rejected for init.
+base: empty
+command: --root . init estate
+files: {}
+expect:
+  exit: 2
+  diagnostics:
+    - {code: SL-CLI-001, path: null, contains: --root does not apply to init}

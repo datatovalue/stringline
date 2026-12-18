@@ -1,0 +1,17 @@
+description: Event and dataset mappings resolve and their fixtures validate.
+base: commerce
+command: index
+layers:
+- sinks
+files: {}
+expect:
+  exit: 0
+  diagnostics: []
+  json_subset:
+    definitions:
+      dataset:commerce/orders:
+        definitions:
+        - contracts/commerce/orders.odcs.yaml
+        referenced_by:
+        - sinks/bigquery.yaml:mappings[0].lands_in
+        - sinks/crm.yaml:mappings[0].dataset

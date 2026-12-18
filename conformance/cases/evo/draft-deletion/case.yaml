@@ -1,0 +1,15 @@
+description: A major that was draft may be removed.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: draft
+files:
+  events/commerce/order.placed.v2.schema.yaml: null
+expect:
+  exit: 0
+  diagnostics: []

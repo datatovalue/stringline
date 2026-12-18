@@ -1,0 +1,11 @@
+description: Init identifies an existing file that differs from its template.
+base: empty
+command: init --org acme .
+files:
+  AGENTS.md: "# Local instructions"
+expect:
+  exit: 0
+  diagnostics: []
+  stdout_contains: ['kept AGENTS.md (differs from the template; merge it by hand)']
+  files:
+    AGENTS.md: "# Local instructions"

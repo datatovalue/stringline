@@ -1,0 +1,18 @@
+description: Built-in Ossie scalar types like Integer require no stub import on a stub supertype.
+base: commerce
+files:
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: OrderCount, type: ValueType, extends: [Integer]}
+  semantic/billing.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: billing
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: OrderCount, type: ValueType, extends: [Integer], annotations: {x-acme-concept: concept:shop/order_count}}
+expect:
+  exit: 0
+  diagnostics: []

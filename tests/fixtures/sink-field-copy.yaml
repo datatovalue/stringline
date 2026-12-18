@@ -1,0 +1,3 @@
+file: sinks/fixtures/bigquery/order.basic/expected.json
+replace: ['"customer_id": "customer-7"', '"customer_id": "customer-8"']
+expect: "'customer_id' is not the value input.json holds at 'customer_id', which sinks/bigquery.yaml:mappings[0].fields[1] copies unchanged"

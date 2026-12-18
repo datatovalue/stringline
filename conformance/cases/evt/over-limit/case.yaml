@@ -1,0 +1,15 @@
+description: A 64-character title fails.
+base: commerce
+files:
+  events/shop/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.placed.v1.schema.yaml: |
+    title: shop.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-004
+    path: events/shop/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.placed.v1.schema.yaml

@@ -1,0 +1,13 @@
+description: A base without a manifest compares nothing.
+base: empty
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    org: acme
+    external: {}
+expect:
+  exit: 0
+  diagnostics:
+  - code: SL-GIT-002
+    path: null
+    severity: note

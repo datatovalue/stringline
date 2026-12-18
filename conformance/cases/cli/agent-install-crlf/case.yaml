@@ -1,0 +1,10 @@
+description: Updating a CRLF AGENTS.md keeps CRLF line endings inside the managed block.
+base: empty
+command: agents install --repo . --no-skill
+files:
+  AGENTS.md: "# Local\r\n\r\n<!-- stringline:begin -->\r\nStale\r\n<!-- stringline:end -->\r\n"
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    AGENTS.md: "# Local\r\n\r\n<!-- stringline:begin (managed by stringline agents install) -->\r\nBefore adding or changing events, tracking, tables, datasets, metrics, sinks,\r\nAPIs or schemas, use the `stringline` skill: find the Stringline estate,\r\ndeclare the change there first, then implement and run its checks.\r\n<!-- stringline:end -->\r\n"

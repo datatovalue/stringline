@@ -1,0 +1,9 @@
+description: Checking an existing instructions file reports when it has no managed block.
+base: empty
+command: agents install --check --repo . --no-skill
+files:
+  AGENTS.md: "# Local instructions"
+expect:
+  exit: 1
+  diagnostics: []
+  stderr_contains: ['AGENTS.md has no stringline block']

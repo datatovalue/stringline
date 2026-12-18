@@ -1,0 +1,48 @@
+description: The review label accepts event and column label downgrades.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    type: object
+    properties:
+      customer_id: {type: string, x-personal-data: direct}
+  contracts/commerce/customers.odcs.yaml: |
+    id: dataset:commerce/customers
+    domain: commerce
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: customer_id
+            customProperties: [{property: personalData, value: direct}]
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    type: object
+    properties:
+      customer_id: {type: string, x-personal-data: none}
+  contracts/commerce/customers.odcs.yaml: |
+    id: dataset:commerce/customers
+    domain: commerce
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: customer_id
+            customProperties: [{property: personalData, value: none}]
+reviewed: true
+expect:
+  exit: 0
+  diagnostics: []

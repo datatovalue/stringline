@@ -1,0 +1,33 @@
+description: Sync reports both status and schema changes to a retained event major.
+base: empty
+estate:
+  events/commerce/order.placed.v3.schema.yaml: |
+    title: commerce.order.placed
+    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+command: sync
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@@ESTATE_REV@
+    uses:
+      - {event: event:commerce/order.placed, major: 1}
+      - {event: event:commerce/order.placed, major: 3}
+  stringline.lock.json: |
+    {"format":2,"external":{"estate":{
+      "committed":"","org":"acme","path":".","repo":"acme/estate","rev":"@ESTATE_REV@","stringline":"0.1","sinks":[],
+      "definitions":{"event:commerce/order.placed":{"majors":{"1":{
+        "file":"events/commerce/order.placed.v1.schema.yaml","title":"commerce.order.placed","owner":"group:default/commerce",
+        "producer":"component:commerce/checkout","status":"draft","sha256":"0000000000000000000000000000000000000000000000000000000000000000"
+      },"2":{
+        "file":"events/commerce/order.placed.v2.schema.yaml","title":"commerce.order.placed","owner":"group:default/commerce",
+        "producer":"component:commerce/checkout","status":"retired","sha256":"0000000000000000000000000000000000000000000000000000000000000000"
+      }}}}
+    }}}
+expect:
+  exit: 0
+  diagnostics: []
+  stdout_contains:
+    - "event:commerce/order.placed v1: status draft -> active"
+    - "event:commerce/order.placed v1: schema changed"
+    - "event:commerce/order.placed: major 2 removed"
+    - "event:commerce/order.placed: major 3 added"

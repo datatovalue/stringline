@@ -1,0 +1,9 @@
+description: A fixture must belong to a declared major.
+base: commerce
+files:
+  events/fixtures/shop/order.placed.v8/item.json: '{}'
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-010
+    path: events/fixtures/shop/order.placed.v8/item.json

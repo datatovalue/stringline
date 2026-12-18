@@ -1,0 +1,48 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: dataset:commerce/orders
+domain: commerce
+name: orders
+version: 1.0.0
+status: active
+team: {name: commerce}
+description:
+  purpose: One row per placed order, built from commerce.order.placed events.
+  authoritativeDefinitions:
+    - {type: businessDefinition, url: "concept:commerce/order"}
+customProperties:
+  - {property: owner, value: "group:default/commerce", vendor: acme}
+  - {property: sourceEvent, value: "event:commerce/order.placed", vendor: acme}
+context:
+  instructions: Revenue = metric:commerce/net_revenue (net of VAT and shipping). Exclude status = 'cancelled' by default.
+roles:
+  - {role: commerce_analyst, access: read}
+servers:
+  - {server: warehouse, type: bigquery, environment: prod, project: acme-prod, dataset: commerce}
+schema:
+  - name: orders
+    physicalName: orders
+    physicalType: table
+    # personalData is none, indirect or direct. status has no label yet: it is unassessed, which the policies treat
+    # as personal until someone labels it.
+    properties:
+      - {name: order_id, logicalType: string, physicalType: STRING, primaryKey: true, required: true,
+         customProperties: [{property: personalData, value: none, vendor: acme}]}
+      - {name: customer_id, logicalType: string, physicalType: STRING, classification: confidential,
+         customProperties: [{property: personalData, value: indirect, vendor: acme}]}
+      - {name: currency, logicalType: string, physicalType: STRING, required: true,
+         customProperties: [{property: personalData, value: none, vendor: acme}]}
+      - {name: net_minor, physicalName: net_amount_minor, logicalType: integer, physicalType: INT64, required: true,
+         customProperties: [{property: personalData, value: none, vendor: acme}]}
+      - {name: tax_minor, logicalType: integer, physicalType: INT64, required: true,
+         customProperties: [{property: personalData, value: none, vendor: acme}]}
+      - {name: shipping_minor, logicalType: integer, physicalType: INT64, required: true,
+         customProperties: [{property: personalData, value: none, vendor: acme}]}
+      - {name: status, logicalType: string, physicalType: STRING, required: true}
+      - {name: placed_at, logicalType: timestamp, physicalType: TIMESTAMP, required: true,
+         customProperties: [{property: personalData, value: none, vendor: acme}]}
+    quality:
+      - {type: library, metric: duplicateValues, arguments: {properties: [order_id]}, mustBe: 0}
+      - {type: sql, description: Single-currency model, query: "SELECT COUNT(DISTINCT currency) FROM ${table}", mustBeLessOrEqualTo: 1}
+slaProperties:
+  - {property: freshness, value: 1, unit: h, element: orders.placed_at}

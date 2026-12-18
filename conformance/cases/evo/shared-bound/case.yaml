@@ -1,0 +1,15 @@
+description: Tightening an inherited bound breaks the consuming event.
+base: commerce
+files:
+  events/_shared.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    $defs:
+      order_id: {type: string, minLength: 2}
+      currency: {type: string, pattern: '^[A-Z]{3}$'}
+      money_minor: {type: integer, minimum: 0}
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-001
+    path: events/commerce/order.placed.v1.schema.yaml
+    field: /properties/order_id

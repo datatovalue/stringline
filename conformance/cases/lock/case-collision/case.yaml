@@ -1,0 +1,13 @@
+description: A differently cased lock name is an obstacle.
+base: empty
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@1111111111111111111111111111111111111111
+    uses: [{dataset: dataset:commerce/orders}]
+  STRINGLINE.LOCK.JSON: '{}'
+expect:
+  exit: 2
+  diagnostics:
+  - code: SL-LOCK-008
+    path: STRINGLINE.LOCK.JSON

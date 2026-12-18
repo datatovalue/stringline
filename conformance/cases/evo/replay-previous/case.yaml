@@ -1,0 +1,37 @@
+description: Changing an example cannot conceal rejection of its old payload.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    type: integer
+  events/fixtures/commerce/order.placed.v2/basic.json: '0'
+commit: true
+command: check --base HEAD^
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    type: integer
+    minimum: 1
+  events/fixtures/commerce/order.placed.v2/basic.json: '1'
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-001
+    path: events/commerce/order.placed.v2.schema.yaml
+    contains: tightened minimum
+  - code: SL-EVO-005
+    path: events/fixtures/commerce/order.placed.v2/basic.json (merge-base)
+    field: $
+    contains: "fails minimum: 1"

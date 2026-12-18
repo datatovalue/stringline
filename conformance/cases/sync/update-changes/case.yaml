@@ -1,0 +1,61 @@
+description: Sync reports the previous pin and changes to dataset status, columns, and sink mappings.
+base: empty
+estate: {}
+command: sync
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@@ESTATE_REV@
+    uses:
+      - {dataset: dataset:commerce/orders, columns: [order_id]}
+  stringline.lock.json: |
+    {
+      "external": {
+        "estate": {
+          "committed": "2026-01-01T01:00:00+01:00",
+          "definitions": {
+            "dataset:commerce/orders": {
+              "address": [],
+              "columns": {
+                "currency": {"name":"currency","logicalType":"string","physicalType":"STRING","required":false,"personalData":"none"},
+                "legacy_code": {
+                  "logicalType": "string",
+                  "name": "legacy_code",
+                  "personalData": "none",
+                  "physicalType": "STRING",
+                  "required": false
+                }
+              },
+              "file": "contracts/commerce/orders.odcs.yaml",
+              "owner": "group:default/commerce",
+              "status": "deprecated"
+            }
+          },
+          "org": "acme",
+          "path": ".",
+          "repo": "acme/estate",
+          "rev": "0000000000000000000000000000000000000000",
+          "sinks": [{"sink":"crm","name":"order","dataset":"dataset:commerce/orders","implemented_by":null,"fields":[]}],
+          "stringline": "0.1"
+        }
+      },
+      "format": 2
+    }
+expect:
+  exit: 0
+  diagnostics: []
+  stdout_contains:
+    - ", was acme/estate@000000000000"
+    - "  dataset:commerce/orders: column legacy_code removed"
+    - "  dataset:commerce/orders: column order_id added"
+    - "  dataset:commerce/orders: column currency changed"
+    - "  dataset:commerce/orders: status deprecated -> active"
+    - "  sink mapping crm/order (dataset:commerce/orders) changed"
+    - "sync: wrote stringline.lock.json"
+  files:
+    stringline.lock.json:
+      absent: ["legacy_code"]
+      json_subset:
+        external:
+          estate:
+            rev: "@ESTATE_REV@"

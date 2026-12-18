@@ -1,0 +1,21 @@
+description: Removing a retired event major still fails SL-EVO-003.
+base: commerce
+history:
+  events/commerce/legacy.retired.v1.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: commerce.legacy.retired
+    type: object
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: retired
+    properties:
+      id: {type: string}
+files:
+  events/commerce/legacy.retired.v1.schema.yaml: null
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-003, path: events/commerce/legacy.retired.v1.schema.yaml}

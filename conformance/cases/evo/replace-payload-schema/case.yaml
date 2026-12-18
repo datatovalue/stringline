@@ -1,0 +1,24 @@
+description: Pointing a sink mapping at a different payload schema file requires review.
+base: commerce
+files:
+  sinks/schemas/segment_spec.order_v2.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+  sinks/segment_spec.yaml: |
+    sink: segment_spec
+    enabled: true
+    name_transform: title_case
+    constraints: {unique_after_mapping: true}
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: Order Completed
+        payload_schema: sinks/schemas/segment_spec.order_v2.schema.yaml
+        fixtures: [sinks/fixtures/segment_spec/order_completed.basic]
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-007
+    path: sinks/segment_spec.yaml
+    field: mappings[0].payload_schema
+    contains: names another payload schema

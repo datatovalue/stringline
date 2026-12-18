@@ -1,0 +1,11 @@
+description: An unchanged disabled sink does not require enablement review.
+base: commerce
+history:
+  sinks/log.yaml: |
+    sink: log
+    enabled: false
+    name_transform: identity
+expect:
+  exit: 0
+  diagnostics: []
+  absent: [SL-EVO-008]

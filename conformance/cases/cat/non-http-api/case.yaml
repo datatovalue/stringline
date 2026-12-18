@@ -1,0 +1,20 @@
+description: A gRPC API can point to its local protocol definition.
+base: commerce
+files:
+  services/commerce.pricing/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: API
+    metadata: {namespace: commerce, name: pricing}
+    spec:
+      type: grpc
+      lifecycle: production
+      owner: group:default/commerce
+      system: system:commerce/commerce
+      definition: {$text: ./pricing.proto}
+  services/commerce.pricing/pricing.proto: 'syntax = "proto3";'
+  CODEOWNERS: |
+    /org/catalog-info.yaml @acme/commerce
+    /services/ @acme/commerce
+expect:
+  exit: 0
+  diagnostics: []

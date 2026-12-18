@@ -1,0 +1,28 @@
+description: Each player of a compound identifying relationship resolves in both namespaces.
+base: commerce
+files:
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - name: Pair
+        type: EntityType
+        identify_by: [number]
+        relationships: [{name: number, verbalizes: ["{Pair} has {String} and {Code}"], roles: [{concept: String}, {concept: Code}]}]
+      - {name: Code, type: ValueType}
+  semantic/billing.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: billing
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - name: Pair
+        type: EntityType
+        annotations: {x-acme-concept: concept:shop/pair}
+        identify_by: [number]
+        relationships: [{name: number, verbalizes: ["{Pair} has {String} and {Code}"], roles: [{concept: String}, {concept: Code}]}]
+      - {name: Code, type: ValueType}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/billing.ontology.yaml, field: 'concepts[0].relationships', contains: 'Code'}

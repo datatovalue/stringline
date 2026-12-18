@@ -1,0 +1,13 @@
+description: Setting org alongside an estate pin is invalid even when org is empty.
+base: minimal
+files:
+  stringline.yaml: |-
+    stringline: "0.1"
+    org: ""
+    external: {}
+    estate: acme/estate@1111111111111111111111111111111111111111
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-MAN-007
+    path: stringline.yaml

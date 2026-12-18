@@ -1,0 +1,12 @@
+description: A derived name must use legal ID characters.
+base: minimal
+files:
+  org/catalog-info.yaml: |
+    kind: Group
+    metadata: {namespace: default, name: bad name}
+    spec: {}
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-REF-001
+    path: org/catalog-info.yaml

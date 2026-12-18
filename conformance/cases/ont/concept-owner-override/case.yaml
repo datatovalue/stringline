@@ -1,0 +1,24 @@
+description: A concept page owner must match the concept's own owner override.
+base: commerce
+files:
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: "group:default/commerce"}
+    concepts:
+      - name: Invoice
+        type: EntityType
+        annotations: {x-acme-owner: "group:default/analytics"}
+  context/shop/invoice.md: |
+    ---
+    type: Business Concept
+    title: Invoice
+    x-acme-owner: group:default/commerce
+    ---
+    Billing invoice.
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-ONT-004
+    path: context/shop/invoice.md
+    field: x-acme-owner

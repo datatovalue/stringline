@@ -1,0 +1,8 @@
+description: Dot-prefixed files and folders inside estate layers are skipped.
+base: minimal
+files:
+  events/shop/.draft.schema.yaml: "not: valid: ["
+  contracts/.hidden/bad.odcs.yaml: "{"
+expect:
+  exit: 0
+  diagnostics: []

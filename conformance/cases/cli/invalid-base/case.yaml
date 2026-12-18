@@ -1,0 +1,10 @@
+description: A --base value that is not a Git revision is rejected with exit 2.
+base: minimal
+command: check --base https://example.com/repo.git
+files: {}
+expect:
+  exit: 2
+  diagnostics:
+  - code: SL-CLI-001
+    path: null
+    contains: --base takes a Git revision

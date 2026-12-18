@@ -1,0 +1,22 @@
+description: A cross-namespace stub leaves its concept ID in the owning namespace.
+base: commerce
+files:
+  semantic/shop.ontology.yaml: |
+    name: shop
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: Order, type: EntityType, annotations: {x-acme-concept: concept:commerce/order}}
+  semantic/shop.ossie.yaml: |
+    name: shop
+    metrics:
+      - name: orders
+        nonportable_extensions:
+          - vendor_name: acme
+            data: {owner: group:default/commerce, concept: concept:shop/order}
+expect:
+  exit: 1
+  diagnostics:
+    - code: SL-REF-004
+      path: semantic/shop.ossie.yaml
+      field: metrics[0].nonportable_extensions[0].data.concept
+      contains: concept:shop/order

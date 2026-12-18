@@ -1,0 +1,3 @@
+file: services/commerce.checkout/catalog-info.yaml
+replace: ['description: Checkout HTTP API.', 'description: {$text: ./missing.txt}']
+expect: 'doc[2].metadata.description.$text: no file at ./missing.txt'

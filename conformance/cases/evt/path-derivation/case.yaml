@@ -1,0 +1,15 @@
+description: The event title must match the file name.
+base: commerce
+files:
+  events/commerce/order.shipped.v1.schema.yaml: |
+    title: commerce.order.updated
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-003
+    path: events/commerce/order.shipped.v1.schema.yaml

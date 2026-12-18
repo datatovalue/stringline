@@ -1,0 +1,3 @@
+file: events/commerce/order.placed.v1.schema.yaml
+replace: ['component:commerce/checkout', 'api:commerce/checkout']
+expect: 'x-event.producer: expected component, got api'

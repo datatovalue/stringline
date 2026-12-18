@@ -1,0 +1,25 @@
+description: A supertype stub must refer to the concept used by the target ontology.
+base: commerce
+files:
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: Order, type: EntityType, annotations: {x-acme-concept: concept:commerce/order}}
+      - {name: Sale, type: EntityType, extends: [Order]}
+  semantic/billing.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: billing
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: Sale, type: EntityType, extends: [Order], annotations: {x-acme-concept: concept:shop/sale}}
+      - {name: Order, type: EntityType, annotations: {x-acme-concept: concept:other/order}}
+  context/other/order.md: |
+    ---
+    x-acme-owner: group:default/commerce
+    ---
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/billing.ontology.yaml, field: 'concepts[0].extends'}

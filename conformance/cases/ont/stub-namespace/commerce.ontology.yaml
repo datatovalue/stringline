@@ -1,0 +1,31 @@
+version: 0.3.0.dev0
+name: commerce
+prefixes: {schema: "https://schema.org/"}
+annotations: {x-acme-owner: "group:default/commerce"}
+concepts:
+  - {name: OrderNumber, type: ValueType, extends: [String]}
+  - {name: OrderStatus, type: ValueType, extends: [String]}
+  - {name: AmountMinor, type: ValueType, extends: [Integer], description: An amount in euro cents.}
+  - name: Order
+    type: EntityType
+    iri: schema:Order
+    description: A customer's confirmed commitment to buy one or more items at an agreed price.
+    identify_by: [number]
+    relationships:
+      - name: number
+        roles: [{concept: OrderNumber}]
+        multiplicity: OneToOne
+        verbalizes: ["{Order} is identified by {OrderNumber}"]
+      - name: status
+        roles: [{concept: OrderStatus}]
+        multiplicity: ManyToOne
+        verbalizes: ["{Order} has status {OrderStatus}"]
+      - name: placed_at
+        roles: [{concept: DateTime}]
+        multiplicity: ManyToOne
+        verbalizes: ["{Order} was placed at {DateTime}"]
+      - name: net
+        roles: [{concept: AmountMinor}]
+        multiplicity: ManyToOne
+        verbalizes: ["{Order} has net merchandise value {AmountMinor}"]
+  - {name: Order, annotations: {x-acme-concept: "concept:commerce/order"}}

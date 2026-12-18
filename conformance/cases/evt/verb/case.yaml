@@ -1,0 +1,16 @@
+description: Unknown verbs warn.
+base: commerce
+files:
+  events/shop/order.placeded.v1.schema.yaml: |
+    title: shop.order.placeded
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+expect:
+  exit: 0
+  diagnostics:
+  - code: SL-EVT-006
+    path: events/shop/order.placeded.v1.schema.yaml
+    severity: warning

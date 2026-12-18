@@ -1,0 +1,17 @@
+description: A 64-character declared event title fails even in a short filename.
+base: commerce
+files:
+  events/commerce/order.shipped.v1.schema.yaml: |
+    title: commerce.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-003
+    path: events/commerce/order.shipped.v1.schema.yaml
+  - code: SL-EVT-004
+    path: events/commerce/order.shipped.v1.schema.yaml

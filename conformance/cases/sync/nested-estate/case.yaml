@@ -1,0 +1,58 @@
+description: Sync normalizes the pinned subdirectory and exports paths relative to that estate.
+base: empty
+estate:
+  hubs/database/unrelated: {symlink: ../data/stringline.yaml}
+  hubs/data/stringline.yaml: |
+    stringline: "0.1"
+    org: acme
+    external: {}
+  hubs/data/contracts/shop/orders.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    status: active
+    domain: shop
+    name: orders
+    id: dataset:shop/orders
+    schema: [{name: orders, properties: [{name: id, logicalType: string}]}]
+command: sync --check
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: {repo: acme/estate, rev: "@ESTATE_REV@", path: hubs/data/}
+    uses: [{dataset: dataset:shop/orders}]
+  stringline.lock.json: |
+    {
+      "external": {
+        "estate": {
+          "committed": "2026-01-01T01:00:00+01:00",
+          "definitions": {
+            "dataset:shop/orders": {
+              "address": [],
+              "columns": {
+                "id": {
+                  "logicalType": "string",
+                  "name": "id",
+                  "personalData": "unassessed",
+                  "physicalType": null,
+                  "required": false
+                }
+              },
+              "file": "contracts/shop/orders.odcs.yaml",
+              "owner": null,
+              "status": "active"
+            }
+          },
+          "org": "acme",
+          "path": "hubs/data",
+          "repo": "acme/estate",
+          "rev": "@ESTATE_REV@",
+          "sinks": [],
+          "stringline": "0.1"
+        }
+      },
+      "format": 2
+    }
+expect:
+  exit: 0
+  diagnostics: []

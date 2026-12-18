@@ -1,0 +1,11 @@
+description: Personal-data labels use a closed vocabulary.
+base: commerce
+files:
+  contracts/commerce/orders.odcs.yaml:
+    from: orders.odcs.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-CON-005
+    path: contracts/commerce/orders.odcs.yaml
+    field: schema[0].properties[0].customProperties[0].value

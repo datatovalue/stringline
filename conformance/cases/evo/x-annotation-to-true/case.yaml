@@ -1,0 +1,32 @@
+description: Replacing an x-annotation-only subschema with true needs no review.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      value:
+        type: object
+        additionalProperties:
+          x-note: open
+commit: true
+command: check --base HEAD^
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      value:
+        type: object
+        additionalProperties: true
+expect:
+  exit: 0
+  diagnostics: []

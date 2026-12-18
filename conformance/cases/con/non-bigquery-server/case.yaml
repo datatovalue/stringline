@@ -1,0 +1,20 @@
+description: Non-BigQuery server entries in an ODCS contract are ignored for warehouse addresses.
+base: minimal
+files:
+  contracts/shop/orders.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    domain: shop
+    name: orders
+    id: dataset:shop/orders
+    status: active
+    servers:
+      - {server: prod, type: snowflake, account: acme}
+    schema:
+      - name: orders
+        properties:
+          - {name: order_id, logicalType: string, physicalType: STRING, required: true}
+expect:
+  exit: 0
+  diagnostics: []

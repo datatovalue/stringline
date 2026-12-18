@@ -1,0 +1,34 @@
+description: Removing a format needs review.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      value:
+        type: string
+        format: date-time
+commit: true
+command: check --base HEAD^
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      value:
+        type: string
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-002
+    path: events/commerce/order.placed.v2.schema.yaml
+    contains: removed format requires schema-change-reviewed
+    field: /properties/value

@@ -1,0 +1,12 @@
+description: Init without --org or a GitHub remote writes an empty org and prompts to set it.
+base: empty
+command: init .
+files: {}
+expect:
+  exit: 0
+  diagnostics: []
+  stdout_contains:
+    - "next: set org in stringline.yaml, then run make check"
+  files:
+    stringline.yaml:
+      contains: ['org: ""']

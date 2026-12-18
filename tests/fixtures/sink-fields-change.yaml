@@ -1,0 +1,3 @@
+file: sinks/bigquery.yaml
+replace: ["      - [shipping_minor, shipping_minor]\n", ""]
+expect: 'mappings[0].fields: lists other pairs than at the merge base; a change in what a sink copies requires schema-change-reviewed'

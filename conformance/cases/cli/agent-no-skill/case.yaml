@@ -1,0 +1,9 @@
+description: An instructions-only install checks the managed block without requiring skill files.
+base: commerce
+command: agents install --check --repo . --no-skill
+files:
+  .agents/skills/stringline/SKILL.md: null
+  .claude/skills/stringline/SKILL.md: null
+expect:
+  exit: 0
+  diagnostics: []

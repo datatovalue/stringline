@@ -1,0 +1,11 @@
+{/* Syncs Starlight's data-theme with the system colour scheme, initially and on live changes. */}
+<script is:inline>
+  (() => {
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const sync = () => {
+      document.documentElement.dataset.theme = mq.matches ? "light" : "dark";
+    };
+    sync();
+    mq.addEventListener("change", sync);
+  })();
+</script>

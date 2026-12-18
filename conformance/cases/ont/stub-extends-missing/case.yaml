@@ -1,0 +1,13 @@
+description: A stub cannot omit a supertype its target declares.
+base: commerce
+files:
+  semantic/crm.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: crm
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: OrderNumber, type: ValueType, annotations: {x-acme-concept: concept:commerce/order_number}}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/crm.ontology.yaml, field: 'concepts[0].extends', contains: "declares extends ['String']"}

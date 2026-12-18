@@ -1,0 +1,3 @@
+file: sinks/crm.yaml
+replace: ["mappings:\n", "mappings:\n  - {dataset: 'dataset:commerce/orders', name: order, fields: [[order_id, columns.id]],\n     payload_schema: sinks/schemas/crm.order.schema.yaml, fixtures: [sinks/fixtures/crm/order.basic]}\n"]
+expect: "sinks/crm.yaml: duplicate mapping 'order' for dataset:commerce/orders"

@@ -1,0 +1,28 @@
+description: A merge-base event schema outside the JSON Schema subset emits a note and skips comparison.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: commerce.order.placed
+    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    definitions:
+      code: {type: string}
+    type: object
+    properties: {code: {type: string}}
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: commerce.order.placed
+    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    $defs:
+      code: {type: string}
+    type: object
+    properties: {code: {$ref: "#/$defs/code"}}
+expect:
+  exit: 0
+  diagnostics:
+    - code: SL-EVT-012
+      path: events/commerce/order.placed.v2.schema.yaml (merge-base)
+      field: /definitions
+      severity: note
+      contains: compatibility is not checked

@@ -1,0 +1,25 @@
+description: A physical column name cannot shadow a sibling name.
+base: commerce
+files:
+  contracts/commerce/tags.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    status: active
+    id: dataset:commerce/tags
+    name: tags
+    domain: commerce
+    schema:
+      - name: tags
+        properties:
+          - name: tag_id
+            logicalType: string
+          - name: label
+            physicalName: tag_id
+            logicalType: string
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-CON-004
+    path: contracts/commerce/tags.odcs.yaml
+    field: schema[0].properties[1]

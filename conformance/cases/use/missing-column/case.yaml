@@ -1,0 +1,37 @@
+description: A listed column must exist in the locked dataset.
+base: empty
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@1111111111111111111111111111111111111111
+    uses: [{dataset: dataset:commerce/orders, columns: [absent]}]
+  stringline.lock.json: |
+    {
+      "external": {
+        "estate": {
+          "committed": "2026-01-01T00:00:00+00:00",
+          "definitions": {
+            "dataset:commerce/orders": {
+              "address": [],
+              "columns": {},
+              "file": "contracts/commerce/orders.odcs.yaml",
+              "owner": "group:default/commerce",
+              "status": "active"
+            }
+          },
+          "org": "acme",
+          "path": ".",
+          "repo": "acme/estate",
+          "rev": "1111111111111111111111111111111111111111",
+          "sinks": [],
+          "stringline": "0.1"
+        }
+      },
+      "format": 2
+    }
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-USE-001
+    path: stringline.yaml
+    field: uses[0].columns[0]

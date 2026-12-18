@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://stringline.org/sitemap-index.xml

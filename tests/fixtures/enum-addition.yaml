@@ -1,0 +1,3 @@
+schema_diff: [{enum: [a]}, {enum: [a, b]}]
+expect: 'added enum values require schema-change-reviewed'
+review_accepts: true

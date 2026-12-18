@@ -1,0 +1,16 @@
+description: Making the implicit minContains of one explicit needs no review.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    contains: {type: integer}
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    contains: {type: integer}
+    minContains: 1
+expect:
+  exit: 0
+  diagnostics: []

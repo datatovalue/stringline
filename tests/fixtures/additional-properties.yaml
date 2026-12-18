@@ -1,0 +1,2 @@
+schema_diff: [{type: object}, {type: object, additionalProperties: false}]
+expect: '/additionalProperties: tightened to false'

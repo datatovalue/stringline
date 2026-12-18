@@ -1,0 +1,51 @@
+description: A divergent --base branch compares against the merge base rather than the branch tip.
+base: commerce
+history:
+  events/commerce/order.updated.v1.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: commerce.order.updated
+    description: Initial description.
+    type: object
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      order_id: {type: string}
+branches:
+  main:
+    events/commerce/order.updated.v1.schema.yaml: |
+      $schema: https://json-schema.org/draft/2020-12/schema
+      title: commerce.order.updated
+      description: Initial description.
+      type: object
+      x-event:
+        category: domain
+        owner: group:default/commerce
+        producer: component:commerce/checkout
+        concept: concept:commerce/order
+        status: active
+      properties:
+        order_id: {type: string}
+        extra: {type: string}
+files:
+  events/commerce/order.updated.v1.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: commerce.order.updated
+    description: Updated description on feature branch.
+    type: object
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      order_id: {type: string}
+commit: true
+command: check --base main
+expect:
+  exit: 0
+  diagnostics: []

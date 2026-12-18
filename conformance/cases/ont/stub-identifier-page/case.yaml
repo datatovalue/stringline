@@ -1,0 +1,24 @@
+description: A page alone cannot establish identifier parity.
+base: commerce
+files:
+  semantic/billing.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: billing
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - name: Order
+        type: EntityType
+        annotations: {x-acme-concept: concept:crm/order}
+        identify_by: [number]
+        relationships:
+          - name: number
+            roles: [{concept: OrderNumber}]
+  context/crm/order.md: |
+    ---
+    x-acme-owner: group:default/commerce
+    ---
+    CRM order.
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/billing.ontology.yaml, field: 'concepts[0].identify_by'}

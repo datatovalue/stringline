@@ -1,0 +1,23 @@
+description: Initializing a nested estate puts its workflow at the repository root.
+base: empty
+command: init --org acme 'hubs/da"ta'
+expect:
+  exit: 0
+  diagnostics: []
+  stdout_contains:
+    - CODEOWNERS
+    - /hubs/da"ta/
+    - stringline agents install --repo .
+  created:
+    - .github/workflows/stringline.yml
+    - hubs/da"ta/stringline.yaml
+  files:
+    .github/workflows/stringline.yml:
+      json_subset:
+        jobs:
+          check:
+            defaults:
+              run: {working-directory: 'hubs/da"ta'}
+    hubs/da"ta/CODEOWNERS: null
+    hubs/da"ta/stringline.yaml:
+      contains: ['org: "acme"']

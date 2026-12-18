@@ -1,0 +1,11 @@
+description: A producer must reference a component.
+base: commerce
+files:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: order.placed.v1.schema.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-REF-003
+    path: events/commerce/order.placed.v1.schema.yaml
+    field: x-event.producer

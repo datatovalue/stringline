@@ -1,0 +1,16 @@
+{
+  "order_id": "order-100",
+  "currency": "EUR",
+  "revenue": 20,
+  "tax": 4.2,
+  "shipping": 4.95,
+  "total": 29.15,
+  "products": [
+    {
+      "sku": "SKU-42",
+      "name": "Tee",
+      "price": 10,
+      "quantity": 2
+    }
+  ]
+}

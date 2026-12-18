@@ -1,0 +1,34 @@
+description: Closing an open object breaks compatibility.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      value:
+        type: object
+commit: true
+command: check --base HEAD^
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      value:
+        type: object
+        additionalProperties: false
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-001
+    path: events/commerce/order.placed.v2.schema.yaml
+    contains: tightened to false
+    field: /properties/value/additionalProperties

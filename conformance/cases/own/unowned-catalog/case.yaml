@@ -1,0 +1,22 @@
+description: A catalog file that declares only groups and users is not checked against CODEOWNERS.
+base: empty
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    org: acme
+    external: {}
+  CODEOWNERS: |
+    /org/catalog-info.yaml @acme/other
+  org/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+    ---
+    apiVersion: backstage.io/v1alpha1
+    kind: User
+    metadata: {namespace: default, name: alice}
+    spec: {memberOf: [group:default/ops]}
+expect:
+  exit: 0
+  diagnostics: []

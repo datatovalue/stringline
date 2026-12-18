@@ -1,0 +1,21 @@
+description: Every supertype must resolve, including the second in a matching list.
+base: commerce
+files:
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: Code, type: ValueType, extends: [String, OrderNumber]}
+      - {name: OrderNumber, type: ValueType}
+  semantic/billing.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: billing
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: Code, type: ValueType, extends: [String, OrderNumber], annotations: {x-acme-concept: concept:shop/code}}
+      - {name: OrderNumber, type: ValueType}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/billing.ontology.yaml, field: 'concepts[0].extends', contains: 'OrderNumber'}

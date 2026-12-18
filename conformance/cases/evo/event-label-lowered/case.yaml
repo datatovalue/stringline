@@ -1,0 +1,30 @@
+description: Lowering an event property label needs review.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    type: object
+    properties:
+      customer_id: {type: string, x-personal-data: indirect}
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    type: object
+    properties:
+      customer_id: {type: string, x-personal-data: none}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-002, path: events/commerce/order.placed.v2.schema.yaml, field: /properties/customer_id, contains: lowered x-personal-data}

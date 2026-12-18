@@ -1,0 +1,12 @@
+description: A linked check needs a lock.
+base: empty
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@1111111111111111111111111111111111111111
+    uses: [{dataset: dataset:commerce/orders}]
+expect:
+  exit: 2
+  diagnostics:
+  - code: SL-LOCK-001
+    path: stringline.lock.json

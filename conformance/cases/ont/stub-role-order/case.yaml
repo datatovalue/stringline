@@ -1,0 +1,31 @@
+description: Reversing the role concepts of a compound identifying relationship breaks parity.
+base: minimal
+files:
+  org/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/ops}
+    concepts:
+      - name: Pair
+        type: EntityType
+        identify_by: [key]
+        relationships: [{name: key, verbalizes: ["{Pair} has key {String} and {Integer}"], roles: [{concept: String}, {concept: Integer}]}]
+  semantic/orders.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: orders
+    annotations: {x-acme-owner: group:default/ops}
+    concepts:
+      - name: Pair
+        type: EntityType
+        annotations: {x-acme-concept: concept:shop/pair}
+        identify_by: [key]
+        relationships: [{name: key, verbalizes: ["{Pair} has key {String} and {Integer}"], roles: [{concept: Integer}, {concept: String}]}]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/orders.ontology.yaml, field: 'concepts[0].relationships'}

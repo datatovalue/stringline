@@ -1,0 +1,52 @@
+description: Two copied fields cannot share a target.
+base: commerce
+files:
+  sinks/bigquery.yaml: |
+    sink: bigquery
+    enabled: true
+    name_transform: explicit
+    events: [event:commerce/order.placed]
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: orders
+        lands_in: dataset:commerce/orders
+        fields:
+          - [order_id, order_id]
+          - [customer_id, customer_id]
+          - [currency, currency]
+          - [net_minor, net_minor]
+          - [tax_minor, tax_minor]
+          - [shipping_minor, tax_minor]
+          - [placed_at, placed_at]
+        payload_schema: sinks/schemas/bigquery.order.schema.yaml
+        fixtures: [sinks/fixtures/bigquery/order.basic]
+  sinks/fixtures/bigquery/order.basic/input.json: |
+    {
+      "order_id": "ord_1",
+      "customer_id": "cus_1",
+      "currency": "EUR",
+      "net_minor": 1000,
+      "tax_minor": 210,
+      "shipping_minor": 210,
+      "placed_at": "2026-01-01T00:00:00Z",
+      "items": [{"sku": "sku_1", "name": "Widget", "quantity": 1, "unit_net_minor": 1000}]
+    }
+  sinks/fixtures/bigquery/order.basic/expected.json: |
+    {
+      "order_id": "ord_1",
+      "customer_id": "cus_1",
+      "status": "placed",
+      "currency": "EUR",
+      "net_minor": 1000,
+      "tax_minor": 210,
+      "shipping_minor": 210,
+      "placed_at": "2026-01-01T00:00:00Z"
+    }
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SNK-016
+    path: sinks/bigquery.yaml
+    field: mappings[0].fields[5]
+reviewed: true

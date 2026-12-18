@@ -1,0 +1,40 @@
+description: A copied field whose source holds null in input.json must still appear as null in expected.json.
+base: commerce
+files:
+  events/commerce/note.added.v1.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: commerce.note.added
+    type: object
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      note: {type: ["string", "null"]}
+  sinks/schemas/notes.schema.yaml: |
+    type: object
+    properties:
+      note: {type: ["string", "null"]}
+  sinks/fixtures/notes/null/input.json: |
+    {"note": null}
+  sinks/fixtures/notes/null/expected.json: |
+    {}
+  sinks/notes.yaml: |
+    sink: notes
+    enabled: true
+    name_transform: explicit
+    events: [event:commerce/note.added]
+    mappings:
+      - event: event:commerce/note.added
+        major: 1
+        name: notes
+        fields:
+          - [note, note]
+        payload_schema: sinks/schemas/notes.schema.yaml
+        fixtures: [sinks/fixtures/notes/null]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-SNK-017, path: sinks/fixtures/notes/null/expected.json}

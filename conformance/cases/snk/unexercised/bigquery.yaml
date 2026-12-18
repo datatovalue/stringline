@@ -1,0 +1,24 @@
+sink: bigquery
+enabled: true
+name_transform: explicit
+events: [event:commerce/order.placed]
+mappings:
+  - event: event:commerce/order.placed
+    major: 1
+    name: orders
+    # The table this mapping fills: every target below is one of its columns.
+    lands_in: dataset:commerce/orders
+    # Event property, or a JSON Pointer to a nested one, and the column it arrives in unchanged. customer_id is
+    # indirect personal data in the event, so its column is labelled indirect or direct. What the loader sets or
+    # computes, such as status, is not listed and stays schema-checked.
+    fields:
+      - [alternate_id, order_id]
+      - [customer_id, customer_id]
+      - [currency, currency]
+      - [net_minor, net_minor]
+      - [tax_minor, tax_minor]
+      - [shipping_minor, shipping_minor]
+      - [placed_at, placed_at]
+    payload_schema: sinks/schemas/bigquery.order.schema.yaml
+    fixtures: [sinks/fixtures/bigquery/order.basic]
+    notes: one row per order; the loader sets status and leaves items out

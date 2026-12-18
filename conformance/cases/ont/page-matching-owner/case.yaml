@@ -1,0 +1,14 @@
+description: A context page may repeat an explicit owner that matches its ontology concept owner.
+base: commerce
+files:
+  context/commerce/order.md: |
+    ---
+    type: Business Concept
+    title: Order
+    x-acme-owner: group:default/commerce
+    ---
+    An order page repeating the matching ontology owner.
+expect:
+  exit: 0
+  diagnostics: []
+  absent: [SL-ONT-004]

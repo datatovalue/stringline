@@ -1,0 +1,27 @@
+description: A stub cannot declare identify_by when a root target declares none.
+base: minimal
+files:
+  org/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/ops}
+    concepts:
+      - {name: Tag, type: EntityType}
+  semantic/orders.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: orders
+    annotations: {x-acme-owner: group:default/ops}
+    concepts:
+      - name: Tag
+        type: EntityType
+        annotations: {x-acme-concept: concept:shop/tag}
+        identify_by: [code]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/orders.ontology.yaml, field: 'concepts[0].identify_by', contains: 'omit identify_by because concept:shop/tag declares none'}

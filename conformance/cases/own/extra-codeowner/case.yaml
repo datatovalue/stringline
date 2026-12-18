@@ -1,0 +1,10 @@
+description: An effective owner rule cannot add teams beyond the catalog's declared owners.
+base: commerce
+files:
+  CODEOWNERS: |
+    * @acme/commerce
+    /services/commerce.checkout/ @acme/commerce @acme/analytics
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-OWN-002, path: services/commerce.checkout/catalog-info.yaml}

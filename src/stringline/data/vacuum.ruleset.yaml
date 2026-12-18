@@ -1,0 +1,7 @@
+# The ruleset `make openapi` lints with: Vacuum's recommended rules, less those that contradict Stringline.
+extends: [[vacuum:oas, recommended]]
+rules:
+  # Stringline names fields in snake_case, as events, sinks and contracts do.
+  camel-case-properties: off
+  # Path segments may be snake_case too.
+  paths-kebab-case: off

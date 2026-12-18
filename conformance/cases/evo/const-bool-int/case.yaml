@@ -1,0 +1,30 @@
+description: Changing const from integer 1 to boolean true breaks compatibility under JSON equality.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      flag:
+        const: 1
+commit: true
+command: check --base HEAD^
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      flag:
+        const: true
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-001, path: events/commerce/order.placed.v2.schema.yaml, field: /properties/flag, contains: changed const}

@@ -1,0 +1,21 @@
+description: A mapping cannot read both an event and a dataset.
+base: commerce
+files:
+  sinks/segment_spec.yaml: |
+    sink: segment_spec
+    enabled: true
+    name_transform: title_case
+    constraints: {unique_after_mapping: true}
+    mappings:
+      - event: event:commerce/order.placed
+        dataset: dataset:commerce/orders
+        major: 1
+        name: Order Completed
+        payload_schema: sinks/schemas/segment_spec.order_completed.schema.yaml
+        fixtures: [sinks/fixtures/segment_spec/order_completed.basic]
+        notes: revenue = net merchandise (excl. tax and shipping); major units; products[] from items[]
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SNK-013
+    path: sinks/segment_spec.yaml

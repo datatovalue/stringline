@@ -1,0 +1,3 @@
+.contract-diff.*/
+# Taken back from a repository .gitignore that ignores vendor/: a vendored core lives there.
+!/vendor/

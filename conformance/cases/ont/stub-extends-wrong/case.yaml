@@ -1,0 +1,26 @@
+description: A stub must match the exact supertype names, not only their count.
+base: minimal
+files:
+  org/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/ops}
+    concepts:
+      - {name: Alpha, type: EntityType}
+      - {name: Beta, type: EntityType}
+      - {name: Child, type: EntityType, extends: [Alpha]}
+  semantic/orders.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: orders
+    annotations: {x-acme-owner: group:default/ops}
+    concepts:
+      - {name: Child, type: EntityType, extends: [Beta], annotations: {x-acme-concept: concept:shop/child}}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/orders.ontology.yaml, field: 'concepts[0].extends', contains: "declares extends ['Alpha']"}

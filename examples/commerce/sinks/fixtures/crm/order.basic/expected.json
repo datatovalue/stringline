@@ -1,0 +1,7 @@
+{
+  "external_id": "order-100",
+  "contact_id": "customer-7",
+  "currency": "EUR",
+  "amount": 20,
+  "closed_at": "2026-12-16T08:30:00Z"
+}

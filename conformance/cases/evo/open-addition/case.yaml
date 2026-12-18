@@ -1,0 +1,10 @@
+description: Adding an optional property to an open object needs review.
+base: commerce
+files:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: order.placed.v1.schema.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-002
+    path: events/commerce/order.placed.v1.schema.yaml

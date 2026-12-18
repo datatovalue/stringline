@@ -1,0 +1,99 @@
+description: A policy resolves group, dataset, user and column literals.
+base: commerce
+command: index
+layers:
+- policies
+files:
+  org/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Domain
+    metadata:
+      namespace: default
+      name: commerce
+    spec:
+      owner: group:default/commerce
+    ---
+    apiVersion: backstage.io/v1alpha1
+    kind: System
+    metadata:
+      namespace: commerce
+      name: commerce
+    spec:
+      owner: group:default/commerce
+      domain: domain:default/commerce
+    ---
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata:
+      namespace: default
+      name: commerce
+    spec:
+      type: team
+      children: []
+    ---
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata:
+      namespace: default
+      name: analytics
+    spec:
+      type: team
+      children: []
+    ---
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata:
+      namespace: default
+      name: privacy
+    spec:
+      type: team
+      children: []
+    ---
+    apiVersion: backstage.io/v1alpha1
+    kind: User
+    metadata: {namespace: default, name: pat}
+    spec: {memberOf: ["group:default/commerce"]}
+  policies/commerce.cedar: |
+    @id("commerce.orders_agent_read")
+    permit (
+      principal in Acme::Group::"group:default/analytics",
+      action == Acme::Action::"query",
+      resource == Acme::Dataset::"dataset:commerce/orders"
+    );
+
+    // A column without a personalData label is unassessed, which is not none: it counts as personal here.
+    @id("global.personal_data_restricted")
+    forbid (
+      principal,
+      action == Acme::Action::"query",
+      resource is Acme::Column
+    )
+    when { resource.personalData != "none" }
+    unless { principal in Acme::Group::"group:default/privacy" };
+
+    @id("commerce.personal")
+    permit(principal == Acme::User::"user:default/pat", action, resource == Acme::Column::"dataset:commerce/orders.order_id");
+expect:
+  exit: 0
+  diagnostics: []
+  json_subset:
+    definitions:
+      policy:commerce/personal:
+        definitions:
+        - policies/commerce.cedar
+        referenced_by: []
+      user:default/pat:
+        definitions:
+        - org/catalog-info.yaml
+        referenced_by:
+        - policies/commerce.cedar:policy[2].User
+      group:default/analytics:
+        definitions:
+        - org/catalog-info.yaml
+        referenced_by:
+        - policies/commerce.cedar:policy[0].Group
+      dataset:commerce/orders:
+        definitions:
+        - contracts/commerce/orders.odcs.yaml
+        referenced_by:
+        - policies/commerce.cedar:policy[0].Dataset

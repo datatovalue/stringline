@@ -1,0 +1,10 @@
+description: A discovered ontology file must be readable.
+base: minimal
+files:
+  semantic/shop.ontology.yaml:
+    symlink: missing
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-READ-004
+    path: semantic/shop.ontology.yaml

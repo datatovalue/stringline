@@ -1,0 +1,3 @@
+file: services/commerce.checkout/catalog-info.yaml
+replace: ['$text: ./openapi.yaml', '$text: ./missing.yaml']
+expect: 'doc[2].spec.definition.$text: no file at ./missing.yaml'

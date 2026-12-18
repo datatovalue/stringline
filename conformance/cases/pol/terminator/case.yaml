@@ -1,0 +1,9 @@
+description: A Cedar policy must end with a semicolon.
+base: commerce
+files:
+  policies/commerce.cedar: '@id("commerce.rule") permit(principal, action, resource)'
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-POL-002
+    path: policies/commerce.cedar

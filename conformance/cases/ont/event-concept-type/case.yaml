@@ -1,0 +1,13 @@
+description: An event cannot name a value type as its concept.
+base: commerce
+files:
+  semantic/commerce.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: commerce
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: Order, type: ValueType, extends: [String]}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-007, path: events/commerce/order.placed.v1.schema.yaml, field: 'x-event.concept'}

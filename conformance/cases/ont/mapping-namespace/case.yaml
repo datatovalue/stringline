@@ -1,0 +1,10 @@
+description: A mapping file must be named after a valid namespace.
+base: commerce
+files:
+  semantic/Bad_NS.mapping.yaml: |
+    name: Bad_NS
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-ONT-006
+    path: semantic/Bad_NS.mapping.yaml

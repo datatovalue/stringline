@@ -1,0 +1,9 @@
+description: Installed agent instructions match the release.
+base: commerce
+command: agents install --check --repo .
+layers:
+- agents
+files: {}
+expect:
+  exit: 0
+  diagnostics: []

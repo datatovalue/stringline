@@ -1,0 +1,10 @@
+description: The last matching CODEOWNERS rule determines effective ownership.
+base: commerce
+files:
+  CODEOWNERS: |
+    * @acme/analytics
+    /org/catalog-info.yaml @acme/commerce
+    /services/commerce.checkout/ @acme/commerce
+expect:
+  exit: 0
+  diagnostics: []

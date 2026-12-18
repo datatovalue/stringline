@@ -1,0 +1,44 @@
+description: index in a linked repository lists locked definitions with their estate alias and references.
+base: empty
+command: index
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@1111111111111111111111111111111111111111
+    uses: [{dataset: dataset:commerce/orders}]
+  stringline.lock.json: |
+    {
+      "external": {
+        "estate": {
+          "committed": "2026-01-01T00:00:00+00:00",
+          "definitions": {
+            "dataset:commerce/orders": {
+              "address": [],
+              "columns": {},
+              "file": "contracts/commerce/orders.odcs.yaml",
+              "owner": "group:default/commerce",
+              "status": "active"
+            }
+          },
+          "org": "acme",
+          "path": ".",
+          "repo": "acme/estate",
+          "rev": "1111111111111111111111111111111111111111",
+          "sinks": [],
+          "stringline": "0.1"
+        }
+      },
+      "format": 2
+    }
+expect:
+  exit: 0
+  diagnostics: []
+  json_exact:
+    definitions:
+      dataset:commerce/orders:
+        definitions:
+        - contracts/commerce/orders.odcs.yaml
+        estate: estate
+        referenced_by:
+        - stringline.yaml:uses[0]
+    diagnostics: []

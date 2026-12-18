@@ -1,0 +1,11 @@
+description: An invalid escape sequence in a Cedar string fails policy parsing.
+base: commerce
+files:
+  policies/commerce.cedar: |
+    @id("commerce.bad\qescape")
+    permit(principal, action, resource);
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-POL-002
+    path: policies/commerce.cedar

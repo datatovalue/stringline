@@ -1,0 +1,413 @@
+"""Command line for checking a Stringline estate."""
+import argparse
+import contextlib
+from importlib.resources import files
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+
+import yaml
+
+from . import __version__, agents, federation
+from .checker import HANDLE, PIN, cedar_entities, check, git, read_manifest, visible
+from .diagnostics import Diagnostic, Invalid, git_failure, reason
+from .selftest import run as selftest
+
+TOKENS = {"@STRINGLINE_VERSION@": __version__, "@STRINGLINE_PIN@": PIN}
+# Variables that point Git at a repository; with one set, "not a git repository" means Git cannot read it.
+GIT_OVERRIDES = {"GIT_DIR", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_WORK_TREE"}
+COMMANDS = ("check", "index", "sync", "selftest", "init", "agents", "data-dir", "version")
+# The owner in a GitHub remote: scp-like git@github.com:OWNER/REPO, or an https or ssh URL, credentials and a port
+# allowed. A port is no owner, and an owner needs a repository after it.
+GITHUB_OWNER = re.compile(r"(?:[^/@:]+@(?ai:github\.com):|(?:https|ssh)://(?:[^/@]+@)?(?ai:github\.com)(?::[0-9]+)?/)"
+                          r"([A-Za-z0-9-]+)/[^/\s]+")
+# A Git revision as --base takes it, such as origin/main, HEAD~1 or main@{upstream}: never a URL, an option or an
+# absolute path, so it may be printed.
+REVISION = re.compile(r"(?![-/])(?:[A-Za-z0-9_./~^{}-]|@(?![^{]))+")
+
+
+class Usage(Exception):
+    """A command line argparse rejects; usage is the text argparse would print with it."""
+
+    def __init__(self, message, usage):
+        super().__init__(message)
+        self.usage = usage
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Usage(f"{self.prog}: error: {message}", self.format_usage())
+
+
+def has_history():
+    """Say whether HEAD names a commit; only a tree outside Git or on an unborn branch has none."""
+    try:
+        git("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+        return True
+    except subprocess.CalledProcessError as error:
+        # Git also says "not a git repository" for a missing object store or an unreadable .git.
+        here = Path.cwd()
+        if (error.returncode == 128 and "not a git repository (or any" in error.stderr
+                and not GIT_OVERRIDES & os.environ.keys()
+                and not any(os.path.lexists(path / ".git") for path in (here, *here.parents))):
+            return False
+        # Unborn: HEAD names a branch with no ref yet. show-ref exits 1 for a missing ref and 128 for a broken one.
+        branch = subprocess.run(["git", "symbolic-ref", "--quiet", "HEAD"], capture_output=True, text=True).stdout.strip()
+        if error.returncode == 1 and branch and subprocess.run(["git", "show-ref", "--verify", "--quiet", branch], capture_output=True).returncode == 1:
+            return False
+        reason = git_failure(error) if error.stderr.strip() else "HEAD names no commit"
+        raise Invalid(f"cannot read Git history: {reason}", code="SL-GIT-003") from None
+
+
+def merge_base(ref):
+    """Return the commit to diff against, or None outside Git or on an unborn branch, and the notes on it."""
+    if not has_history():
+        if ref != "HEAD":
+            raise Invalid(f"--base {ref} needs Git history", code="SL-GIT-003")
+        return None, [Diagnostic("SL-GIT-001", "no Git history; breaking-change checks skipped", severity="note")]
+    try:
+        base = git("merge-base", "HEAD", ref).strip()
+        listed = git("ls-tree", "--name-only", base, "--", "stringline.yaml").strip()
+        # The estate's place in its repository, never on this machine.
+        prefix = git("rev-parse", "--show-prefix").strip()
+    except subprocess.CalledProcessError as error:
+        raise Invalid(f"cannot find the merge base of HEAD and {ref}: {git_failure(error)}", code="SL-GIT-003") from None
+    if not listed:
+        return base, [Diagnostic("SL-GIT-002", f"{ref} has no {prefix}stringline.yaml; breaking-change checks compare nothing",
+                                 severity="note")]
+    return base, []
+
+
+def data_dir():
+    path = files("stringline") / "data"
+    if not isinstance(path, Path):
+        raise ValueError("packaged data is not on the filesystem; install Stringline as a wheel or from source")
+    return path
+
+
+def template(source, target, relative=Path()):
+    """Yield (template entry, destination, path relative to the estate), parents before children."""
+    for item in sorted(source.iterdir()):
+        yield item, target / item.name, relative / item.name
+        if item.is_dir():
+            yield from template(item, target / item.name, relative / item.name)
+
+
+def rendered(item, org="", directory="."):
+    text = item.read_text(encoding="utf-8")
+    # The directory stands in a double-quoted YAML string, which takes JSON's escapes.
+    for token, value in (TOKENS | {"@STRINGLINE_ORG@": org, "@STRINGLINE_DIR@": json.dumps(directory)[1:-1]}).items():
+        text = text.replace(token, value)
+    return text
+
+
+def handle(value):
+    """value if it is a GitHub handle as stringline.yaml takes it: lowercase, at most 39 characters."""
+    return value if len(value) <= 39 and re.fullmatch(HANDLE, value) else None
+
+
+def git_at(target, *args):
+    """What Git prints for args in target, or its nearest existing parent; "" when Git fails or is missing."""
+    while not target.exists():
+        target = target.parent
+    try:
+        return subprocess.run(["git", "-C", str(target), *args], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return ""
+
+
+def origin_owner(target):
+    """The lowercased owner of the origin remote if it is on GitHub, else ""; nothing of the URL is printed."""
+    match = GITHUB_OWNER.match(git_at(target, "remote", "get-url", "origin"))
+    return (match and handle(match[1].lower())) or ""
+
+
+def init(typed, org=None):
+    """Add the estate files a new or existing directory lacks, in place; never overwrite, and list what was added and kept.
+
+    org goes into a new stringline.yaml; without it, the owner of a GitHub origin remote does.
+    """
+    target = typed.resolve()
+    if target.exists() and not target.is_dir():
+        raise ValueError(f"init: {typed} is not a directory")
+    if org is not None and not handle(org):
+        raise ValueError(f"init: --org must be a GitHub organization handle, lowercase, matching {HANDLE}, e.g. acme")
+    inferred = org is None
+    org = origin_owner(target) if inferred else org
+    top = git_at(target, "rev-parse", "--show-toplevel")
+    # The estate's directory in its repository, or None at the root or outside Git.
+    prefix = Path(os.path.relpath(target, top)) if top and target.is_relative_to(top) and target != Path(top) else None
+    # (destination, path in the estate, bytes or None for a directory), parents before children.
+    entries = [(path, relative, None if item.is_dir() else
+                (agents.with_block(rendered(item), path) if relative == Path("AGENTS.md") else
+                 rendered(item, org, prefix.as_posix() if prefix else ".")).encode())
+               for item, path, relative in template(files("stringline") / "data" / "template", target)]
+    if prefix:
+        # GitHub runs workflows from the repository root alone and reads no CODEOWNERS in a subdirectory.
+        up = Path(os.path.relpath(top, target))
+        moved = {Path(".github"), Path(".github/workflows"), Path(".github/workflows/stringline.yml")}
+        entries = [(Path(top) / relative, up / relative, content) if relative in moved else (path, relative, content)
+                   for path, relative, content in entries if relative != Path("CODEOWNERS")]
+    # What `stringline agents install --repo` adds; the estate's `make check` keeps it current.
+    for name in agents.SKILL_DIRS:
+        skill = Path(name) / agents.SKILL
+        entries += [(target / directory, directory, None) for directory in reversed(skill.parents[:-1])]
+        entries.append((target / skill, skill, agents.skill()))
+    # A file where the estate needs a directory, or the reverse, stops init before it writes anything.
+    # A symlinked directory would make init write outside the estate.
+    conflicts = [str(relative) for path, relative, content in entries
+                 if os.path.lexists(path) and (content is None) != (path.is_dir() and not path.is_symlink())]
+    if conflicts:
+        raise ValueError(f"init: nothing written; {typed} has a file where the estate needs a directory, "
+                         f"or the reverse: {', '.join(conflicts)}")
+    created, added, kept = [], [], []
+    try:
+        if not target.exists():
+            target.mkdir(parents=True)
+            created.append(target)
+        for path, relative, content in entries:
+            if os.path.lexists(path):
+                if content is not None:
+                    same = path.is_file() and path.read_bytes() == content
+                    kept.append(f"kept {relative}" + ("" if same else " (differs from the template; merge it by hand)"))
+            elif content is None:
+                path.mkdir()
+                created.append(path)
+            # .gitkeep only keeps a new empty directory in Git.
+            elif path.name != ".gitkeep" or path.parent in created:
+                with path.open("xb") as file:
+                    created.append(path)
+                    file.write(content)
+                added.append(f"added {relative}")
+    except BaseException:
+        # Remove only what this run created, children first, so no partial estate is left behind.
+        for path in reversed(created):
+            with contextlib.suppress(OSError):
+                if path.is_dir():
+                    path.rmdir()
+                else:
+                    path.unlink()
+        raise
+    print(f"init: wrote a Stringline {__version__} estate to {typed}" if not kept else
+          f"init: added the missing files of a Stringline {__version__} estate to {typed}")
+    print("\n".join(added + kept))
+    if "added stringline.yaml" in added and inferred and org:
+        print(f"init: org {org}, the owner of the GitHub origin remote; check it in stringline.yaml")
+    # init never rewrites stringline.yaml, so a rerun with --org would change nothing.
+    print("next: set org in stringline.yaml, then run make check"
+          if "added stringline.yaml" in added and not org else f"next: run make check in {typed}")
+    if prefix:
+        print(f"next: put the estate's owner rules in the repository's CODEOWNERS, as /{prefix.as_posix()}/<path>")
+        print(f"next: run `stringline agents install --repo {shlex.quote(os.path.normpath(typed / up))}` so agents at "
+              "the repository root find the skill")
+
+
+def clone(value):
+    """An --from value, ALIAS=CLONE, as (alias, absolute path); relative to where stringline runs."""
+    # Nothing typed here is printed: a URL in it may carry a token.
+    alias, _, path = value.partition("=")
+    if not (re.fullmatch(r"[a-z][a-z0-9_-]*", alias) and path):
+        raise argparse.ArgumentTypeError("expected ALIAS=CLONE, e.g. estate=../data-estate")
+    if re.match(r"[A-Za-z][A-Za-z0-9+.-]+:|[^/:]+@", path):
+        raise argparse.ArgumentTypeError(f"{alias} must be a local path, not a URL; start a relative path with ./")
+    return alias, Path(path).resolve()
+
+
+def parse(argv):
+    # Abbreviations would let --js through as --json unseen by output(); spell options out.
+    root = Parser(add_help=False, allow_abbrev=False)
+    root.add_argument("--root", type=Path, default=argparse.SUPPRESS,
+                      help="estate directory, or the core checkout for selftest (default: current directory)")
+    base = Parser(add_help=False, parents=[root], allow_abbrev=False)
+    base.add_argument("--base", default="HEAD", help="Git ref to diff breaking changes against (default: HEAD)")
+    base.add_argument("dir", nargs="?", type=Path, help="estate directory, as --root takes it")
+    parser = Parser(prog="stringline", description=__doc__, parents=[root], allow_abbrev=False)
+    commands = parser.add_subparsers(dest="command", required=True)
+    check_ = commands.add_parser("check", parents=[base], allow_abbrev=False,
+                                 help="check references, naming, evolution, sinks and CODEOWNERS")
+    check_.add_argument("--json", action="store_true", help="print the diagnostics as a JSON array on every exit")
+    index = commands.add_parser("index", parents=[base], allow_abbrev=False,
+                                help="print definitions, references and diagnostics as JSON")
+    index.add_argument("--cedar", action="store_true", help="print Cedar entities instead of the index; nothing on errors")
+    sync = commands.add_parser("sync", parents=[root], allow_abbrev=False,
+                               help="write stringline.lock.json and the schema files under stringline/events/ from "
+                                    "the estate that stringline.yaml pins")
+    sync.add_argument("--check", action="store_true",
+                      help="change nothing; exit 1 if the lock or a schema file differs from what sync writes")
+    sync.add_argument("--from", dest="clones", action="append", type=clone, default=[], metavar="ALIAS=CLONE",
+                      help="read the pinned commit from a local clone's objects, never its working tree")
+    commands.add_parser("selftest", parents=[root], allow_abbrev=False,
+                        help="replay tests/fixtures against examples/commerce in a core checkout")
+    init_ = commands.add_parser("init", allow_abbrev=False, help="initialize an estate or add missing files to an existing repository")
+    init_.add_argument("dir", type=Path)
+    init_.add_argument("--org", metavar="HANDLE",
+                       help="GitHub organization handle for a new stringline.yaml (default: the owner of a GitHub origin)")
+    agents_ = commands.add_parser("agents", allow_abbrev=False, help="install the stringline skill for coding agents")
+    install = agents_.add_subparsers(dest="action", required=True).add_parser(
+        "install", allow_abbrev=False, help="install the skill for your user or a repository; rerun to update in place")
+    where = install.add_mutually_exclusive_group(required=True)
+    where.add_argument("--global", dest="global_", action="store_true",
+                       help="into ~/.agents/skills and ~/.claude/skills ($CLAUDE_CONFIG_DIR/skills when set)")
+    where.add_argument("--repo", type=Path, nargs="?", const=Path(), metavar="DIR",
+                       help="into DIR/.agents/skills and DIR/.claude/skills, plus a block in DIR/AGENTS.md (default: .)")
+    install.add_argument("--estate", metavar="OWNER/REPO",
+                         help="with --repo, name the estate this repository declares its data in, in its AGENTS.md block")
+    install.add_argument("--no-skill", dest="skill_files", action="store_false",
+                         help="with --repo, write the AGENTS.md block alone, for a repository that ships its own skills")
+    install.add_argument("--check", action="store_true",
+                         help="change nothing; exit 1 if the skill or block is missing or differs from this release")
+    commands.add_parser("data-dir", allow_abbrev=False, help="print the packaged meta-schemas and vendored schemas directory")
+    commands.add_parser("version", allow_abbrev=False, help="print the Stringline version")
+    args = parser.parse_args(argv)
+    if "root" in args and args.command in {"init", "agents", "data-dir", "version"}:
+        parser.error(f"--root does not apply to {args.command}")
+    if args.command == "agents":
+        for flag, given in (("--estate", args.estate is not None), ("--no-skill", not args.skill_files)):
+            if given and args.global_:
+                parser.error(f"{flag} needs --repo")
+        # A rejected value is never printed: a URL in it may carry a token.
+        if args.estate is not None and not federation.REPO.fullmatch(args.estate):
+            parser.error("--estate takes OWNER/REPO, such as acme/data-estate")
+    if "base" in args and not REVISION.fullmatch(args.base):
+        parser.error("--base takes a Git revision, such as origin/main or HEAD~1")
+    if args.command in {"check", "index"} and args.dir is not None:
+        if "root" in args:
+            parser.error("name the estate as DIR or --root, not both")
+        args.root = args.dir
+    return args
+
+
+def output(argv):
+    """How this command line reports: "check" for a JSON array, "index" for the JSON index, None for text."""
+    command, skip = None, False
+    for arg in argv:
+        if skip or arg in {"--root", "--base"}:
+            skip = not skip
+        elif arg in COMMANDS:
+            command = arg
+            break
+    if command == "check" and "--json" in argv:
+        return "check"
+    if command == "index" and "--cedar" not in argv:
+        return "index"
+    return None
+
+
+def emit(mode, diagnostics, index=None):
+    """Print diagnostics as mode asks: JSON on stdout, or one line each on stderr."""
+    if mode == "check":
+        print(json.dumps([d.json() for d in diagnostics], indent=2))
+        return
+    if mode == "index":
+        print(json.dumps({"definitions": index or {}, "diagnostics": [d.json() for d in diagnostics]}, indent=2))
+    for diagnostic in diagnostics:
+        print(diagnostic, file=sys.stderr)
+
+
+def run(argv):
+    args = parse(argv)
+    if args.command == "version":
+        print(f"stringline {__version__}")
+        return 0
+    if args.command == "data-dir":
+        print(data_dir())
+        return 0
+    if args.command == "init":
+        init(args.dir, args.org)
+        return 0
+    if args.command == "agents":
+        agents.install(None if args.global_ else args.repo, check=args.check, estate=args.estate,
+                       skill_files=args.skill_files)
+        return 0
+    typed = getattr(args, "root", Path())
+    root = typed.resolve()
+    if not root.is_dir():
+        raise ValueError(f"{typed} is not a directory" if getattr(args, "dir", None) else f"--root {typed} is not a directory")
+    if args.command == "selftest":
+        tests, estate = root / "tests/fixtures", root / "examples/commerce"
+        if not (tests.is_dir() and estate.is_dir()):
+            raise ValueError(f"selftest runs in a Stringline core checkout; {typed} lacks tests/fixtures or examples/commerce")
+        os.chdir(estate)
+        selftest(check, git("rev-parse", "HEAD").strip(), tests)
+        return 0
+    os.chdir(root)
+    # One reading of stringline.yaml picks the mode: a linked repository sets estate, an estate org.
+    settings, problem = read_manifest()
+    linked = problem is None and "estate" in settings
+    if args.command == "sync":
+        clones = dict(args.clones)
+        if len(clones) < len(args.clones):
+            raise ValueError("sync: --from names one alias twice")
+        if problem is None and not linked:
+            raise ValueError("sync: stringline.yaml pins no estate; a linked repository sets estate: "
+                             "<owner>/<repo>@<commit SHA>")
+        diagnostics, lines = ([problem], []) if problem else federation.sync(settings, args.check, clones)
+        emit(None, diagnostics)
+        if lines:
+            print("\n".join(lines))
+        return int(any(d.severity == "error" for d in diagnostics))
+    # A stringline.yaml that cannot be read fails before any Git history is read.
+    if problem:
+        emit(output(argv), [problem])
+        return 1
+    # A linked repository is checked offline, without Git, so --base does not apply there.
+    if linked and args.command == "check":
+        diagnostics, status, summary = federation.check(settings)
+        emit(output(argv), diagnostics)
+        if status == 0 and not args.json:
+            print(summary)
+        return status
+    if linked and args.cedar:
+        emit(None, [Diagnostic("SL-LINK-001", "a linked repository has no Cedar entities; run index --cedar in the "
+                               "estate", "stringline.yaml")])
+        return 2
+    if linked:
+        diagnostics, index = federation.index(settings)
+        emit(output(argv), diagnostics, index)
+        return int(any(d.severity == "error" for d in diagnostics))
+    base, notes = merge_base(args.base)
+    diagnostics, index, cedar, _ = check(base, reviewed=os.getenv("SCHEMA_CHANGE_REVIEWED") == "1",
+                                         parsed=(settings, problem))
+    diagnostics = notes + diagnostics
+    failed = any(d.severity == "error" for d in diagnostics)
+    emit(output(argv), diagnostics, index)
+    if failed:
+        return 1
+    if args.command == "index" and args.cedar:
+        print(json.dumps(list(cedar_entities(*cedar)), indent=2))
+    elif args.command == "check" and not args.json:
+        hint = ""
+        if visible("semantic/*.ontology.yaml") or visible("semantic/*.mapping.yaml"):
+            hint = "; make semantic checks Ossie's rules"
+        print(f"check: {len(index)} definitions; typed references, event compatibility, sink fixtures and CODEOWNERS passed{hint}")
+    return 0
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    mode = output(argv)
+    try:
+        sys.exit(run(argv))
+    except Usage as error:
+        if mode is None:
+            sys.stderr.write(error.usage)
+        emit(mode, [Diagnostic("SL-CLI-001", str(error))])
+        sys.exit(2)
+    except (Invalid, KeyError, AttributeError, OSError, TypeError, ValueError, yaml.YAMLError,
+            subprocess.CalledProcessError) as error:
+        code = (error.code if isinstance(error, Invalid) else
+                "SL-GIT-003" if isinstance(error, subprocess.CalledProcessError) else
+                "SL-CLI-001" if isinstance(error, ValueError) else "SL-CLI-002")
+        # Git's own words may hold a configured URL and its token; a system error's repeat the path as written.
+        message = (f"git {error.cmd[1]} failed: {git_failure(error)}" if isinstance(error, subprocess.CalledProcessError)
+                   else reason(error) if isinstance(error, OSError) else str(error).strip())
+        emit(mode, [Diagnostic(code, message, where="stringline")])
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

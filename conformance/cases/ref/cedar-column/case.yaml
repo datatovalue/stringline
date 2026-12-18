@@ -1,0 +1,12 @@
+description: A Cedar column literal must identify a declared dataset column.
+base: commerce
+files:
+  policies/commerce.cedar: |
+    @id("commerce.personal")
+    permit(principal, action, resource == Acme::Column::"dataset:commerce/orders.absent");
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-REF-004
+    path: policies/commerce.cedar
+    field: policy[0].Column

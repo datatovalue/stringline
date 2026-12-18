@@ -1,0 +1,31 @@
+description: Rerunning agents install replaces its managed block in place and preserves surrounding text.
+base: empty
+command: agents install --repo . --no-skill
+files:
+  AGENTS.md: |
+    # Local
+
+    <!-- stringline:begin (old) -->
+    Old body.
+    This repository's Stringline estate is `acme/old`.
+    <!-- stringline:end -->
+
+    ## After
+    Keep me.
+expect:
+  exit: 0
+  diagnostics: []
+  stdout_contains: ["agents: wrote AGENTS.md"]
+  files:
+    AGENTS.md: |
+      # Local
+
+      <!-- stringline:begin (managed by stringline agents install) -->
+      Before adding or changing events, tracking, tables, datasets, metrics, sinks,
+      APIs or schemas, use the `stringline` skill: find the Stringline estate,
+      declare the change there first, then implement and run its checks.
+      <!-- stringline:end -->
+
+      ## After
+      Keep me.
+    .agents/skills/stringline/SKILL.md: null

@@ -1,0 +1,24 @@
+description: Missing identifying relationships on both target and stub still fail parity.
+base: minimal
+files:
+  org/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/ops}
+    concepts:
+      - {name: Order, type: EntityType, identify_by: [number]}
+  semantic/orders.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: orders
+    annotations: {x-acme-owner: group:default/ops}
+    concepts:
+      - {name: Order, type: EntityType, annotations: {x-acme-concept: concept:shop/order}, identify_by: [number]}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/orders.ontology.yaml, field: 'concepts[0].relationships', contains: 'expected identifying role concepts None'}

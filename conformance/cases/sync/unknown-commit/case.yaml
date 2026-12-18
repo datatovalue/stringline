@@ -1,0 +1,30 @@
+description: The pin must be readable from the local clone.
+base: empty
+estate: {}
+command: sync --check
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@2222222222222222222222222222222222222222
+    uses: [{dataset: dataset:commerce/orders}]
+  stringline.lock.json: |
+    {
+      "external": {
+        "estate": {
+          "committed": "2026-01-01T00:00:00+00:00",
+          "definitions": {},
+          "org": "acme",
+          "path": ".",
+          "repo": "acme/estate",
+          "rev": "2222222222222222222222222222222222222222",
+          "sinks": [],
+          "stringline": "0.1"
+        }
+      },
+      "format": 2
+    }
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SYNC-001
+    path: stringline.yaml

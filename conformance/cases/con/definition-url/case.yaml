@@ -1,0 +1,17 @@
+description: Only a business definition links an ODCS definition URL to a concept.
+base: minimal
+files:
+  contracts/shop/tags.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    status: active
+    id: dataset:shop/tags
+    name: tags
+    domain: shop
+    schema: [{name: tags}]
+    description:
+      authoritativeDefinitions: [{type: documentation, url: 'https://example.org/tags'}]
+expect:
+  exit: 0
+  diagnostics: []

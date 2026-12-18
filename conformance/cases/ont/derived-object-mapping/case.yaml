@@ -1,0 +1,35 @@
+description: A derived concept cannot also be populated by an object mapping.
+base: commerce
+files:
+  semantic/commerce.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: commerce
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - name: Purchase
+        type: EntityType
+        identify_by: [number]
+        relationships:
+          - {name: number, roles: [{concept: String}], multiplicity: OneToOne, verbalizes: ["{Purchase} has number {String}"]}
+          - {name: placed_at, roles: [{concept: DateTime}], verbalizes: ["{Purchase} placed at {DateTime}"]}
+      - {name: Order, type: EntityType, extends: [Purchase], derived_by: ["EXISTS ( Purchase.placed_at )"]}
+    ontology_mappings:
+      - semantic_model:
+          version: 0.3.0.dev0
+          name: commerce
+          datasets:
+            - name: orders
+              source: {kind: table, identifier: [orders]}
+              fields: [{name: order_id, expression: {sql: order_id}, datatype: String}]
+        concept_mappings: [{concept: Order, object_mappings: [{expression: orders.order_id}]}]
+  semantic/commerce.mapping.yaml: |
+    version: 0.3.0.dev0
+    name: commerce
+    ontology_ref: {name: commerce, iri: ./commerce.ontology.yaml}
+    semantic_model_ref: {name: commerce, iri: ./commerce.ossie.yaml}
+    concept_mappings: [{concept: Order, object_mappings: [{expression: orders.order_id}]}]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-006, path: semantic/commerce.mapping.yaml, field: 'concept_mappings[0].object_mappings', contains: derived_by}
+    - {code: SL-ONT-006, path: semantic/commerce.ontology.yaml, field: 'ontology_mappings[0].concept_mappings[0].object_mappings', contains: derived_by}

@@ -1,0 +1,25 @@
+description: A nested estate ignores unsupported CODEOWNERS patterns in unrelated sibling directories.
+base: empty
+command: check hubs/data
+files:
+  CODEOWNERS: |
+    /other/** @acme/other
+    /hubs/data/org/ @acme/ops
+  hubs/data/stringline.yaml: |
+    stringline: "0.1"
+    org: acme
+    external: {}
+  hubs/data/org/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+    ---
+    apiVersion: backstage.io/v1alpha1
+    kind: Domain
+    metadata: {namespace: default, name: shop}
+    spec: {owner: group:default/ops}
+expect:
+  exit: 0
+  diagnostics: []
+  absent: [SL-OWN-001]

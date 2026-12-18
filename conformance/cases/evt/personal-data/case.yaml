@@ -1,0 +1,19 @@
+description: Personal-data labels use a closed vocabulary.
+base: commerce
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      number:
+        x-personal-data: maybe
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-015
+    path: events/commerce/order.placed.v2.schema.yaml
+    field: /properties/number/x-personal-data

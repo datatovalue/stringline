@@ -1,0 +1,20 @@
+description: Built-in ontology types define no local concept ID.
+base: commerce
+files:
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: "group:default/commerce"}
+    concepts:
+      - {name: String, type: ValueType}
+  context/shop/string.md: |
+    ---
+    type: Business Concept
+    title: String
+    ---
+    A built-in string type.
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-ONT-004
+    path: context/shop/string.md

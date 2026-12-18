@@ -1,0 +1,10 @@
+description: An OpenAPI substitution must point to an existing file.
+base: commerce
+files:
+  services/commerce.checkout/openapi.yaml: null
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-CAT-005
+    path: services/commerce.checkout/catalog-info.yaml
+    field: doc[2].spec.definition.$text

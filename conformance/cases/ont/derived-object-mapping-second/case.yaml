@@ -1,0 +1,27 @@
+description: Object mappings for a derived concept are rejected at any concept_mappings index.
+base: commerce
+files:
+  semantic/commerce.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: commerce
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - name: Purchase
+        type: EntityType
+        identify_by: [number]
+        relationships:
+          - {name: number, roles: [{concept: String}], multiplicity: OneToOne, verbalizes: ["{Purchase} has number {String}"]}
+          - {name: placed_at, roles: [{concept: DateTime}], verbalizes: ["{Purchase} placed at {DateTime}"]}
+      - {name: Order, type: EntityType, extends: [Purchase], derived_by: ["EXISTS ( Purchase.placed_at )"]}
+  semantic/commerce.mapping.yaml: |
+    version: 0.3.0.dev0
+    name: commerce
+    ontology_ref: {name: commerce, iri: ./commerce.ontology.yaml}
+    semantic_model_ref: {name: commerce, iri: ./commerce.ossie.yaml}
+    concept_mappings:
+      - {concept: Purchase, object_mappings: [{expression: orders.order_id}]}
+      - {concept: Order, object_mappings: [{expression: orders.order_id}]}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-006, path: semantic/commerce.mapping.yaml, field: 'concept_mappings[1].object_mappings', contains: derived_by}

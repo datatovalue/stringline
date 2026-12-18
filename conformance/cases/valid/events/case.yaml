@@ -1,0 +1,32 @@
+description: Two majors share an event ID and preserve its references.
+base: commerce
+command: index
+layers:
+- events
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+expect:
+  exit: 0
+  diagnostics: []
+  json_subset:
+    definitions:
+      event:commerce/order.placed:
+        definitions:
+        - events/commerce/order.placed.v1.schema.yaml
+        - events/commerce/order.placed.v2.schema.yaml
+        referenced_by:
+        - contracts/commerce/orders.odcs.yaml:customProperties[1].value (sourceEvent)
+        - sinks/bigquery.yaml:events[0]
+        - sinks/segment_spec.yaml:mappings[0].event
+      group:default/commerce:
+        definitions:
+        - org/catalog-info.yaml
+        referenced_by:
+        - events/commerce/order.placed.v1.schema.yaml:x-event.owner

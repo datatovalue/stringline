@@ -1,0 +1,16 @@
+description: A 40-character GitHub user handle fails as malformed.
+base: commerce
+files:
+  events/commerce/order.shipped.v1.schema.yaml: |
+    title: commerce.order.shipped
+    x-event:
+      owner: user:default/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-REF-002
+    path: events/commerce/order.shipped.v1.schema.yaml
+    field: x-event.owner

@@ -1,0 +1,34 @@
+description: Turning on a previously disabled sink needs review.
+base: commerce
+history:
+  sinks/segment_spec.yaml: |
+    sink: segment_spec
+    enabled: false
+    name_transform: title_case
+    constraints: {unique_after_mapping: true}
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: Order Completed
+        payload_schema: sinks/schemas/segment_spec.order_completed.schema.yaml
+        fixtures: [sinks/fixtures/segment_spec/order_completed.basic]
+        notes: revenue = net merchandise (excl. tax and shipping); major units; products[] from items[]
+files:
+  sinks/segment_spec.yaml: |
+    sink: segment_spec
+    enabled: true
+    name_transform: title_case
+    constraints: {unique_after_mapping: true}
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: Order Completed
+        payload_schema: sinks/schemas/segment_spec.order_completed.schema.yaml
+        fixtures: [sinks/fixtures/segment_spec/order_completed.basic]
+        notes: revenue = net merchandise (excl. tax and shipping); major units; products[] from items[]
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-008
+    path: sinks/segment_spec.yaml
+    field: enabled

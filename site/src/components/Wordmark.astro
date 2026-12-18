@@ -1,0 +1,42 @@
+---
+// The site title, on the landing page and as Starlight's SiteTitle in the docs.
+---
+
+<a class="wordmark" href="/" aria-label="Stringline home"><span class="rule" aria-hidden="true"></span>stringline</a>
+
+<style>
+  .wordmark {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    text-decoration: none;
+  }
+  /* A string pulled tight between two pins. */
+  .rule {
+    position: relative;
+    width: 22px;
+    height: 2px;
+    background: var(--accent);
+  }
+  .rule::before,
+  .rule::after {
+    content: "";
+    position: absolute;
+    top: -2px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ink);
+  }
+  .rule::before {
+    left: -2px;
+  }
+  .rule::after {
+    right: -2px;
+  }
+</style>

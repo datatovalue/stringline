@@ -1,0 +1,13 @@
+description: YAML merge keys (<<) are rejected in stringline.yaml.
+base: minimal
+files:
+  stringline.yaml: |
+    defaults: &d
+      org: acme
+    <<: *d
+    stringline: "0.1"
+    external: {}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-MAN-001, path: stringline.yaml, contains: merge keys}

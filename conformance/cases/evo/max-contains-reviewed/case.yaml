@@ -1,0 +1,18 @@
+description: Increasing maxContains passes with compatibility review.
+base: commerce
+reviewed: true
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    contains: {type: integer}
+    maxContains: 1
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    contains: {type: integer}
+    maxContains: 2
+expect:
+  exit: 0
+  diagnostics: []

@@ -1,0 +1,10 @@
+description: Two datasets cannot share a warehouse address.
+base: commerce
+files:
+  contracts/commerce/tags.odcs.yaml:
+    from: tags.odcs.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-CON-003
+    path: contracts/commerce/tags.odcs.yaml

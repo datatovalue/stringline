@@ -1,0 +1,16 @@
+description: Removing a sink payload schema file requires review.
+base: commerce
+files:
+  sinks/schemas/segment_spec.order_completed.schema.yaml: null
+  sinks/segment_spec.yaml: |
+    sink: segment_spec
+    enabled: true
+    name_transform: title_case
+    constraints: {unique_after_mapping: true}
+    events: []
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-007
+    path: sinks/schemas/segment_spec.order_completed.schema.yaml
+    contains: removed payload schema

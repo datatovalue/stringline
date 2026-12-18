@@ -1,0 +1,10 @@
+description: Files under sinks must be regular files.
+base: commerce
+files:
+  sinks/alias:
+    symlink: posthog.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SNK-021
+    path: sinks/alias

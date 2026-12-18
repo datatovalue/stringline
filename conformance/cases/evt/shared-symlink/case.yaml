@@ -1,0 +1,11 @@
+description: A shared schema cannot be a symlink pointing outside events/_shared/.
+base: commerce
+files:
+  events/_shared/escape.schema.yaml:
+    symlink: ../commerce/order.placed.v1.schema.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-012
+    path: events/_shared/escape.schema.yaml
+    contains: is not supported in Stringline estates

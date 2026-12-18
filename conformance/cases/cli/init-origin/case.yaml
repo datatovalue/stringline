@@ -1,0 +1,9 @@
+description: Init infers the lowercase owner of a GitHub origin.
+base: empty
+origin: https://GITHUB.COM/Acme/estate.git
+command: init .
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    stringline.yaml: {json_subset: {org: acme}}

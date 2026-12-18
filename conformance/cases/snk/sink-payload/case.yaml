@@ -1,0 +1,26 @@
+description: Expected sink output must satisfy its payload schema.
+base: commerce
+files:
+  sinks/fixtures/segment_spec/order_completed.basic/expected.json: |
+    {
+      "order_id": "order-100",
+      "currency": "EUR",
+      "revenue": "20",
+      "tax": 4.2,
+      "shipping": 4.95,
+      "total": 29.15,
+      "products": [
+        {
+          "sku": "SKU-42",
+          "name": "Tee",
+          "price": 10,
+          "quantity": 2
+        }
+      ]
+    }
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SNK-006
+    path: sinks/fixtures/segment_spec/order_completed.basic/expected.json
+    field: $.revenue

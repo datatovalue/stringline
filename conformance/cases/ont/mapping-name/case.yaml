@@ -1,0 +1,12 @@
+description: A standalone mapping declares the namespace in its filename.
+base: commerce
+files:
+  semantic/commerce.mapping.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    ontology_ref: {name: commerce, iri: ./commerce.ontology.yaml}
+    semantic_model_ref: {name: commerce, iri: ./commerce.ossie.yaml}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-006, path: semantic/commerce.mapping.yaml, field: 'name'}

@@ -1,0 +1,13 @@
+description: Checking agents install omits the repair command when a target is a symlink.
+base: empty
+command: agents install --check --repo .
+files:
+  outside.md: "stale\n"
+  .claude/skills/stringline/SKILL.md: {symlink: ../../../outside.md}
+expect:
+  exit: 1
+  diagnostics: []
+  stderr_contains:
+    - links to outside.md, so update the source there
+  stderr_absent:
+    - "run `stringline agents install"

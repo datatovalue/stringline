@@ -1,0 +1,13 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+additionalProperties: false
+required: [order_id, customer_id, currency, net_minor, tax_minor, shipping_minor, status, placed_at]
+properties:
+  order_id: {type: string, minLength: 1}
+  customer_id: {type: string, minLength: 1}
+  currency: {type: string, pattern: '^[A-Z]{3}$'}
+  net_minor: {type: integer, minimum: 0}
+  tax_minor: {type: integer, minimum: 0}
+  shipping_minor: {type: integer, minimum: 0}
+  status: {const: placed}
+  placed_at: {type: string, format: date-time}

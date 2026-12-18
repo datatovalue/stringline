@@ -1,0 +1,23 @@
+description: Init creates an estate and installs its agent map.
+base: empty
+origin: git@github.com:other/estate.git
+command: init --org acme .
+files: {}
+expect:
+  exit: 0
+  diagnostics: []
+  stdout_contains:
+    - added .agents/skills/stringline/SKILL.md
+    - added .claude/skills/stringline/SKILL.md
+  created:
+  - stringline.yaml
+  - AGENTS.md
+  - CODEOWNERS
+  - .agents/skills/stringline/SKILL.md
+  - .claude/skills/stringline/SKILL.md
+  files:
+    estate.mk: null
+    stringline.yaml:
+      contains: ['org: "acme"']
+    AGENTS.md:
+      contains: ['<!-- stringline:begin', '<!-- stringline:end -->']

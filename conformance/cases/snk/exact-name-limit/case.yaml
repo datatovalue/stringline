@@ -1,0 +1,11 @@
+description: A mapped name of exactly max_name characters is accepted.
+base: commerce
+files:
+  sinks/log.yaml: |
+    sink: log
+    enabled: true
+    name_transform: identity
+    constraints: {max_name: 21}
+expect:
+  exit: 0
+  diagnostics: []

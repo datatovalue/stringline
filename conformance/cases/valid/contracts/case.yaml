@@ -1,0 +1,46 @@
+description: Each upstream dataset and the contract owner are indexed.
+base: commerce
+command: index
+layers:
+- contracts
+files:
+  contracts/commerce/returns.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    status: active
+    domain: commerce
+    name: returns
+    id: dataset:commerce/returns
+    schema: [{name: returns, properties: [{name: id, logicalType: string}]}]
+  contracts/commerce/summary.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    status: active
+    id: dataset:commerce/summary
+    name: summary
+    domain: commerce
+    schema: [{name: summary, properties: [{name: count, logicalType: integer}]}]
+    customProperties:
+      - {property: sourceDataset, value: 'dataset:commerce/orders'}
+      - {property: sourceDataset, value: 'dataset:commerce/returns'}
+expect:
+  exit: 0
+  diagnostics: []
+  json_subset:
+    definitions:
+      dataset:commerce/orders:
+        definitions:
+        - contracts/commerce/orders.odcs.yaml
+        referenced_by:
+        - contracts/commerce/summary.odcs.yaml:customProperties[0].value (sourceDataset)
+        - semantic/commerce.ossie.yaml:datasets[0].name
+      dataset:commerce/returns:
+        referenced_by:
+        - contracts/commerce/summary.odcs.yaml:customProperties[1].value (sourceDataset)
+      group:default/commerce:
+        definitions:
+        - org/catalog-info.yaml
+        referenced_by:
+        - contracts/commerce/orders.odcs.yaml:customProperties[0].value (owner)

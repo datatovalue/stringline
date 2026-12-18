@@ -1,0 +1,9 @@
+description: The manifest must parse as YAML.
+base: minimal
+files:
+  stringline.yaml: '[oops'
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-MAN-001
+    path: stringline.yaml

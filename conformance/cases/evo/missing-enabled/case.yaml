@@ -1,0 +1,15 @@
+description: Omitting the required enabled flag is a malformed profile, with no transition to review.
+base: commerce
+history:
+  sinks/log.yaml: |
+    sink: log
+    enabled: false
+    name_transform: identity
+files:
+  sinks/log.yaml: |
+    sink: log
+    name_transform: identity
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-READ-003, path: sinks/log.yaml}

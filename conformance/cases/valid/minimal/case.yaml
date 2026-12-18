@@ -1,0 +1,6 @@
+description: A manifest alone is a valid estate.
+base: minimal
+files: {}
+expect:
+  exit: 0
+  diagnostics: []

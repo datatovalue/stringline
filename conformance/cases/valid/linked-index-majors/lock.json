@@ -1,0 +1,36 @@
+{
+  "format": 2,
+  "external": {
+    "estate": {
+      "repo": "acme/estate",
+      "rev": "1111111111111111111111111111111111111111",
+      "path": ".",
+      "committed": "2026-01-01T00:00:00+00:00",
+      "org": "acme",
+      "stringline": "0.1",
+      "definitions": {
+        "event:shop/order.placed": {
+          "majors": {
+            "2": {
+              "file": "events/shop/order.placed.v2.schema.yaml",
+              "owner": "group:default/team",
+              "producer": "component:shop/checkout",
+              "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+              "status": "active",
+              "title": "shop.order.placed"
+            },
+            "10": {
+              "file": "events/shop/order.placed.v10.schema.yaml",
+              "owner": "group:default/team",
+              "producer": "component:shop/checkout",
+              "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+              "status": "active",
+              "title": "shop.order.placed"
+            }
+          }
+        }
+      },
+      "sinks": []
+    }
+  }
+}

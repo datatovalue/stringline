@@ -1,0 +1,36 @@
+description: sync --check fails when an unmanaged file sits under stringline/events/.
+base: empty
+estate: {}
+command: sync --check
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@@ESTATE_REV@
+    component: component:commerce/checkout
+  stringline.lock.json: |
+    {
+      "external": {
+        "estate": {
+          "committed": "2026-01-01T01:00:00+01:00",
+          "definitions": {
+            "component:commerce/checkout": {
+              "file": "services/commerce.checkout/catalog-info.yaml",
+              "owner": "group:default/commerce",
+              "status": "production"
+            }
+          },
+          "org": "acme",
+          "path": ".",
+          "repo": "acme/estate",
+          "rev": "@ESTATE_REV@",
+          "sinks": [],
+          "stringline": "0.1"
+        }
+      },
+      "format": 2
+    }
+  stringline/events/commerce/extra.v1.schema.json: "{}\n"
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-SYNC-004, path: stringline/events/commerce/extra.v1.schema.json}

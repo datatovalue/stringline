@@ -1,0 +1,19 @@
+description: A $yaml substitution in a catalog file must point to an existing file.
+base: commerce
+files:
+  CODEOWNERS: |
+    * @acme/commerce
+  services/commerce.pricing_rpc/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: API
+    metadata: {namespace: commerce, name: pricing_rpc}
+    spec:
+      type: grpc
+      lifecycle: production
+      owner: group:default/commerce
+      system: system:commerce/commerce
+      definition: {$yaml: ./missing.yaml}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-CAT-005, path: services/commerce.pricing_rpc/catalog-info.yaml, field: 'doc[1].spec.definition.$yaml'}

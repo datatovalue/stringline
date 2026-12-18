@@ -1,0 +1,34 @@
+description: Column personal-data review compares by logical name, not physicalName.
+base: commerce
+history:
+  contracts/commerce/customers.odcs.yaml: |
+    id: dataset:commerce/customers
+    domain: commerce
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: customer_id
+            physicalName: cust_old
+            customProperties: [{property: personalData, value: direct}]
+          - name: email_old
+            physicalName: email_col
+            customProperties: [{property: personalData, value: direct}]
+files:
+  contracts/commerce/customers.odcs.yaml: |
+    id: dataset:commerce/customers
+    domain: commerce
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: customer_id
+            physicalName: cust_new
+            customProperties: [{property: personalData, value: indirect}]
+          - name: email_new
+            physicalName: email_col
+            customProperties: [{property: personalData, value: indirect}]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-010, path: contracts/commerce/customers.odcs.yaml, field: 'schema[0].properties[0]', contains: lowered personalData}

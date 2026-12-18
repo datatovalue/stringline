@@ -1,0 +1,9 @@
+description: An event fixture must be valid JSON.
+base: commerce
+files:
+  events/fixtures/commerce/order.placed.v1/basic.json: '['
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-READ-002
+    path: events/fixtures/commerce/order.placed.v1/basic.json

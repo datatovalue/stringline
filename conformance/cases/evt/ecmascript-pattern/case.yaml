@@ -1,0 +1,21 @@
+description: String patterns use ECMAScript regex semantics where \w excludes non-ASCII letters.
+base: commerce
+files:
+  events/commerce/order.shipped.v1.schema.yaml: |
+    title: commerce.order.shipped
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    type: object
+    properties:
+      word: {type: string, pattern: '^\w+$'}
+  events/fixtures/commerce/order.shipped.v1/basic.json: |
+    {"word": "café"}
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-009
+    path: events/fixtures/commerce/order.shipped.v1/basic.json
+    field: $.word

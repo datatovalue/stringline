@@ -1,0 +1,18 @@
+description: Installing into an existing AGENTS.md without markers appends the block after a blank line.
+base: empty
+command: agents install --repo . --no-skill --estate acme/estate
+files:
+  AGENTS.md: "# Local"
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    AGENTS.md: |
+      # Local
+
+      <!-- stringline:begin (managed by stringline agents install) -->
+      Before adding or changing events, tracking, tables, datasets, metrics, sinks,
+      APIs or schemas, use the `stringline` skill: find the Stringline estate,
+      declare the change there first, then implement and run its checks.
+      This repository's Stringline estate is `acme/estate`.
+      <!-- stringline:end -->

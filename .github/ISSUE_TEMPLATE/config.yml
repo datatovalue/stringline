@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://stringline.org/docs/
+    about: Read the quickstart and CLI reference.
+  - name: Report a vulnerability privately
+    url: https://github.com/datatovalue/stringline/security/advisories/new
+    about: Send security findings to the maintainers.

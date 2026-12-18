@@ -1,0 +1,37 @@
+description: Removing prefixItems beside items breaks compatibility instead of requesting review.
+base: commerce
+history:
+  events/commerce/tags.updated.v1.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: commerce.tags.updated
+    type: object
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      pair:
+        type: array
+        prefixItems: [{type: string}]
+        items: {type: integer}
+files:
+  events/commerce/tags.updated.v1.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: commerce.tags.updated
+    type: object
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      pair:
+        type: array
+        items: {type: integer}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-001, path: events/commerce/tags.updated.v1.schema.yaml, field: /properties/pair, contains: removed prefixItems}

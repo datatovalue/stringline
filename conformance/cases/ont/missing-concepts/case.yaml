@@ -1,0 +1,11 @@
+description: An ontology must declare its concepts collection.
+base: commerce
+files:
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/commerce}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-READ-003, path: semantic/shop.ontology.yaml, contains: "missing key 'concepts'"}

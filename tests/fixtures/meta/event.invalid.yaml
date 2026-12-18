@@ -1,0 +1,6 @@
+x-event:
+  category: arbitrary
+  owner: group:default/commerce
+  producer: component:commerce/checkout
+  concept: concept:commerce/order
+  status: active

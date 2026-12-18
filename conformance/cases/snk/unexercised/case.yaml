@@ -1,0 +1,15 @@
+description: A declared copy needs a fixture that exercises its source.
+base: commerce
+reviewed: true
+files:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: order.placed.v1.schema.yaml
+  sinks/bigquery.yaml:
+    from: bigquery.yaml
+expect:
+  exit: 0
+  diagnostics:
+  - code: SL-SNK-020
+    path: sinks/bigquery.yaml
+    field: mappings[0].fields[0]
+    severity: warning

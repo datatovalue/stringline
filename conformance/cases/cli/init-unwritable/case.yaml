@@ -1,0 +1,10 @@
+description: Init reports a filesystem error when a parent is a regular file.
+base: empty
+command: init block/subdir
+files:
+  block: x
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-CLI-002
+    path: null

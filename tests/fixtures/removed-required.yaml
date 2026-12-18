@@ -1,0 +1,5 @@
+file: events/commerce/order.placed.v1.schema.yaml
+replace:
+  - '  order_id: {$ref: ../_shared.schema.yaml#/$defs/order_id}'
+  - '  # order_id removed'
+expect: 'removed property order_id'

@@ -1,0 +1,33 @@
+[project]
+name = "stringline"
+version = "0.1.0"
+description = "Data declarations as code: open standards tied together by typed references and checked in CI."
+authors = [{ name = "Data to Value" }]
+keywords = ["data-contracts", "data-governance", "data-catalog", "ci"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Programming Language :: Python :: 3.12",
+]
+readme = "README.md"
+license = "MIT AND Apache-2.0"
+license-files = ["LICENSE", "src/stringline/data/vendor/LICENSE-APACHE-2.0", "src/stringline/data/vendor/NOTICE-OSSIE"]
+requires-python = ">=3.12"
+dependencies = ["pyyaml==6.0.5", "jsonschema==4.26.0", "rfc3339-validator==0.1.4", "regress==2026.9.1"]
+
+[project.urls]
+Homepage = "https://stringline.org"
+Documentation = "https://stringline.org/docs/"
+Repository = "https://github.com/datatovalue/stringline"
+Issues = "https://github.com/datatovalue/stringline/issues"
+Changelog = "https://stringline.org/docs/changelog/"
+
+[project.scripts]
+stringline = "stringline.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src/stringline"]

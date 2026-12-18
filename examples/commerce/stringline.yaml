@@ -1,0 +1,7 @@
+# Stringline release (major.minor) this estate is checked with.
+stringline: "0.1"
+# GitHub organization handle: CODEOWNERS teams @acme/<group>, x-acme-owner, Ossie vendor acme, Cedar Acme::,
+# CloudEvents com.acme.<event>.
+org: acme
+# No external producer releases in the single-tree example.
+external: {}

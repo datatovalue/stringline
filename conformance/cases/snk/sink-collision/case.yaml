@@ -1,0 +1,10 @@
+description: Two events cannot collide after name transformation.
+base: commerce
+files:
+  events/shipping/order.completed.v1.schema.yaml:
+    from: order.completed.v1.schema.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SNK-011
+    path: sinks/segment_spec.yaml

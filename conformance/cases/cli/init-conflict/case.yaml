@@ -1,0 +1,12 @@
+description: Init writes nothing when a directory stands where the template needs a file.
+base: empty
+command: init --org acme .
+files:
+  stringline.yaml/nested: "x\n"
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-CLI-001, path: null, contains: nothing written}
+  files:
+    AGENTS.md: null
+    Makefile: null

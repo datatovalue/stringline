@@ -1,0 +1,11 @@
+description: Every copied target must exist in the landing dataset.
+base: commerce
+files:
+  contracts/commerce/orders.odcs.yaml:
+    from: orders.odcs.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SNK-018
+    path: sinks/bigquery.yaml
+    field: mappings[0].fields[4]

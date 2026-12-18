@@ -1,0 +1,32 @@
+description: Identifying role bindings are verified across every relationship listed in identify_by.
+base: commerce
+files:
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - name: Pair
+        type: EntityType
+        identify_by: [first, second]
+        relationships:
+          - {name: first, verbalizes: ["{Pair} has {String}"], roles: [{concept: String}]}
+          - {name: second, verbalizes: ["{Pair} has {Code}"], roles: [{concept: Code}]}
+      - {name: Code, type: ValueType}
+  semantic/billing.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: billing
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - name: Pair
+        type: EntityType
+        annotations: {x-acme-concept: concept:shop/pair}
+        identify_by: [first, second]
+        relationships:
+          - {name: first, verbalizes: ["{Pair} has {String}"], roles: [{concept: String}]}
+          - {name: second, verbalizes: ["{Pair} has {Code}"], roles: [{concept: Code}]}
+      - {name: Code, type: ValueType}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/billing.ontology.yaml, field: 'concepts[0].relationships', contains: Code}

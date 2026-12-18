@@ -1,0 +1,14 @@
+description: A lock cannot be a symlink.
+base: empty
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@1111111111111111111111111111111111111111
+    uses: [{dataset: dataset:commerce/orders}]
+  stringline.lock.json:
+    symlink: other.json
+expect:
+  exit: 2
+  diagnostics:
+  - code: SL-LOCK-007
+    path: stringline.lock.json

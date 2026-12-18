@@ -1,0 +1,27 @@
+description: Without an ontology a page defines a concept and records its owner.
+base: commerce
+command: index
+layers:
+- context
+files:
+  context/shop/order.md: |
+    ---
+    type: Business Concept
+    title: Order
+    x-acme-owner: group:default/commerce
+    ---
+    A confirmed purchase.
+expect:
+  exit: 0
+  diagnostics: []
+  json_subset:
+    definitions:
+      concept:shop/order:
+        definitions:
+        - context/shop/order.md
+        referenced_by: []
+      group:default/commerce:
+        definitions:
+        - org/catalog-info.yaml
+        referenced_by:
+        - context/shop/order.md:x-acme-owner

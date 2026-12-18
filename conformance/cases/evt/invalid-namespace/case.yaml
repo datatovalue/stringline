@@ -1,0 +1,19 @@
+description: An event in a directory that is not a valid namespace fails SL-EVT-004.
+base: commerce
+files:
+  events/Bad_NS/item.created.v1.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: Bad_NS.item.created
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    type: object
+    properties: {item_id: {type: string}}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-REF-001, path: events/Bad_NS/item.created.v1.schema.yaml}
+    - {code: SL-EVT-004, path: events/Bad_NS/item.created.v1.schema.yaml}

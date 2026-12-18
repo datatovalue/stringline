@@ -1,0 +1,18 @@
+description: Introducing an enum restricts previously accepted values.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    properties:
+      value: {type: string}
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    properties:
+      value: {type: string, enum: [a]}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-001, path: events/commerce/order.placed.v2.schema.yaml, field: '/properties/value', contains: 'introduced enum'}

@@ -1,0 +1,13 @@
+version: 0.3.0.dev0
+name: commerce
+ontology_ref: {name: commerce, iri: ./commerce.ontology.yaml}
+semantic_model_ref: {name: commerce, iri: ./commerce.ossie.yaml}
+concept_mappings:
+  - concept: Order
+    object_mappings: [{expression: orders.order_id}]
+    link_mappings:
+      - object_mapping: {expression: orders.order_id}
+        children:
+          - {relationship: status, object_mapping: {concept: OrderStatus, expression: orders.status}}
+          - {relationship: placed_at, object_mapping: {concept: DateTime, expression: orders.placed_at}}
+          - {relationship: net, object_mapping: {concept: AmountMinor, expression: orders.net_minor}}

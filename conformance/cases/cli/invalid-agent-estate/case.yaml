@@ -1,0 +1,7 @@
+description: An agent estate argument must name an owner and repository.
+base: minimal
+command: agents install --check --repo . --estate invalid
+expect:
+  exit: 2
+  diagnostics:
+    - {code: SL-CLI-001, path: null, contains: 'OWNER/REPO'}

@@ -1,0 +1,16 @@
+description: Each group ID must have a single definition.
+base: minimal
+files:
+  org/catalog-info.yaml: |
+    kind: Group
+    metadata: {namespace: default, name: team}
+    spec: {}
+    ---
+    kind: Group
+    metadata: {namespace: default, name: team}
+    spec: {}
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-REF-005
+    path: org/catalog-info.yaml

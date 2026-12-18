@@ -1,0 +1,15 @@
+description: The otel namespace is reserved.
+base: commerce
+files:
+  events/otel/order.placed.v1.schema.yaml: |
+    title: otel.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-005
+    path: events/otel/order.placed.v1.schema.yaml

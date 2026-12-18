@@ -1,0 +1,12 @@
+description: A 63-character derived ID passes.
+base: minimal
+files:
+  org/catalog-info.yaml: |
+    kind: Group
+    metadata:
+      namespace: default
+      name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    spec: {}
+expect:
+  exit: 0
+  diagnostics: []

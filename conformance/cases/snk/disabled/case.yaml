@@ -1,0 +1,12 @@
+description: A disabled sink retains its own diagnostic as a warning.
+base: commerce
+files:
+  sinks/posthog.yaml: |
+    sink: posthog
+    enabled: false
+    events: all
+    name_transform: explicit
+expect:
+  exit: 0
+  diagnostics:
+    - {code: SL-SNK-009, path: sinks/posthog.yaml, severity: warning}

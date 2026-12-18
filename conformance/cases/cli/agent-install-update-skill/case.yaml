@@ -1,0 +1,19 @@
+description: Rerunning agents install replaces outdated repository skill files in place.
+base: empty
+command: agents install --repo .
+files:
+  .agents/skills/stringline/SKILL.md: "stale skill\n"
+  .claude/skills/stringline/SKILL.md: "stale skill\n"
+expect:
+  exit: 0
+  diagnostics: []
+  stdout_contains:
+    - "agents: wrote .agents/skills/stringline/SKILL.md"
+    - "agents: wrote .claude/skills/stringline/SKILL.md"
+  files:
+    .agents/skills/stringline/SKILL.md:
+      contains: ["name: stringline"]
+      absent: ["stale skill"]
+    .claude/skills/stringline/SKILL.md:
+      contains: ["name: stringline"]
+      absent: ["stale skill"]

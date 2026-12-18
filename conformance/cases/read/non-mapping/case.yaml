@@ -1,0 +1,10 @@
+description: A catalog document must be a mapping.
+base: minimal
+files:
+  org/catalog-info.yaml: '[]'
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-READ-006
+    path: org/catalog-info.yaml
+    field: doc[1]

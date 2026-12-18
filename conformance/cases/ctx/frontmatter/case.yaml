@@ -1,0 +1,10 @@
+description: A context page must have frontmatter.
+base: commerce
+files:
+  context/commerce/order.md: |
+    # Order
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-CTX-001
+    path: context/commerce/order.md

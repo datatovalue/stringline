@@ -1,0 +1,9 @@
+description: An active major keeps its historical fixtures.
+base: commerce
+files:
+  events/fixtures/commerce/order.placed.v1/basic.json: null
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-004
+    path: events/fixtures/commerce/order.placed.v1/basic.json

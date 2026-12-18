@@ -1,0 +1,24 @@
+description: An enabled flag must be boolean.
+base: commerce
+files:
+  sinks/crm.yaml: |
+    sink: crm
+    enabled: perhaps
+    mappings:
+      - dataset: dataset:commerce/orders
+        name: order
+        fields:
+          - [order_id, columns.external_id]
+          - [customer_id, columns.contact_id]
+          - [currency, columns.currency]
+          - [net_minor, columns.amount_minor]
+          - [placed_at, columns.closed_at]
+        payload_schema: sinks/schemas/crm.order.schema.yaml
+        fixtures: [sinks/fixtures/crm/order.basic]
+        notes: amount = net_minor in major units
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-READ-005
+    path: sinks/crm.yaml
+    field: enabled

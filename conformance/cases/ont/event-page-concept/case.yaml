@@ -1,0 +1,26 @@
+description: An event may reference a concept defined only by a context page without an ontology.
+base: commerce
+files:
+  context/shop/widget.md: |
+    ---
+    type: Business Concept
+    title: Widget
+    x-acme-owner: group:default/commerce
+    ---
+    A standalone concept page.
+  events/shop/widget.created.v1.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: shop.widget.created
+    type: object
+    x-event:
+      category: domain
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:shop/widget
+      status: active
+    properties:
+      widget_id: {type: string}
+expect:
+  exit: 0
+  diagnostics: []
+  absent: [SL-ONT-007]

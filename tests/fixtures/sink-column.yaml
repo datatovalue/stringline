@@ -1,0 +1,3 @@
+file: contracts/commerce/orders.odcs.yaml
+replace: ["      - {name: currency, logicalType: string, physicalType: STRING, required: true,\n         customProperties: [{property: personalData, value: none, vendor: acme}]}\n", ""]
+expect: "sinks/crm.yaml:mappings[0].fields[2]: crm mapping 'order' reads column 'currency', which dataset:commerce/orders does not declare"

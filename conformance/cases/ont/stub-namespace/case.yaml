@@ -1,0 +1,11 @@
+description: A stub cannot reference a concept in its own namespace.
+base: commerce
+files:
+  semantic/commerce.ontology.yaml:
+    from: commerce.ontology.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-ONT-005
+    path: semantic/commerce.ontology.yaml
+    field: concepts[4].annotations.x-acme-concept

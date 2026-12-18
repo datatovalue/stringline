@@ -1,0 +1,31 @@
+description: Estate index contains only the declared definitions and exact references.
+base: minimal
+command: index
+files:
+  org/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+  context/shop/order.md: |
+    ---
+    type: Business Concept
+    title: Order
+    x-acme-owner: group:default/ops
+    ---
+    An order.
+expect:
+  exit: 0
+  diagnostics: []
+  json_exact:
+    definitions:
+      concept:shop/order:
+        definitions:
+          - context/shop/order.md
+        referenced_by: []
+      group:default/ops:
+        definitions:
+          - org/catalog-info.yaml
+        referenced_by:
+          - context/shop/order.md:x-acme-owner
+    diagnostics: []

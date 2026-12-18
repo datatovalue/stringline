@@ -1,0 +1,14 @@
+description: Agents install refuses a symlinked skill target before writing any other file.
+base: empty
+command: agents install --repo .
+files:
+  outside.md: "keep\n"
+  .claude/skills/stringline/SKILL.md: {symlink: ../../../outside.md}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-CLI-001, path: null, contains: install writes real files only}
+  files:
+    outside.md: "keep\n"
+    AGENTS.md: null
+    .agents/skills/stringline/SKILL.md: null

@@ -1,0 +1,10 @@
+description: A 39-character organization handle passes.
+base: minimal
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    org: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    external: {}
+expect:
+  exit: 0
+  diagnostics: []

@@ -1,0 +1,42 @@
+description: A copied event schema must match its locked digest.
+base: empty
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@1111111111111111111111111111111111111111
+    uses: [{event: event:commerce/order.placed, major: 1}]
+  stringline.lock.json: |
+    {
+      "external": {
+        "estate": {
+          "committed": "2026-01-01T00:00:00+00:00",
+          "definitions": {
+            "event:commerce/order.placed": {
+              "majors": {
+                "1": {
+                  "file": "events/commerce/order.placed.v1.schema.yaml",
+                  "owner": "group:default/commerce",
+                  "producer": "component:commerce/checkout",
+                  "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                  "status": "active",
+                  "title": "commerce.order.placed"
+                }
+              }
+            }
+          },
+          "org": "acme",
+          "path": ".",
+          "repo": "acme/estate",
+          "rev": "1111111111111111111111111111111111111111",
+          "sinks": [],
+          "stringline": "0.1"
+        }
+      },
+      "format": 2
+    }
+  stringline/events/commerce/order.placed.v1.schema.json: 'false'
+expect:
+  exit: 2
+  diagnostics:
+  - code: SL-LOCK-006
+    path: stringline/events/commerce/order.placed.v1.schema.json

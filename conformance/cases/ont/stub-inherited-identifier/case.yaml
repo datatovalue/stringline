@@ -1,0 +1,32 @@
+description: A subtype stub leaves the inherited identifier on its supertype.
+base: commerce
+files:
+  semantic/crm.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: crm
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - name: Customer
+        type: EntityType
+        identify_by: [email]
+        relationships: [{name: email, roles: [{concept: String}], multiplicity: OneToOne, verbalizes: ["{Customer} has email {String}"]}]
+      - {name: Member, type: EntityType, extends: [Customer]}
+  semantic/billing.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: billing
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - name: Customer
+        type: EntityType
+        annotations: {x-acme-concept: concept:crm/customer}
+        identify_by: [email]
+        relationships: [{name: email, roles: [{concept: String}], multiplicity: OneToOne, verbalizes: ["{Customer} has email {String}"]}]
+      - name: Member
+        type: EntityType
+        extends: [Customer]
+        annotations: {x-acme-concept: concept:crm/member}
+        identify_by: [email]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/billing.ontology.yaml, field: 'concepts[1].identify_by', contains: 'inherited through extends'}

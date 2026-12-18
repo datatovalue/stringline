@@ -1,0 +1,12 @@
+description: Init omits .gitkeep in directories that already exist while adding it to newly created ones.
+base: empty
+command: init --org acme .
+files:
+  events/existing.txt: "keep\n"
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    events/existing.txt: "keep\n"
+    events/.gitkeep: null
+    contracts/.gitkeep: ""

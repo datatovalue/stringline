@@ -1,0 +1,38 @@
+description: Sync accepts a pinned estate targeting another Stringline release.
+base: empty
+estate:
+  stringline.yaml: |
+    stringline: "9.9"
+    org: acme
+    external: {}
+command: sync --check
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@@ESTATE_REV@
+    component: component:commerce/checkout
+  stringline.lock.json: |
+    {
+      "external": {
+        "estate": {
+          "committed": "2026-01-01T01:00:00+01:00",
+          "definitions": {
+            "component:commerce/checkout": {
+              "file": "services/commerce.checkout/catalog-info.yaml",
+              "owner": "group:default/commerce",
+              "status": "production"
+            }
+          },
+          "org": "acme",
+          "path": ".",
+          "repo": "acme/estate",
+          "rev": "@ESTATE_REV@",
+          "sinks": [],
+          "stringline": "9.9"
+        }
+      },
+      "format": 2
+    }
+expect:
+  exit: 0
+  diagnostics: []

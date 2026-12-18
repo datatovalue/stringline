@@ -1,0 +1,8 @@
+description: An annotation edit is compatible without review.
+base: commerce
+files:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: order.placed.v1.schema.yaml
+expect:
+  exit: 0
+  diagnostics: []

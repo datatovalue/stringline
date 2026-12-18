@@ -1,0 +1,30 @@
+description: Setting unique_after_mapping to false permits sink name collisions.
+base: commerce
+files:
+  sinks/segment_spec.yaml: null
+  events/commerce/a.b.placed.v1.schema.yaml: |
+    title: commerce.a.b.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+  events/commerce/a_b.placed.v1.schema.yaml: |
+    title: commerce.a_b.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+  sinks/warehouse.yaml: |
+    sink: warehouse
+    enabled: true
+    name_transform: snake
+    constraints:
+      unique_after_mapping: false
+    events:
+      - event:commerce/a.b.placed
+      - event:commerce/a_b.placed
+expect:
+  exit: 0
+  diagnostics: []

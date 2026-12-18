@@ -1,0 +1,20 @@
+description: A declared dataset has a Cedar entity even before columns are listed.
+base: minimal
+command: index --cedar
+files:
+  contracts/shop/orders.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    domain: shop
+    name: orders
+    id: dataset:shop/orders
+    status: active
+    schema: [{name: orders, properties: []}]
+expect:
+  exit: 0
+  diagnostics: []
+  json_exact:
+    - uid: {type: "Acme::Dataset", id: "dataset:shop/orders"}
+      attrs: {}
+      parents: []

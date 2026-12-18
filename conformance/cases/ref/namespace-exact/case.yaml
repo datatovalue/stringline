@@ -1,0 +1,17 @@
+description: A 31-character namespace is accepted at the namespace length limit.
+base: minimal
+files:
+  CODEOWNERS: "/org/catalog-info.yaml @acme/ops\n"
+  org/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+    ---
+    apiVersion: backstage.io/v1alpha1
+    kind: Domain
+    metadata: {namespace: a123456789012345678901234567890, name: shop}
+    spec: {owner: group:default/ops}
+expect:
+  exit: 0
+  diagnostics: []

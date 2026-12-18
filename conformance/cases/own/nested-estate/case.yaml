@@ -1,0 +1,24 @@
+description: A nested estate resolves root CODEOWNERS rules relative to the repository.
+base: empty
+command: check hubs/data
+files:
+  CODEOWNERS: |
+    * @acme/other
+    /hubs/data/org/ @acme/ops
+  hubs/data/stringline.yaml: |
+    stringline: "0.1"
+    org: acme
+    external: {}
+  hubs/data/org/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+    ---
+    apiVersion: backstage.io/v1alpha1
+    kind: Domain
+    metadata: {namespace: default, name: shop}
+    spec: {owner: group:default/ops}
+expect:
+  exit: 0
+  diagnostics: []

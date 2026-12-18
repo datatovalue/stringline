@@ -1,0 +1,18 @@
+description: A concept name whose snake_case ID is 64 characters fails SL-ONT-003.
+base: minimal
+files:
+  org/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/ops}
+    concepts:
+      - {name: AaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaBbbb, type: EntityType}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-003, path: semantic/shop.ontology.yaml, field: 'concepts[0].name'}

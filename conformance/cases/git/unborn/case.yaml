@@ -1,0 +1,10 @@
+description: An unborn repository skips evolution with a note.
+base: minimal
+unborn: true
+files: {}
+expect:
+  exit: 0
+  diagnostics:
+  - code: SL-GIT-001
+    path: null
+    severity: note

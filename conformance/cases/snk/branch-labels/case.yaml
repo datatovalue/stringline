@@ -1,0 +1,33 @@
+description: A nested alternative can carry a stronger label than its unlabelled siblings.
+base: commerce
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    properties:
+      buyer:
+        anyOf:
+          - {type: 'null'}
+          - oneOf: [{type: string, x-personal-data: direct}, {type: integer}]
+  sinks/audit.yaml: |
+    sink: audit
+    enabled: true
+    name_transform: explicit
+    mappings:
+      - event: event:commerce/order.placed
+        major: 2
+        name: orders
+        lands_in: dataset:commerce/orders
+        fields: [[buyer, customer_id]]
+        payload_schema: sinks/schemas/audit.schema.yaml
+        fixtures: [sinks/fixtures/audit/basic]
+  sinks/schemas/audit.schema.yaml: |
+    type: object
+  sinks/fixtures/audit/basic/input.json: |
+    {"buyer": "sample"}
+  sinks/fixtures/audit/basic/expected.json: |
+    {"customer_id": "sample"}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-SNK-019, path: sinks/audit.yaml, field: 'mappings[0].fields[0]', contains: 'labelled direct'}

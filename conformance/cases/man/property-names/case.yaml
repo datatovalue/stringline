@@ -1,0 +1,13 @@
+description: Property naming mode must be snake or any.
+base: minimal
+files:
+  stringline.yaml: |-
+    stringline: "0.1"
+    org: acme
+    external: {}
+    property_names: camel
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-MAN-010
+    path: stringline.yaml

@@ -1,0 +1,26 @@
+description: Lowering a column label needs review.
+base: commerce
+history:
+  contracts/commerce/customers.odcs.yaml: |
+    id: dataset:commerce/customers
+    domain: commerce
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: customer_id
+            customProperties: [{property: personalData, value: direct}]
+files:
+  contracts/commerce/customers.odcs.yaml: |
+    id: dataset:commerce/customers
+    domain: commerce
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: customer_id
+            customProperties: [{property: personalData, value: indirect}]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-010, path: contracts/commerce/customers.odcs.yaml, field: 'schema[0].properties[0]', contains: lowered personalData}

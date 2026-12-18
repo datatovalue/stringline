@@ -1,0 +1,9 @@
+description: A missing estate directory fails cleanly.
+base: empty
+command: check missing
+files: {}
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-CLI-001
+    path: null

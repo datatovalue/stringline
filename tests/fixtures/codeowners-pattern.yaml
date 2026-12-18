@@ -1,0 +1,7 @@
+file: CODEOWNERS
+replace:
+  - '/org/catalog-info.yaml @acme/commerce'
+  - |-
+    /org/*.yaml @acme/analytics
+    /org/catalog-info.yaml @acme/commerce
+expect: 'CODEOWNERS: unsupported pattern /org/*.yaml'

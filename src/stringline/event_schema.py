@@ -1,0 +1,467 @@
+"""Resolve event schemas, validate payloads against them and compare two versions of a schema."""
+import copy
+from importlib.resources import files
+import json
+import os
+from pathlib import Path
+import posixpath
+import re
+
+from jsonschema import Draft7Validator, Draft202012Validator, SchemaError, ValidationError, validators
+# jsonschema takes its reference registry from referencing, one of its own dependencies.
+from referencing import Registry
+import regress
+import yaml
+
+from .diagnostics import EstateLoader, Invalid, reason, yaml_problem
+
+MAPS = ("properties", "patternProperties", "dependentSchemas", "$defs", "dependencies")
+SINGLES = ("items", "additionalProperties", "contains", "propertyNames", "not",
+           "if", "then", "else", "unevaluatedProperties", "unevaluatedItems", "contentSchema")
+ARRAYS = ("allOf", "anyOf", "oneOf", "prefixItems")
+MINIMUMS = ("minimum", "exclusiveMinimum", "minLength", "minItems", "minProperties", "minContains")
+MAXIMUMS = ("maximum", "exclusiveMaximum", "maxLength", "maxItems", "maxProperties", "maxContains")
+
+
+LABELS = ("none", "indirect", "direct")
+
+
+def lowered(before, after):
+    """Whether two assessed personal-data labels record a downgrade."""
+    return before in LABELS and after in LABELS and LABELS.index(after) < LABELS.index(before)
+
+
+SHARED, SHARED_DIR = Path("events/_shared.schema.yaml"), Path("events/_shared")
+# The other ways JSON Schema names or finds a schema; see "JSON Schema subset" in docs/reference.md.
+UNSUPPORTED = ("$dynamicRef", "$dynamicAnchor", "$anchor", "$recursiveRef", "definitions")
+PLAIN = "[A-Za-z0-9_.-]+"
+# A relative path in plain segments, then #/$defs/<name>, or either alone; no escapes, query or absolute path.
+REF = re.compile(f"((?:{PLAIN}/)*{PLAIN})?(?:#/\\$defs/({PLAIN}))?")
+
+
+def shared(target):
+    """Whether a schema may reference target besides its own file: not a hidden file, which no check reads."""
+    return target == SHARED or (target.parent == SHARED_DIR and target.name.endswith(".schema.yaml")
+                                and not target.name.startswith("."))
+
+
+def stray(path, root):
+    """Where path leads through links when that is no shared schema in the estate at root: its path there, or "a file
+    outside the estate"; None for a shared schema, and for a missing file or a link loop, which reading reports."""
+    try:
+        real = Path(os.path.realpath(path, strict=True))
+    except OSError:
+        return None
+    inside = real.relative_to(root) if real.is_relative_to(root) else None
+    return None if inside and shared(inside) else inside or "a file outside the estate"
+
+
+def inert(key):
+    """Whether a keyword beside a $ref asserts nothing, so that resolved() merges the two into one schema: an x-
+    keyword, such as x-personal-data, or one of four annotations. Exports and the event comparison rest on this set."""
+    return str(key).startswith("x-") or key in ("description", "title", "$comment", "examples")
+
+
+def resolved(path, read, label="", on_disk=True, visit=None, merges=inert):
+    """Inline the references in the schema at path; label marks the files of another revision in errors, and visit,
+    if given, is called with (file, JSON Pointer, schema as written) for each schema object that applies to path's
+    instances. Definitions under a shared file's $defs apply only where a reference selects them, so a reference to
+    the whole file checks them but does not visit them. merges tells which keywords beside a $ref merge into the
+    schema it names, the keyword beside it winning; beside any other keyword the two stand apart, in an allOf.
+
+    Each file is checked as written, from its own root, so every diagnostic points into its source. A $ref is
+    #/$defs/<name> in its own file, or a shared schema by relative path, whole or at #/$defs/<name>; on disk, the
+    file that path reaches through links must be a shared schema in the estate too. Any other reference, $id or
+    $schema below the root and the keywords in UNSUPPORTED are SL-EVT-012 at their JSON Pointer.
+    """
+    root = Path(os.path.realpath("."))
+
+    def load(file, source=None, ref=None, at=None):
+        """Parse file; a file that a reference names and that cannot be read is reported against the reference."""
+        try:
+            text = read(file)
+        except (OSError, UnicodeDecodeError) as error:
+            if source is None:
+                raise
+            problem = ("no file" if isinstance(error, FileNotFoundError) else reason(error)
+                       if isinstance(error, UnicodeError) else f"cannot read ({reason(error)})")
+            raise Invalid(f"$ref {ref}: {problem} at {file}", f"{source}{label}", "SL-EVT-011", at) from None
+        try:
+            # A schema is JSON, which has no date type.
+            return yaml.load(text, Loader=EstateLoader)
+        except yaml.YAMLError as error:
+            raise Invalid(yaml_problem(error), f"{file}{label}", "SL-READ-001") from None
+
+    def follow(schema, file, where, seen, visiting=True):
+        """Resolve schema, which stands at the JSON Pointer where in file; visiting is False below an unselected
+        shared definition."""
+        if isinstance(schema, bool):
+            return schema
+        if not isinstance(schema, dict):
+            raise Invalid("a schema must be a mapping or a boolean", f"{file}{label}", "SL-EVT-002", where or None)
+        if visit and visiting:
+            visit(file, where, schema)
+
+        def unsupported(form, keyword):
+            return Invalid(f"{form} is not supported in Stringline estates; use $defs in this file or events/_shared/",
+                           f"{file}{label}", "SL-EVT-012", f"{where}/{keyword}")
+
+        for keyword in UNSUPPORTED:
+            if keyword in schema:
+                raise unsupported(keyword, keyword)
+        for keyword in ("$id", "$schema"):
+            if keyword in schema and where:
+                raise unsupported(f"{keyword} below the root", keyword)
+        raw, at = schema.get("$ref"), f"{where}/$ref"
+        if "$ref" in schema:
+            match = REF.fullmatch(raw) if isinstance(raw, str) else None
+            relative, name = match.groups() if match else (None, None)
+            target = Path(posixpath.normpath(file.parent / relative)) if relative else file
+            if not (relative or name) or relative and not shared(target):
+                raise unsupported(f"$ref {raw}", "$ref")
+            landing = relative and on_disk and stray(target, root)
+            if landing:
+                raise unsupported(f"$ref {raw} through a link to {landing}", "$ref")
+        # This schema's own positions first, so each pointer names the source as written.
+        output = {key: value for key, value in schema.items() if key != "$ref"}
+        # Sorted, so a schema with several problems reports the same one on every run.
+        for key in sorted(output.keys() & set(MAPS)):
+            # dependencies also maps a property to the names it requires, which are data.
+            inside = visiting and not (key == "$defs" and file != path)
+            output[key] = {n: v if key == "dependencies" and isinstance(v, list) else
+                           follow(v, file, f"{where}/{key}/{escaped(n)}", seen, inside) for n, v in output[key].items()}
+        for key in sorted(output.keys() & set(SINGLES)):
+            output[key] = follow(output[key], file, f"{where}/{key}", seen, visiting)
+        for key in sorted(output.keys() & set(ARRAYS)):
+            output[key] = [follow(v, file, f"{where}/{key}/{i}", seen, visiting) for i, v in enumerate(output[key])]
+        if "$ref" not in schema:
+            return output
+
+        def bad(problem):
+            return Invalid(f"$ref {raw}: {problem}", f"{file}{label}", "SL-EVT-011", at)
+
+        key = target, name
+        if key in seen:
+            raise bad("cyclic schema reference")
+        node = load(target, file, raw, at)
+        if name:
+            try:
+                node = node["$defs"][name]
+            except (KeyError, TypeError):
+                raise bad(f"{target} has nothing at /$defs/{name}") from None
+        # The referenced schema is checked where it stands in its own file.
+        node = follow(node, target, f"/$defs/{name}" if name else "", seen | {key}, visiting)
+        if not name and isinstance(node, dict):
+            # They describe the shared file, not the place it is inlined; a nested $schema would switch validators.
+            node = {k: v for k, v in node.items() if k not in ("$id", "$schema")}
+        if isinstance(node, bool) or not all(merges(key) for key in output):
+            output["allOf"] = [node, *output.get("allOf", [])]
+        else:
+            output = node | output
+        return output
+
+    return follow(load(path), path, "", set())
+
+
+def written(path, read):
+    """The schema at path as written, its references not followed, after resolved() has read it.
+
+    Checked against the metaschema, a $ref is a string, so its errors point into this file alone.
+    """
+    return yaml.load(read(path), Loader=EstateLoader)
+
+
+def escaped(key):
+    """key as one JSON Pointer segment."""
+    return str(key).replace("~", "~0").replace("/", "~1")
+
+
+def segments(source):
+    """The property names a field source walks: those of a JSON Pointer if it starts with /, else the one it names."""
+    return [part.replace("~1", "/").replace("~0", "~") for part in source[1:].split("/")] if source.startswith("/") else [source]
+
+
+def branches(schema, through):
+    """schema and, at any depth, the schemas its through keywords list: those that describe the same instance."""
+    yield schema
+    if isinstance(schema, dict):
+        for keyword in through:
+            for branch in schema.get(keyword, []):
+                yield from branches(branch, through)
+
+
+def schemas_at(schema, names, through=("allOf",)):
+    """The schemas a resolved schema gives the property at names, a path of property names; [] if it declares none.
+    A property counts where properties declares it, also inside the through keywords: allOf is where resolved() puts
+    a $ref that stands beside other keywords."""
+    nodes = list(branches(schema, through))
+    for name in names:
+        nodes = [found for node in nodes if isinstance(node, dict) and name in node.get("properties", {})
+                 for found in branches(node["properties"][name], through)]
+    return nodes
+
+
+def names_in(schema):
+    """Every mapping key at any depth of a schema, and every name a required list holds: all the text of it that a
+    change compatibility() reports may quote, as a property name, a required name or a keyword."""
+    if isinstance(schema, dict):
+        for key, value in schema.items():
+            yield str(key)
+            if key == "required" and isinstance(value, list):
+                yield from (name for name in value if isinstance(name, str))
+            yield from names_in(value)
+    elif isinstance(schema, list):
+        for value in schema:
+            yield from names_in(value)
+
+
+def cleaned(schema, root=True):
+    """A resolved schema without the root x-event and without examples where a schema stands; values stay as written."""
+    if not isinstance(schema, dict):
+        return schema
+    output = {key: value for key, value in schema.items() if key != "examples" and not (root and key == "x-event")}
+    for key in output.keys() & set(MAPS):
+        output[key] = {n: v if key == "dependencies" and isinstance(v, list) else cleaned(v, False)
+                       for n, v in output[key].items()}
+    for key in output.keys() & set(SINGLES):
+        output[key] = cleaned(output[key], False)
+    for key in output.keys() & set(ARRAYS):
+        output[key] = [cleaned(v, False) for v in output[key]]
+    return output
+
+
+ANNOTATIONS = {"$id", "$schema", "$defs", "$comment", "title", "description", "examples",
+               "default", "deprecated", "readOnly", "writeOnly"}
+
+
+def annotation(key):
+    """Whether a keyword is an annotation, including x- keywords."""
+    return key in ANNOTATIONS or str(key).startswith("x-")
+
+
+def asserted(schema):
+    """A resolved schema without annotations on each schema compatibility() walks.
+    A keyword it compares whole stays whole, and so does a boolean schema: true is not {} as written."""
+    if not isinstance(schema, dict):
+        return schema
+    output = {key: value for key, value in schema.items() if not annotation(key)}
+    if "properties" in output:
+        output["properties"] = {name: asserted(value) for name, value in output["properties"].items()}
+    for key in output.keys() & {"items", "additionalProperties"}:
+        output[key] = asserted(output[key])
+    return output
+
+
+def enum_key(value):
+    """A hashable key for JSON equality: booleans differ from numbers, and 1 equals 1.0."""
+    if isinstance(value, dict):
+        return (dict, frozenset((key, enum_key(item)) for key, item in value.items()))
+    if isinstance(value, list):
+        return (list, tuple(enum_key(item) for item in value))
+    if isinstance(value, bool):
+        return (bool, value)
+    return value
+
+
+def compatibility(old, new, where, report, reviewed):
+    """Report what breaks payloads valid under old; consumer-visible loosening needs the review label.
+
+    where is the schema pointer, "" at the root; report(where, message, review=False) gets each change.
+    """
+    def review(change):
+        if not reviewed:
+            report(where, f"{change} requires schema-change-reviewed", True)
+
+    before = old.get("x-personal-data", "none") if isinstance(old, dict) else "none"
+    after = new.get("x-personal-data", "none") if isinstance(new, dict) else "none"
+    if lowered(before, after):
+        review(f"lowered x-personal-data ({before} -> {after})")
+
+    if old is False:
+        if new is not False:
+            review("loosened from false")
+        return
+    if new is True:
+        if old is not True and any(not annotation(key) for key in old):
+            review("loosened to true")
+        return
+    if new is False:
+        report(where, "tightened to false")
+        return
+    if old is True:
+        old = {}
+    before, after = old.get("type"), new.get("type")
+    if after is not None and before != after:
+        types = [set(value if isinstance(value, list) else [value]) for value in (before, after)]
+        # A number type also admits integers.
+        admitted = types[1] | ({"integer"} if "number" in types[1] else set())
+        if before is None or not types[0] <= admitted:
+            report(where, "changed or narrowed type")
+        elif types[0] != types[1]:
+            review(f"widened type ({json.dumps(before)} -> {json.dumps(after)})")
+    elif after is None and before is not None:
+        review("removed type")
+    prior, current = old.get("properties", {}), new.get("properties", {})
+    required = set(new.get("required", [])) - set(old.get("required", []))
+    if required:
+        report(where, f"new required properties: {', '.join(sorted(required))}")
+    # A removed property is reported as such below.
+    optional = set(old.get("required", [])) - set(new.get("required", [])) - (prior.keys() - current.keys())
+    if optional:
+        review(f"no longer required: {', '.join(sorted(optional))}")
+    before, after = old.get("enum"), new.get("enum")
+    if after is not None:
+        a, b = [{enum_key(v) for v in values or []} for values in (before, after)]
+        if before is None or a - b:
+            report(where, "removed enum values or introduced enum")
+        if before is not None and b - a and not reviewed:
+            report(where, "added enum values require schema-change-reviewed", True)
+    elif before is not None:
+        review("removed enum")
+    for key in MINIMUMS + MAXIMUMS:
+        # A bound in neither schema changes only with contains, which is compared below.
+        if key not in old and key not in new:
+            continue
+        before, after = bound(old, key), bound(new, key)
+        if (key in MINIMUMS and after > before) or (key in MAXIMUMS and after < before):
+            report(where, f"tightened {key} ({before} -> {after})")
+        elif after != before:
+            review(f"removed {key}" if key not in new else f"loosened {key} ({before} -> {after})")
+    for name in sorted(prior.keys() - current.keys()):
+        report(where, f"removed property {name}")
+    if not reviewed and old.get("additionalProperties", True) is not False:
+        for name in sorted(current.keys() - prior.keys()):
+            report(where, f"property {name} added to an open object requires schema-change-reviewed", True)
+    for name in sorted(prior.keys() & current.keys()):
+        compatibility(prior[name], current[name], f"{where}/properties/{escaped(name)}", report, reviewed)
+    for key in ("items", "additionalProperties"):
+        if key in old and key not in new and narrows(key, new):
+            report(where, f"removed {key}; compatibility is not established")
+        elif key in old or key in new:
+            compatibility(old.get(key, True), new.get(key, True), f"{where}/{key}", report, reviewed)
+    checked = set(MINIMUMS + MAXIMUMS) | {"type", "required", "enum", "properties", "items", "additionalProperties"}
+    for keyword in sorted((old.keys() | new.keys()) - checked - ANNOTATIONS):
+        if keyword.startswith("x-"):
+            continue
+        if keyword not in new and not narrows(keyword, new):
+            # format, pattern, const and the other assertions only accept more once removed.
+            review(f"removed {keyword}")
+        elif keyword not in new:
+            report(where, f"removed {keyword}; compatibility is not established")
+        elif keyword not in old or not same(old[keyword], new[keyword]):
+            report(where, f"changed {keyword}; compatibility is not established")
+
+
+def bound(schema, key):
+    """The value of a minimum or maximum keyword in schema, with its default when omitted."""
+    # Beside contains, an omitted minContains is 1.
+    default = 1 if key == "minContains" and "contains" in schema else float("-inf") if key in MINIMUMS else float("inf")
+    return schema.get(key, default)
+
+
+def same(a, b):
+    """JSON equality as JSON Schema's const applies it: a boolean is no number and 1 equals 1.0, at any depth."""
+    return Draft202012Validator({"const": a}).is_valid(b)
+
+
+def narrows(keyword, schema):
+    """Whether removing keyword can make another keyword of schema apply to more of a payload."""
+    siblings = {"prefixItems": ("items",), "patternProperties": ("additionalProperties",)}.get(keyword, ())
+    return any(key in schema for key in (*siblings, "unevaluatedItems", "unevaluatedProperties"))
+
+
+# String patterns are ECMAScript regular expressions, as in check-jsonschema: Python's \w matches é, ECMAScript's does not.
+# Object keys keep jsonschema's Python matching, so patternProperties, additionalProperties and
+# unevaluatedProperties agree on which keys a pattern matches.
+def ecmascript(pattern):
+    return regress.Regex(pattern, flags="u")
+
+
+def pattern_keyword(validator, pattern, instance, schema):
+    if validator.is_type(instance, "string") and not ecmascript(pattern).find(instance):
+        yield ValidationError(f"{instance!r} does not match {pattern!r}")
+
+
+def regex_errors(schema, where=""):
+    """Yield (schema pointer, message) for the patterns in schema that do not compile: strings as ECMAScript, keys as
+    Python."""
+    if not isinstance(schema, dict):
+        return
+    if isinstance(schema.get("pattern"), str):
+        try:
+            ecmascript(schema["pattern"])
+        except regress.RegressError as error:
+            yield f"{where}/pattern", f"invalid regular expression {schema['pattern']!r}: {error}"
+    for key in schema.get("patternProperties", {}):
+        try:
+            re.compile(key)
+        except (re.error, OverflowError) as error:
+            yield f"{where}/patternProperties/{escaped(key)}", f"invalid regular expression {key!r}: {error}"
+    for keyword in MAPS:
+        for name, child in schema.get(keyword, {}).items():
+            yield from regex_errors(child, f"{where}/{keyword}/{escaped(name)}")
+    for keyword in SINGLES:
+        yield from regex_errors(schema.get(keyword), f"{where}/{keyword}")
+    for keyword in ARRAYS:
+        for i, child in enumerate(schema.get(keyword, [])):
+            yield from regex_errors(child, f"{where}/{keyword}/{i}")
+
+
+def schema_errors(schema):
+    """Yield (schema pointer or None for the root, message) for why schema cannot validate payloads: patterns that do not
+    compile, then its first metaschema violation."""
+    yield from regex_errors(schema)
+    try:
+        # Patterns are checked above as ECMAScript; the metaschema's format: regex would apply Python's dialect.
+        Draft202012Validator.check_schema(schema, format_checker=None)
+    except SchemaError as error:
+        yield "".join(f"/{escaped(part)}" for part in error.absolute_path) or None, f"invalid schema: {error.message}"
+
+
+def regex_format(instance):
+    if isinstance(instance, str):
+        ecmascript(instance)
+    return True
+
+
+Validator = validators.extend(Draft202012Validator, {"pattern": pattern_keyword})
+FORMATS = copy.deepcopy(Draft202012Validator.FORMAT_CHECKER)
+FORMATS.checks("regex", raises=regress.RegressError)(regex_format)
+
+
+def rule(error):
+    """The rule a payload breaks, in words of the schema alone: a payload may hold personal data, so no value is printed.
+
+    Property names are printed, as they are in JSON paths.
+    """
+    keyword, value = error.validator, error.validator_value
+    if keyword in ("required", "dependentRequired") or keyword in ("additionalProperties", "unevaluatedProperties") \
+            and value is False:
+        return error.message
+    if keyword is None:  # the schema false
+        return "fails the schema false"
+    if keyword in MAPS + SINGLES + ARRAYS:
+        return f"fails {keyword}"
+    return f"fails {keyword}: {json.dumps(value, ensure_ascii=False, default=str)}"
+
+
+CLOUDEVENT = Draft7Validator(json.loads((files("stringline") / "data/vendor/cloudevents.json").read_text()),
+                             format_checker=Draft7Validator.FORMAT_CHECKER)
+
+
+def envelope(event):
+    """(JSON path, rule) for each way a CloudEvent breaks the vendored CloudEvents schema; no value is printed."""
+    problems = [(error.json_path, f"fails not: {error.validator_value['description']}" if error.validator == "not"
+             else rule(error)) for error in CLOUDEVENT.iter_errors(event)]
+    # The upstream schema accepts any nonempty version string; this estate pins CloudEvents 1.0.
+    version = event.get("specversion")
+    if isinstance(version, str) and version and version != "1.0":
+        problems.append(("$.specversion", 'requires CloudEvents specversion "1.0"'))
+    return problems
+
+
+def validate(schema, payload):
+    """(JSON path, rule) for each way payload fails schema, which resolved() has left without references."""
+    # An empty registry leaves jsonschema its metaschemas and fetches nothing.
+    return [(error.json_path, rule(error))
+            for error in Validator(schema, format_checker=FORMATS, registry=Registry()).iter_errors(payload)]

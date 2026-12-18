@@ -1,0 +1,10 @@
+description: An Ossie model file must be named after a valid namespace.
+base: commerce
+files:
+  semantic/Bad_NS.ossie.yaml: |
+    name: Bad_NS
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SEM-001
+    path: semantic/Bad_NS.ossie.yaml

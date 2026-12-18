@@ -1,0 +1,36 @@
+description: A relative substitution cannot traverse outside the estate.
+base: commerce
+files:
+  services/commerce.checkout/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Component
+    metadata:
+      namespace: commerce
+      name: checkout
+      description:
+        $text: ../../../outside.md
+    spec:
+      type: service
+      lifecycle: production
+      owner: group:default/commerce
+      system: system:commerce/commerce
+      providesApis: [api:commerce/checkout]
+    ---
+    apiVersion: backstage.io/v1alpha1
+    kind: API
+    metadata:
+      namespace: commerce
+      name: checkout
+    spec:
+      type: openapi
+      lifecycle: production
+      owner: group:default/commerce
+      system: system:commerce/commerce
+      definition:
+        $text: ./openapi.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-CAT-004
+    path: services/commerce.checkout/catalog-info.yaml
+    field: doc[1].metadata.description.$text

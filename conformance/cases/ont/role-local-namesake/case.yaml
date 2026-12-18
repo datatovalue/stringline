@@ -1,0 +1,18 @@
+description: A local value type cannot supply a foreign identifying role.
+base: commerce
+files:
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - name: Order
+        type: EntityType
+        annotations: {x-acme-concept: concept:commerce/order}
+        identify_by: [number]
+        relationships: [{name: number, verbalizes: ["{Order} has {OrderNumber}"], roles: [{concept: OrderNumber}]}]
+      - {name: OrderNumber, type: ValueType, extends: [String]}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/shop.ontology.yaml, field: 'concepts[0].relationships'}

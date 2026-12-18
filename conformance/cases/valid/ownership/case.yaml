@@ -1,0 +1,33 @@
+description: Groups, users, and organizational relationships appear in the index.
+base: commerce
+command: index
+layers:
+- ownership
+files:
+  org/catalog-info.yaml:
+    from: catalog-info.yaml
+expect:
+  exit: 0
+  diagnostics: []
+  json_subset:
+    definitions:
+      group:default/commerce:
+        definitions:
+        - org/catalog-info.yaml
+        referenced_by:
+        - org/catalog-info.yaml:doc[6].spec.memberOf[0]
+        - org/catalog-info.yaml:doc[1].spec.owner
+      user:default/pat:
+        definitions:
+        - org/catalog-info.yaml
+        referenced_by: []
+      domain:default/commerce:
+        definitions:
+        - org/catalog-info.yaml
+        referenced_by:
+        - org/catalog-info.yaml:doc[2].spec.domain
+      system:commerce/commerce:
+        definitions:
+        - org/catalog-info.yaml
+        referenced_by:
+        - services/commerce.checkout/catalog-info.yaml:doc[1].spec.system

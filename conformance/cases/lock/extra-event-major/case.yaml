@@ -1,0 +1,48 @@
+description: A lock holding an extra event major under a used event fails SL-LOCK-005.
+base: empty
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@1111111111111111111111111111111111111111
+    uses: [{event: event:commerce/order.placed, major: 1}]
+  stringline.lock.json: |
+    {
+      "external": {
+        "estate": {
+          "committed": "2026-01-01T00:00:00+00:00",
+          "definitions": {
+            "event:commerce/order.placed": {
+              "majors": {
+                "1": {
+                  "file": "events/commerce/order.placed.v1.schema.yaml",
+                  "owner": "group:default/commerce",
+                  "producer": "component:commerce/checkout",
+                  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "status": "active",
+                  "title": "commerce.order.placed"
+                },
+                "2": {
+                  "file": "events/commerce/order.placed.v2.schema.yaml",
+                  "owner": "group:default/commerce",
+                  "producer": "component:commerce/checkout",
+                  "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "status": "active",
+                  "title": "commerce.order.placed"
+                }
+              }
+            }
+          },
+          "org": "acme",
+          "path": ".",
+          "repo": "acme/estate",
+          "rev": "1111111111111111111111111111111111111111",
+          "sinks": [],
+          "stringline": "0.1"
+        }
+      },
+      "format": 2
+    }
+expect:
+  exit: 2
+  diagnostics:
+    - {code: SL-LOCK-005, path: stringline.lock.json, contains: 'holds event:commerce/order.placed v2, which stringline.yaml does not use'}

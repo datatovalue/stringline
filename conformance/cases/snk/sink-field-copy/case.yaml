@@ -1,0 +1,19 @@
+description: Copied fields must retain their input values.
+base: commerce
+files:
+  sinks/fixtures/bigquery/order.basic/expected.json: |
+    {
+      "order_id": "order-100",
+      "customer_id": "customer-8",
+      "currency": "EUR",
+      "net_minor": 2000,
+      "tax_minor": 420,
+      "shipping_minor": 495,
+      "status": "placed",
+      "placed_at": "2026-12-16T08:30:00Z"
+    }
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SNK-017
+    path: sinks/fixtures/bigquery/order.basic/expected.json

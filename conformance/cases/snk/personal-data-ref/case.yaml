@@ -1,0 +1,64 @@
+description: A weaker x-personal-data label beside a $ref cannot lower the referenced definition's label.
+base: commerce
+files:
+  events/_shared/pii.schema.yaml: |
+    $defs:
+      email:
+        type: string
+        x-personal-data: direct
+  events/commerce/order.shipped.v1.schema.yaml: |
+    title: commerce.order.shipped
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    type: object
+    properties:
+      contact:
+        $ref: ../_shared/pii.schema.yaml#/$defs/email
+        x-personal-data: none
+  contracts/commerce/shipments.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    status: active
+    id: dataset:commerce/shipments
+    name: shipments
+    domain: commerce
+    schema:
+      - name: shipments
+        properties:
+          - name: contact
+            logicalType: string
+            customProperties:
+              - {property: personalData, value: none}
+  sinks/schemas/ship.schema.yaml: |
+    type: object
+    properties:
+      contact: {type: string}
+  sinks/fixtures/ship/basic/input.json: |
+    {"contact": "a@example.com"}
+  sinks/fixtures/ship/basic/expected.json: |
+    {"contact": "a@example.com"}
+  sinks/ship.yaml: |
+    sink: ship
+    enabled: true
+    name_transform: explicit
+    events: [event:commerce/order.shipped]
+    mappings:
+      - event: event:commerce/order.shipped
+        major: 1
+        name: shipments
+        lands_in: dataset:commerce/shipments
+        fields:
+          - [contact, contact]
+        payload_schema: sinks/schemas/ship.schema.yaml
+        fixtures: [sinks/fixtures/ship/basic]
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SNK-019
+    path: sinks/ship.yaml
+    field: mappings[0].fields[0]
+    contains: labelled direct

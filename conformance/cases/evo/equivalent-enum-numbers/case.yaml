@@ -1,0 +1,15 @@
+description: Enum objects ignore key order and compare numeric values by value.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    enum: [{amounts: [1], unit: items}]
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event: {category: domain, owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    enum: [{unit: items, amounts: [1.0]}]
+expect:
+  exit: 0
+  diagnostics: []

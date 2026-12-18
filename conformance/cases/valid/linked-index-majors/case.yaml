@@ -1,0 +1,23 @@
+description: A linked event's index entry lists each locked major file and its use.
+base: empty
+command: index
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@1111111111111111111111111111111111111111
+    uses:
+      - {event: event:shop/order.placed, major: 10}
+      - {event: event:shop/order.placed, major: 2}
+  stringline.lock.json: {from: lock.json}
+  stringline/events/shop/order.placed.v10.schema.json: '{}'
+  stringline/events/shop/order.placed.v2.schema.json: '{}'
+expect:
+  exit: 0
+  diagnostics: []
+  json_exact:
+    diagnostics: []
+    definitions:
+      event:shop/order.placed:
+        estate: estate
+        definitions: [events/shop/order.placed.v10.schema.yaml, events/shop/order.placed.v2.schema.yaml]
+        referenced_by: ['stringline.yaml:uses[0]', 'stringline.yaml:uses[1]']

@@ -1,0 +1,12 @@
+description: An ontology file name must use a valid namespace.
+base: minimal
+files:
+  semantic/Bad_NS.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: Bad_NS
+    annotations: {x-acme-owner: group:default/ops}
+    concepts: []
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-001, path: semantic/Bad_NS.ontology.yaml}

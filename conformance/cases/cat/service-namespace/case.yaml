@@ -1,0 +1,13 @@
+description: A service directory must use the component's namespace even when the name matches.
+base: commerce
+files:
+  services/shop.billing/catalog-info.yaml: |
+    kind: Component
+    metadata: {namespace: commerce, name: billing}
+    spec: {owner: group:default/commerce, system: system:commerce/commerce}
+  CODEOWNERS: |
+    * @acme/commerce
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-CAT-001, path: services/shop.billing/catalog-info.yaml}

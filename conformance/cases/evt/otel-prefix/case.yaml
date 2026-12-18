@@ -1,0 +1,13 @@
+description: A namespace beginning with otel is valid when its name differs from otel.
+base: commerce
+files:
+  events/oteldata/order.placed.v1.schema.yaml: |
+    title: oteldata.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+expect:
+  exit: 0
+  diagnostics: []

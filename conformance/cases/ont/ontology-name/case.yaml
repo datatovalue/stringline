@@ -1,0 +1,11 @@
+description: The ontology name must match its namespace.
+base: commerce
+files:
+  semantic/commerce.ontology.yaml:
+    from: commerce.ontology.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-ONT-001
+    path: semantic/commerce.ontology.yaml
+    field: name

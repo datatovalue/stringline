@@ -1,0 +1,19 @@
+description: A $ref cannot target a path outside events/_shared/, even if no file exists there.
+base: commerce
+files:
+  events/commerce/order.shipped.v1.schema.yaml: |
+    title: commerce.order.shipped
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    type: object
+    properties:
+      other: {$ref: ./other.schema.yaml}
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-012
+    path: events/commerce/order.shipped.v1.schema.yaml
+    field: /properties/other/$ref

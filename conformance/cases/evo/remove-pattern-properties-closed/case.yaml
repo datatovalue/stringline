@@ -1,0 +1,31 @@
+description: Removing patternProperties beside additionalProperties false breaks compatibility even with review.
+base: commerce
+reviewed: true
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    type: object
+    additionalProperties: false
+    patternProperties:
+      "^x_": {type: string}
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    type: object
+    additionalProperties: false
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-001
+    path: events/commerce/order.placed.v2.schema.yaml
+    contains: removed patternProperties

@@ -1,0 +1,4 @@
+sink: posthog
+enabled: true
+name_transform: identity
+events: all

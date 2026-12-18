@@ -1,0 +1,10 @@
+description: The model name must match its namespace.
+base: commerce
+files:
+  semantic/commerce.ossie.yaml:
+    from: commerce.ossie.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SEM-001
+    path: semantic/commerce.ossie.yaml

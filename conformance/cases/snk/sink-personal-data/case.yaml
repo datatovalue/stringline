@@ -1,0 +1,12 @@
+description: A landing column must retain the event property’s personal-data classification.
+base: commerce
+reviewed: true
+files:
+  contracts/commerce/orders.odcs.yaml:
+    from: orders.odcs.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SNK-019
+    path: sinks/bigquery.yaml
+    field: mappings[0].fields[1]

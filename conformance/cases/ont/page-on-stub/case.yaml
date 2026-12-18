@@ -1,0 +1,19 @@
+description: A context page cannot attach to a cross-namespace stub.
+base: commerce
+files:
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: Order, type: EntityType, annotations: {x-acme-concept: concept:commerce/order}}
+  context/shop/order.md: |
+    ---
+    type: Business Concept
+    title: Order
+    ---
+    Page trying to attach to a stub.
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-004, path: context/shop/order.md}

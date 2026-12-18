@@ -1,0 +1,52 @@
+description: A stub refers across namespaces while the local concept and its page share one ID.
+base: commerce
+command: index
+layers:
+- ontology
+files:
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: "group:default/commerce"}
+    concepts:
+      - name: Order
+        type: EntityType
+        annotations: {x-acme-concept: "concept:commerce/order"}
+        identify_by: [number]
+        relationships:
+          - name: number
+            roles: [{concept: OrderNumber}]
+            multiplicity: OneToOne
+            verbalizes: ["{Order} has number {OrderNumber}"]
+      - name: OrderLineItem
+        type: EntityType
+        annotations: {x-acme-owner: "group:default/analytics"}
+      - {name: OrderNumber, type: ValueType, extends: [String], annotations: {x-acme-concept: concept:commerce/order_number}}
+expect:
+  exit: 0
+  diagnostics: []
+  json_subset:
+    definitions:
+      concept:commerce/order:
+        definitions:
+        - semantic/commerce.ontology.yaml
+        - context/commerce/order.md
+        referenced_by:
+        - semantic/shop.ontology.yaml:concepts[0].annotations.x-acme-concept
+        - contracts/commerce/orders.odcs.yaml:description.authoritativeDefinitions[0].url
+        - events/commerce/order.placed.v1.schema.yaml:x-event.concept
+        - semantic/commerce.ossie.yaml:metrics[0].nonportable_extensions[0].data.concept
+      concept:shop/order_line_item:
+        definitions:
+        - semantic/shop.ontology.yaml
+        referenced_by: []
+      group:default/analytics:
+        definitions:
+        - org/catalog-info.yaml
+        referenced_by:
+        - semantic/shop.ontology.yaml:concepts[1].annotations.x-acme-owner
+      group:default/commerce:
+        definitions:
+        - org/catalog-info.yaml
+        referenced_by:
+        - semantic/commerce.ontology.yaml:annotations.x-acme-owner

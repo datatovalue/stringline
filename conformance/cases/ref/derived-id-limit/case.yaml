@@ -1,0 +1,14 @@
+description: A 64-character derived ID fails.
+base: minimal
+files:
+  org/catalog-info.yaml: |
+    kind: Group
+    metadata:
+      namespace: default
+      name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    spec: {}
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-REF-001
+    path: org/catalog-info.yaml

@@ -1,0 +1,14 @@
+description: A page in an ontology namespace must describe a local concept.
+base: commerce
+files:
+  context/commerce/cart.md: |
+    ---
+    type: Business Concept
+    title: Cart
+    ---
+    Pre-checkout cart.
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-ONT-004
+    path: context/commerce/cart.md

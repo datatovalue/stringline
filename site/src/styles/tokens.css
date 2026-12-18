@@ -1,0 +1,49 @@
+/* Shared palette, type scale and spacing for the landing page and the docs. */
+:root {
+  --bg: light-dark(#fafaf8, #111214);
+  --surface: light-dark(#ffffff, #17191c);
+  --surface-muted: light-dark(#f2f2ed, #1f2227);
+  --border: light-dark(#dcdbd4, #2b2f37);
+  --ink: light-dark(#141517, #eceef2);
+  --ink-muted: light-dark(#52555c, #9ca3af);
+  --accent: light-dark(#1d4ed8, #60a5fa);
+  --accent-hover: light-dark(#1e40af, #93c5fd);
+  --accent-soft: light-dark(rgba(29, 78, 216, 0.08), rgba(96, 165, 250, 0.12));
+  --on-accent: light-dark(#ffffff, #111214);
+  --pass: light-dark(#15803d, #4ade80);
+  --fail: light-dark(#b91c1c, #f87171);
+
+  --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+
+  --text-hero: clamp(2rem, 5vw, 2.625rem);
+  --text-h1: clamp(1.75rem, 3.5vw, 2rem);
+  --text-h2: 1.375rem;
+  --text-h3: 1.0625rem;
+  --text-h4: 0.9375rem;
+  --text-lead: 1.125rem;
+  --text-body: 1rem;
+  --text-sm: 0.875rem;
+  --text-code: 0.8125rem;
+  --text-xs: 0.75rem;
+
+  --leading: 1.65;
+  --leading-heading: 1.25;
+  --leading-code: 1.6;
+  --weight-heading: 650;
+  --tracking-heading: -0.02em;
+
+  --header-height: 3.5rem;
+  --page-width: 60rem;
+  --content-width: 47.5rem;
+  --measure: 68ch;
+  --space-section: 3.75rem;
+  --space-h2: 2.5rem;
+  --space-h3: 1.75rem;
+  --space-block: 1rem;
+  --space-heading-after: 0.75rem;
+  --code-pad-y: 0.875rem;
+  --code-pad-x: 1rem;
+  --radius: 6px;
+  --radius-sm: 4px;
+}

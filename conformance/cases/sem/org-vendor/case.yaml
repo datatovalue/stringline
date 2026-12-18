@@ -1,0 +1,23 @@
+description: A normalized organization token selects its Ossie dataset extension.
+base: minimal
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    org: 2-acme
+    external: {}
+  semantic/shop.ossie.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    datasets:
+      - name: orders
+        source: {kind: table, identifier: [billing, orders]}
+        nonportable_extensions:
+          - vendor_name: _2_acme
+            data: {dataset: dataset:billing/orders}
+expect:
+  exit: 1
+  diagnostics:
+    - code: SL-REF-004
+      path: semantic/shop.ossie.yaml
+      field: datasets[0].nonportable_extensions[0].data.dataset
+      contains: dataset:billing/orders

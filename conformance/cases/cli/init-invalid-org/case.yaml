@@ -1,0 +1,8 @@
+description: Init rejects an invalid --org GitHub handle.
+base: empty
+command: init --org Bad_Org .
+files: {}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-CLI-001, path: null, contains: --org must be a GitHub organization handle}

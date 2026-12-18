@@ -1,0 +1,10 @@
+{
+  "order_id": "order-100",
+  "customer_id": "customer-7",
+  "currency": "EUR",
+  "net_minor": 2000,
+  "tax_minor": 420,
+  "shipping_minor": 495,
+  "status": "placed",
+  "placed_at": "2026-12-16T08:30:00Z"
+}

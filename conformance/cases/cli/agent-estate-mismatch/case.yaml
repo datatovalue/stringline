@@ -1,0 +1,10 @@
+description: Checking agents install with --estate fails when AGENTS.md lacks the estate line.
+base: commerce
+command: agents install --check --repo . --estate acme/estate
+files: {}
+expect:
+  exit: 1
+  diagnostics: []
+  stderr_contains:
+  - AGENTS.md differs from Stringline
+  - "agents: run `stringline agents install --repo . --estate acme/estate`"

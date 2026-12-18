@@ -1,0 +1,9 @@
+description: An unknown base revision fails cleanly.
+base: minimal
+command: check --base missing
+files: {}
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-GIT-003
+    path: null

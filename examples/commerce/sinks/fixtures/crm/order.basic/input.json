@@ -1,0 +1,7 @@
+{
+  "order_id": "order-100",
+  "customer_id": "customer-7",
+  "currency": "EUR",
+  "net_minor": 2000,
+  "placed_at": "2026-12-16T08:30:00Z"
+}

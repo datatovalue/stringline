@@ -1,0 +1,11 @@
+description: An explicit repository directory receives the estate pointer.
+base: empty
+command: agents install --repo app --estate acme/estate --no-skill
+files:
+  app/AGENTS.md: "# App instructions\n"
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    app/AGENTS.md: {contains: ["# App instructions", "acme/estate"]}
+    AGENTS.md: null

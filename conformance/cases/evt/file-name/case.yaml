@@ -1,0 +1,15 @@
+description: A file name must include an event major.
+base: commerce
+files:
+  events/commerce/order.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-001
+    path: events/commerce/order.schema.yaml

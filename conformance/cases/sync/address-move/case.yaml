@@ -1,0 +1,25 @@
+description: When a warehouse address moves, sync reports both dataset IDs and owners.
+base: empty
+estate: {}
+command: sync
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@@ESTATE_REV@
+    uses: [{dataset: dataset:commerce/orders}]
+  stringline.lock.json: |
+    {"format":2,"external":{"estate":{
+      "committed":"","org":"acme","path":".","repo":"acme/estate","rev":"@ESTATE_REV@","stringline":"0.1",
+      "sinks":[{"sink":"crm","name":"legacy","dataset":"dataset:shop/legacy","implemented_by":null,"fields":[]}],
+      "definitions":{"dataset:shop/legacy":{"address":["bigquery:acme-prod.commerce.orders"],"columns":{},
+        "file":"contracts/shop/legacy.odcs.yaml","owner":"group:default/ops","status":"active"}}
+    }}}
+expect:
+  exit: 0
+  diagnostics: []
+  stdout_contains:
+    - "added dataset:commerce/orders"
+    - "removed dataset:shop/legacy"
+    - "sink mapping crm/legacy (dataset:shop/legacy) removed"
+    - "sink mapping crm/order (dataset:commerce/orders) added"
+    - "bigquery:acme-prod.commerce.orders now resolves to dataset:commerce/orders (owner group:default/commerce), was dataset:shop/legacy (owner group:default/ops)"

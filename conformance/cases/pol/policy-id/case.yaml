@@ -1,0 +1,25 @@
+description: Each Cedar policy needs its own ID.
+base: commerce
+files:
+  policies/commerce.cedar: |
+    // no @id
+    permit (
+      principal in Acme::Group::"group:default/analytics",
+      action == Acme::Action::"query",
+      resource == Acme::Dataset::"dataset:commerce/orders"
+    );
+
+    // A column without a personalData label is unassessed, which is not none: it counts as personal here.
+    @id("global.personal_data_restricted")
+    forbid (
+      principal,
+      action == Acme::Action::"query",
+      resource is Acme::Column
+    )
+    when { resource.personalData != "none" }
+    unless { principal in Acme::Group::"group:default/privacy" };
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-POL-001
+    path: policies/commerce.cedar

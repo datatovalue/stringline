@@ -1,0 +1,28 @@
+description: The directory must match the component namespace and name.
+base: commerce
+files:
+  services/commerce.wrong/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Component
+    metadata:
+      namespace: commerce
+      name: billing
+    spec:
+      type: service
+      lifecycle: production
+      owner: group:default/commerce
+      system: system:commerce/commerce
+  CODEOWNERS: |
+    /org/catalog-info.yaml @acme/commerce
+    /services/commerce.checkout/ @acme/commerce
+    /services/commerce.wrong/ @acme/commerce
+    /context/commerce/ @acme/commerce
+    /events/ @acme/commerce
+    /contracts/commerce/ @acme/commerce
+    /semantic/ @acme/commerce
+    /policies/ @acme/commerce
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-CAT-001
+    path: services/commerce.wrong/catalog-info.yaml

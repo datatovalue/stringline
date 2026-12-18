@@ -1,0 +1,20 @@
+description: A stub supertype may resolve to a concept defined locally in the stub's own namespace.
+base: commerce
+files:
+  semantic/commerce.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: commerce
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: Order, type: EntityType}
+      - {name: Sale, type: EntityType, extends: [Order], annotations: {x-acme-concept: concept:shop/sale}}
+  semantic/shop.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: shop
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: Order, type: EntityType, annotations: {x-acme-concept: concept:commerce/order}}
+      - {name: Sale, type: EntityType, extends: [Order]}
+expect:
+  exit: 0
+  diagnostics: []

@@ -1,0 +1,15 @@
+description: A draft major may change payload type as it becomes active.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: draft}
+    type: string
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    type: integer
+expect:
+  exit: 0
+  diagnostics: []

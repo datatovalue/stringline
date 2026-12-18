@@ -1,0 +1,11 @@
+description: Checking a global agent install checks both .agents and .claude skill directories.
+base: empty
+command: agents install --global --check
+files: {}
+expect:
+  exit: 1
+  diagnostics: []
+  stderr_contains:
+    - .agents/skills/stringline/SKILL.md is missing
+    - .claude/skills/stringline/SKILL.md is missing
+    - "agents: run `stringline agents install --global`"

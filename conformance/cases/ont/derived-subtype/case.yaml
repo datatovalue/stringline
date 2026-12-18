@@ -1,0 +1,66 @@
+description: A subtype derives its population from the mapped supertype.
+base: commerce
+files:
+  semantic/commerce.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: commerce
+    prefixes: {schema: "https://schema.org/"}
+    annotations: {x-acme-owner: "group:default/commerce"}
+    concepts:
+      - {name: OrderNumber, type: ValueType, extends: [String]}
+      - {name: OrderStatus, type: ValueType, extends: [String]}
+      - {name: AmountMinor, type: ValueType, extends: [Integer], description: An amount in euro cents.}
+      - name: Order
+        type: EntityType
+        iri: schema:Order
+        description: A customer's confirmed commitment to buy one or more items at an agreed price.
+        identify_by: [number]
+        relationships:
+          - name: number
+            roles: [{concept: OrderNumber}]
+            multiplicity: OneToOne
+            verbalizes: ["{Order} is identified by {OrderNumber}"]
+          - name: status
+            roles: [{concept: OrderStatus}]
+            multiplicity: ManyToOne
+            verbalizes: ["{Order} has status {OrderStatus}"]
+          - name: placed_at
+            roles: [{concept: DateTime}]
+            multiplicity: ManyToOne
+            verbalizes: ["{Order} was placed at {DateTime}"]
+          - name: net
+            roles: [{concept: AmountMinor}]
+            multiplicity: ManyToOne
+            verbalizes: ["{Order} has net merchandise value {AmountMinor}"]
+      - name: PlacedOrder
+        type: EntityType
+        extends: [Order]
+        derived_by: ['EXISTS ( Order.placed_at )']
+        relationships: [{name: confirmed, verbalizes: ["{PlacedOrder} is confirmed"]}]
+  semantic/commerce.mapping.yaml: |
+    version: 0.3.0.dev0
+    name: commerce
+    ontology_ref: {name: commerce, iri: ./commerce.ontology.yaml}
+    semantic_model_ref: {name: commerce, iri: ./commerce.ossie.yaml}
+    concept_mappings:
+      - concept: Order
+        object_mappings: [{expression: orders.order_id}]
+      - concept: PlacedOrder
+        link_mappings:
+          - relationship: confirmed
+            object_mapping: {expression: "CASE WHEN orders.placed_at IS NOT NULL THEN orders.order_id END"}
+  semantic/crm.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: crm
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - {name: OrderNumber, type: ValueType, extends: [String], annotations: {x-acme-concept: concept:commerce/order_number}}
+      - name: Order
+        type: EntityType
+        annotations: {x-acme-concept: concept:commerce/order}
+        identify_by: [number]
+        relationships: [{name: number, roles: [{concept: OrderNumber}], multiplicity: OneToOne, verbalizes: ["{Order} has number {OrderNumber}"]}]
+      - {name: PlacedOrder, type: EntityType, extends: [Order], annotations: {x-acme-concept: concept:commerce/placed_order}}
+expect:
+  exit: 0
+  diagnostics: []

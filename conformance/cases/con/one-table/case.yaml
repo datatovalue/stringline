@@ -1,0 +1,10 @@
+description: A contract must describe exactly one table.
+base: commerce
+files:
+  contracts/commerce/orders.odcs.yaml:
+    from: orders.odcs.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-CON-002
+    path: contracts/commerce/orders.odcs.yaml

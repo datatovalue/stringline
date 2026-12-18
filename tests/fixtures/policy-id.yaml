@@ -1,0 +1,3 @@
+file: policies/commerce.cedar
+replace: ['@id("commerce.orders_agent_read")', '// no @id']
+expect: 'policy[0] needs @id("<namespace>.<name>")'

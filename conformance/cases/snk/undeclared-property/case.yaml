@@ -1,0 +1,12 @@
+description: Copied properties must be declared.
+base: commerce
+files:
+  sinks/bigquery.yaml:
+    from: bigquery.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SNK-015
+    path: sinks/bigquery.yaml
+    field: mappings[0].fields[0]
+reviewed: true

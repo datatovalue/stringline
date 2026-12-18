@@ -1,0 +1,28 @@
+description: A digit-prefixed hyphenated org qualifies Cedar users and their group parents.
+base: minimal
+command: index --cedar
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    org: 2-acme
+    external: {}
+  org/catalog-info.yaml: |
+    apiVersion: backstage.io/v1alpha1
+    kind: Group
+    metadata: {namespace: default, name: ops}
+    spec: {type: team, children: []}
+    ---
+    apiVersion: backstage.io/v1alpha1
+    kind: User
+    metadata: {namespace: default, name: pat}
+    spec: {memberOf: [group:default/ops]}
+expect:
+  exit: 0
+  diagnostics: []
+  json_exact:
+    - uid: {type: "_2_acme::Group", id: "group:default/ops"}
+      attrs: {}
+      parents: []
+    - uid: {type: "_2_acme::User", id: "user:default/pat"}
+      attrs: {}
+      parents: [{type: "_2_acme::Group", id: "group:default/ops"}]

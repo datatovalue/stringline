@@ -1,0 +1,14 @@
+description: A context page without frontmatter is not parsed between body horizontal rules.
+base: commerce
+files:
+  context/commerce/order.md: |
+    # Order
+    ---
+    Not frontmatter
+    ---
+    More body text.
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-CTX-001
+    path: context/commerce/order.md

@@ -1,0 +1,26 @@
+description: A dataset mapping cannot repeat the same destination name.
+base: commerce
+files:
+  sinks/crm.yaml: |
+    sink: crm
+    enabled: true
+    mappings:
+      - {dataset: 'dataset:commerce/orders', name: order, fields: [[order_id, columns.id]],
+         payload_schema: sinks/schemas/crm.order.schema.yaml, fixtures: [sinks/fixtures/crm/order.basic]}
+      - dataset: dataset:commerce/orders
+        name: order
+        fields:
+          - [order_id, columns.external_id]
+          - [customer_id, columns.contact_id]
+          - [currency, columns.currency]
+          - [net_minor, columns.amount_minor]
+          - [placed_at, columns.closed_at]
+        payload_schema: sinks/schemas/crm.order.schema.yaml
+        fixtures: [sinks/fixtures/crm/order.basic]
+        notes: amount = net_minor in major units
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SNK-012
+    path: sinks/crm.yaml
+reviewed: true

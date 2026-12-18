@@ -1,0 +1,26 @@
+description: Warehouse addresses use schema physicalName rather than logical table name.
+base: commerce
+files:
+  contracts/commerce/tags.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    id: dataset:commerce/tags
+    domain: commerce
+    name: tags
+    version: 1.0.0
+    status: active
+    customProperties:
+      - {property: owner, value: "group:default/commerce", vendor: acme}
+    servers:
+      - {server: warehouse, type: bigquery, environment: prod, project: acme-prod, dataset: commerce}
+    schema:
+      - name: tags
+        physicalName: orders
+        physicalType: table
+        properties:
+          - {name: tag_id, logicalType: string, physicalType: STRING,
+             customProperties: [{property: personalData, value: none, vendor: acme}]}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-CON-003, path: contracts/commerce/tags.odcs.yaml, contains: 'bigquery:acme-prod.commerce.orders'}

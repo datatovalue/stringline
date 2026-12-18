@@ -1,0 +1,11 @@
+description: A dataset use lists distinct columns.
+base: empty
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@1111111111111111111111111111111111111111
+    uses: [{dataset: dataset:shop/tags, columns: [tag, tag]}]
+expect:
+  exit: 2
+  diagnostics:
+    - {code: SL-MAN-009, path: stringline.yaml, field: 'uses[0]', contains: 'distinct'}

@@ -1,0 +1,8 @@
+description: A correct model IRI still requires the semantic model file.
+base: commerce
+files:
+  semantic/commerce.ossie.yaml: null
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-006, path: semantic/commerce.mapping.yaml, field: semantic_model_ref}

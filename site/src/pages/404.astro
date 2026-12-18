@@ -1,0 +1,54 @@
+---
+import "../styles/global.css";
+import Wordmark from "../components/Wordmark.astro";
+
+const title = "404 · Stringline";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="wrap">
+        <Wordmark />
+        <nav aria-label="Site">
+          <ul>
+            <li><a href="/">Home</a></li>
+            <li><a href="/docs/">Docs</a></li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" aria-labelledby="title">
+        <div class="wrap">
+          <p class="status">404</p>
+          <h1 id="title">There is no page at this address.</h1>
+          <div class="actions">
+            <a class="button" href="/">Home</a>
+            <a href="/docs/">Read the docs</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        Stringline · <a href="/">Home</a> · <a href="/docs/">Docs</a> · Maintained by
+        <a href="https://datatovalue.com">Data to Value</a>
+      </div>
+    </footer>
+  </body>
+</html>

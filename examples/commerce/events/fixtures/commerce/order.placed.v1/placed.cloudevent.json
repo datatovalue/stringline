@@ -1,0 +1,25 @@
+{
+  "specversion": "1.0",
+  "id": "order-100-placed",
+  "type": "com.acme.commerce.order.placed",
+  "source": "/commerce/checkout",
+  "dataschema": "https://schemas.acme.example/events/commerce/order.placed/v1.json",
+  "datacontenttype": "application/json",
+  "data": {
+    "order_id": "order-100",
+    "customer_id": "customer-7",
+    "currency": "EUR",
+    "net_minor": 2000,
+    "tax_minor": 420,
+    "shipping_minor": 495,
+    "placed_at": "2026-12-16T08:30:00Z",
+    "items": [
+      {
+        "sku": "SKU-42",
+        "name": "Widget",
+        "quantity": 2,
+        "unit_net_minor": 1000
+      }
+    ]
+  }
+}

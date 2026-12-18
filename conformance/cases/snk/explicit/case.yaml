@@ -1,0 +1,13 @@
+description: An explicit transform needs a name.
+base: commerce
+files:
+  sinks/posthog.yaml: |
+    sink: posthog
+    enabled: true
+    name_transform: explicit
+    events: all
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-SNK-009
+    path: sinks/posthog.yaml

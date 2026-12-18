@@ -1,0 +1,22 @@
+description: Narrowing a union type by dropping null is a breaking change.
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: commerce.order.placed
+    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    type: object
+    properties:
+      note: {type: [string, "null"]}
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    title: commerce.order.placed
+    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: active}
+    type: object
+    properties:
+      note: {type: string}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-001, path: events/commerce/order.placed.v2.schema.yaml, field: /properties/note, contains: changed or narrowed type}

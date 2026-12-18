@@ -1,0 +1,37 @@
+openapi: 3.1.2
+info:
+  title: Checkout HTTP API
+  version: 1.0.0
+  description: Creates orders from carts at checkout.
+servers:
+  - url: https://checkout.example.com
+tags:
+  - name: Checkout
+    description: Confirm checkout orders.
+paths:
+  /orders:
+    post:
+      operationId: placeOrder
+      summary: Place an order
+      description: Confirms payment authorisation and creates an order for the cart.
+      tags: [Checkout]
+      requestBody:
+        description: The cart to check out.
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cart_id]
+              properties:
+                cart_id: {type: string, minLength: 1, examples: [cart_123]}
+      responses:
+        '201':
+          description: The order was placed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [order_id]
+                properties:
+                  order_id: {type: string, minLength: 1, examples: [order_456]}

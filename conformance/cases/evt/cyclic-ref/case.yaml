@@ -1,0 +1,23 @@
+description: Cyclic $ref definitions fail cleanly instead of overflowing recursion.
+base: commerce
+files:
+  events/commerce/order.shipped.v1.schema.yaml: |
+    title: commerce.order.shipped
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    $defs:
+      a: {$ref: "#/$defs/b"}
+      b: {$ref: "#/$defs/a"}
+    type: object
+    properties:
+      item: {$ref: "#/$defs/a"}
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-011
+    path: events/commerce/order.shipped.v1.schema.yaml
+    field: /$defs/a/$ref
+    contains: cyclic schema reference

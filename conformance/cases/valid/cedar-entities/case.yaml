@@ -1,0 +1,34 @@
+description: index --cedar exports groups, datasets, and column personalData labels.
+base: commerce
+command: index --cedar
+files:
+  contracts/commerce/tags.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    status: active
+    id: dataset:commerce/tags
+    name: tags
+    domain: commerce
+    schema:
+      - name: tags
+        properties:
+          - name: tag_id
+            physicalName: tag_key
+            logicalType: string
+expect:
+  exit: 0
+  diagnostics: []
+  json_subset:
+    - uid: {type: "Acme::Group", id: "group:default/commerce"}
+      attrs: {}
+      parents: []
+    - uid: {type: "Acme::Dataset", id: "dataset:commerce/orders"}
+      attrs: {}
+      parents: []
+    - uid: {type: "Acme::Column", id: "dataset:commerce/orders.customer_id"}
+      attrs: {personalData: indirect}
+      parents: [{type: "Acme::Dataset", id: "dataset:commerce/orders"}]
+    - uid: {type: "Acme::Column", id: "dataset:commerce/tags.tag_id"}
+      attrs: {personalData: unassessed}
+      parents: [{type: "Acme::Dataset", id: "dataset:commerce/tags"}]

@@ -1,0 +1,39 @@
+description: Sync writes scoped lock and resolved event schemas while pruning extra files below stringline/events/.
+base: empty
+estate: {}
+command: sync
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@@ESTATE_REV@
+    uses:
+      - {event: event:commerce/order.placed, major: 1}
+      - {dataset: dataset:commerce/orders, columns: [order_id]}
+  stringline/events/commerce/old.event.v1.schema.json: "{}\n"
+  stringline/events/.keep: ""
+  stringline/notes.txt: "keep\n"
+expect:
+  exit: 0
+  diagnostics: []
+  stdout_contains:
+    - "sync: wrote stringline/events/commerce/order.placed.v1.schema.json"
+    - "sync: removed stringline/events/commerce/old.event.v1.schema.json"
+    - "sync: wrote stringline.lock.json"
+  files:
+    stringline/events/commerce/old.event.v1.schema.json: null
+    stringline/events/.keep: null
+    stringline/notes.txt: "keep\n"
+    stringline/events/commerce/order.placed.v1.schema.json:
+      absent: ['"x-event"', '"$ref"']
+      json_subset:
+        title: commerce.order.placed
+        properties:
+          customer_id: {type: string, x-personal-data: indirect}
+          order_id: {type: string}
+    stringline.lock.json:
+      json_subset:
+        format: 2
+        external:
+          estate:
+            repo: acme/estate
+            rev: "@ESTATE_REV@"

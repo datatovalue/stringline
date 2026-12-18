@@ -1,0 +1,23 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+additionalProperties: false
+required: [order_id, currency, revenue, tax, shipping, total, products]
+properties:
+  order_id: {type: string, minLength: 1}
+  currency: {type: string, pattern: '^[A-Z]{3}$'}
+  revenue: {type: number, minimum: 0}
+  tax: {type: number, minimum: 0}
+  shipping: {type: number, minimum: 0}
+  total: {type: number, minimum: 0}
+  products:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      additionalProperties: false
+      required: [sku, name, price, quantity]
+      properties:
+        sku: {type: string, minLength: 1}
+        name: {type: string, minLength: 1}
+        price: {type: number, minimum: 0}
+        quantity: {type: integer, minimum: 1}

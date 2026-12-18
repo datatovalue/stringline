@@ -1,0 +1,4 @@
+file: events/commerce/order.placed.v1.schema.yaml
+extra_event: events/shipping/order.completed.v1.schema.yaml
+replace: ['commerce/order.placed/v1.json', 'shipping/order.completed/v1.json']
+expect: "sink name collision: event:commerce/order.placed and event:shipping/order.completed"

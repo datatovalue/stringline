@@ -1,0 +1,11 @@
+description: Removing a copied field needs review.
+base: commerce
+files:
+  sinks/bigquery.yaml:
+    from: bigquery.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-009
+    path: sinks/bigquery.yaml
+    field: mappings[0].fields

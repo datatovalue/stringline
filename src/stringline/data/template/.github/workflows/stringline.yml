@@ -1,0 +1,43 @@
+name: Stringline
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+# A new push to a pull request cancels its running check; every push to main is checked, in a group of its own,
+# since GitHub replaces a run waiting in a group with the next.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    # The estate's directory in the repository.
+    defaults:
+      run:
+        working-directory: "@STRINGLINE_DIR@"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned validators
+        shell: bash
+        run: make install-ci
+      - name: Install the Stringline core
+        shell: bash
+        run: make install-stringline
+      - name: Check declarations
+        shell: bash
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          base="${PR_BASE:-HEAD}"
+          if [[ "$PR_LABELS" == *'"schema-change-reviewed"'* ]]; then
+            export SCHEMA_CHANGE_REVIEWED=1
+          fi
+          make check BASE_REF="$base" STRINGLINE="$(uv tool dir --bin)/stringline"

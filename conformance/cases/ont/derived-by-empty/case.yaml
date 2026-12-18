@@ -1,0 +1,25 @@
+description: An empty derived_by list does not mark a concept as derived.
+base: commerce
+files:
+  semantic/commerce.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: commerce
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - name: Order
+        type: EntityType
+        identify_by: [number]
+        derived_by: []
+        relationships:
+          - {name: number, roles: [{concept: String}], multiplicity: OneToOne, verbalizes: ["{Order} has number {String}"]}
+  semantic/commerce.mapping.yaml: |
+    version: 0.3.0.dev0
+    name: commerce
+    ontology_ref: {name: commerce, iri: ./commerce.ontology.yaml}
+    semantic_model_ref: {name: commerce, iri: ./commerce.ossie.yaml}
+    concept_mappings:
+      - concept: Order
+        object_mappings: [{expression: orders.order_id}]
+expect:
+  exit: 0
+  diagnostics: []

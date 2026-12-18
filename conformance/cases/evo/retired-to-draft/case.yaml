@@ -1,0 +1,25 @@
+description: A retired event major cannot move back to draft even with review.
+base: commerce
+reviewed: true
+history:
+  events/commerce/order.shipped.v1.schema.yaml: |
+    title: commerce.order.shipped
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: retired
+files:
+  events/commerce/order.shipped.v1.schema.yaml: |
+    title: commerce.order.shipped
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: draft
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-006
+    path: events/commerce/order.shipped.v1.schema.yaml
+    field: x-event.status

@@ -1,0 +1,17 @@
+description: A stub cannot add a supertype its target does not declare.
+base: commerce
+files:
+  semantic/crm.ontology.yaml: |
+    version: 0.3.0.dev0
+    name: crm
+    annotations: {x-acme-owner: group:default/commerce}
+    concepts:
+      - name: Customer
+        type: EntityType
+        identify_by: [email]
+        relationships: [{name: email, roles: [{concept: String}], verbalizes: ["{Customer} has email {String}"]}]
+      - {name: Order, type: EntityType, extends: [Customer], annotations: {x-acme-concept: concept:commerce/order}}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-ONT-005, path: semantic/crm.ontology.yaml, field: 'concepts[1].extends', contains: 'declares extends []'}

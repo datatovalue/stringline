@@ -1,0 +1,8 @@
+description: CRLF line endings in AGENTS.md pass agents install --check as equivalent to LF.
+base: commerce
+command: agents install --check --repo . --no-skill
+files:
+  AGENTS.md: "# Agents\n\n<!-- stringline:begin (managed by stringline agents install) -->\r\nBefore adding or changing events, tracking, tables, datasets, metrics, sinks,\r\nAPIs or schemas, use the `stringline` skill: find the Stringline estate,\r\ndeclare the change there first, then implement and run its checks.\r\n<!-- stringline:end -->\r\n"
+expect:
+  exit: 0
+  diagnostics: []
