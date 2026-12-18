@@ -1,0 +1,37 @@
+description: A physical rename cannot hide a label removal on the same property ID.
+base: minimal
+history:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - id: legacy
+            name: id
+            physicalName: legacy_id
+            customProperties: [{property: personalData, value: direct}]
+          - id: current
+            name: id
+            physicalName: current_id
+            customProperties: [{property: personalData, value: direct}]
+files:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - id: legacy
+            name: id
+            physicalName: legacy_id
+            customProperties: [{property: personalData, value: direct}]
+          - id: current
+            name: id
+            physicalName: new_id
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-011, path: contracts/shop/customers.odcs.yaml, field: 'schema[0].properties[1]', contains: removed personalData}

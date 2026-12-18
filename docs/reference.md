@@ -604,7 +604,7 @@ A column takes one personal-data label, in its own `customProperties`:
   customProperties: [{property: personalData, value: indirect}]
 ```
 
-Lowering an assessed column's label relative to the same `name` at the merge
+Lowering an assessed column's label relative to its assessment at the merge
 base needs `schema-change-reviewed`.
 
 The value is `none`, `indirect` or `direct`. A column without a label is
@@ -612,6 +612,17 @@ The value is `none`, `indirect` or `direct`. A column without a label is
 policy that tests `resource.personalData != "none"` treats it as personal. A
 label on a nested property, under `properties` or `items` of a JSON column,
 is checked but not exported.
+
+Removing the label from a column that was assessed at the merge base also
+needs `schema-change-reviewed` (`SL-EVO-011`). An accepted removal is
+reported as a note.
+
+Stringline compares each column with the strongest assessment matched by
+any of three keys: match name, property `id`, or logical name. Each key
+must be unique on both sides to count as a match. An unmatched column
+with a repeated logical name is compared with the strongest remaining
+merge-base assessment for that name. Only an unambiguous match within
+that logical name removes a base column from this fallback.
 
 ## Sinks
 
@@ -795,6 +806,7 @@ A released code keeps its meaning.
 | `SL-EVO-008` | a sink that was off at the merge base is turned on |
 | `SL-EVO-009` | the fields a sink mapping lists changed |
 | `SL-EVO-010` | a column's personalData label was lowered |
+| `SL-EVO-011` | a column's personalData label was removed |
 | `SL-SNK-001` | a sink profile does not match its file name |
 | `SL-SNK-002` | a sink mapping lacks its event major |
 | `SL-SNK-003` | a sink mapping names an event major no file declares |

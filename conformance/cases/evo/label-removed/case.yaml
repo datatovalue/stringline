@@ -1,0 +1,35 @@
+description: Dropping an assessed column label needs review, including when unrelated custom properties remain.
+base: minimal
+history:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: customer_id
+            customProperties:
+              - {property: displayName, value: Customer ID}
+              - {property: personalData, value: indirect}
+          - name: customer_status
+            customProperties: [{property: personalData, value: none}]
+          - name: account_type
+files:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: account_type
+          - name: customer_id
+            customProperties: [{property: displayName, value: Customer ID}]
+          - name: customer_status
+            customProperties: []
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-011, path: contracts/shop/customers.odcs.yaml, field: 'schema[0].properties[1]', contains: removed personalData}
+    - {code: SL-EVO-011, path: contracts/shop/customers.odcs.yaml, field: 'schema[0].properties[2]', contains: removed personalData}
