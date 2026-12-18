@@ -30,16 +30,23 @@ class WaiverWorkflow(unittest.TestCase):
                         GITHUB_ENV=str(self.exports), GITHUB_REPOSITORY="acme/estate", HEAD_REPO="acme/estate",
                         HAS_LABEL="true", PR_BASE=self.base, PR_HEAD=self.base, PR_NUMBER="17",
                         REVIEWER="reviewer", WAIVER_RESULT="skipped", STORE=str(self.tmp))
+        self.current_pr(self.base, ["schema-change-reviewed"])
         script(self.tmp / "gh", """#!/bin/bash
 set -eu
 if [[ "$*" == "api --method POST repos/acme/estate/statuses/$PR_HEAD -f state=success -f context=stringline/waiver/pr-$PR_NUMBER -f description=schema-change-reviewed added by reviewer --silent" ]]; then
-  printf '[[{"context":"stringline/waiver/pr-%s","state":"success"}]]' "$PR_NUMBER" > "$STORE/$PR_HEAD"
+  printf '[[{"context":"stringline/waiver/pr-%s","state":"success","creator":{"login":"github-actions[bot]"}}]]' "$PR_NUMBER" > "$STORE/$PR_HEAD"
+elif [[ "$*" == "api repos/acme/estate/pulls/$PR_NUMBER" ]]; then
+  cat "$STORE/pull"
 elif [[ "$*" == "api --paginate --slurp repos/acme/estate/commits/$PR_HEAD/statuses?per_page=100" ]]; then
   if [[ -f "$STORE/$PR_HEAD" ]]; then cat "$STORE/$PR_HEAD"; else echo '[[]]'; fi
 else
   exit 1
 fi
 """)
+
+    def current_pr(self, head, labels):
+        (self.tmp / "pull").write_text(json.dumps({"head": {"sha": head},
+                                                  "labels": [{"name": label} for label in labels]}))
 
     def steps(self, job):
         return yaml.safe_load(TEMPLATE.read_text())["jobs"][job]["steps"]
@@ -67,7 +74,7 @@ fi
             self.assertIn(condition, writer["if"])
         self.assertEqual(reader["needs"], "waiver")
         self.assertEqual(reader["if"], "always()")
-        self.assertEqual(reader["permissions"], {"contents": "read", "statuses": "read"})
+        self.assertEqual(reader["permissions"], {"contents": "read", "statuses": "read", "pull-requests": "read"})
         core = yaml.safe_load(CORE.read_text())["jobs"]
         self.assertEqual(core["waiver"], writer)
         self.assertEqual(core["check"]["steps"][:2], reader["steps"][:2])
@@ -83,21 +90,71 @@ fi
         (self.repo / "change").touch()
         head = commit(self.repo)
         for override in ({"PR_HEAD": head}, {"PR_NUMBER": "18"}):
+            self.current_pr(override.get("PR_HEAD", self.base), ["schema-change-reviewed"])
             result, exports = self.select(**override)
             self.assertNotEqual(result.returncode, 0)
             self.assertTrue(result.stderr.rstrip().endswith("remove it and add it again"))
             self.assertEqual(exports, {})
-        for override in ({"HAS_LABEL": "false"}, {"HEAD_REPO": "acme/fork"}):
-            result, exports = self.select(**override)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(exports["SCHEMA_CHANGE_REVIEWED"], "0")
+        result, exports = self.select(HEAD_REPO="acme/fork")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exports["SCHEMA_CHANGE_REVIEWED"], "0")
+
+    def test_status_creator_must_be_the_actions_bot(self):
+        for login in ("reviewer", "other-app[bot]", None):
+            with self.subTest(login=login):
+                status = {"creator": {"login": login}, "context": "stringline/waiver/pr-17", "state": "success"}
+                (self.tmp / self.base).write_text(json.dumps([[status]]))
+                result, exports = self.select()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(result.stderr.rstrip().endswith("remove it and add it again"))
+                self.assertEqual(exports, {})
+
+    def test_rerun_after_label_removal(self):
+        self.assertEqual(self.run_step(self.steps("waiver")[0])[0].returncode, 0)
+        self.current_pr(self.base, ["other-label"])
+        result, exports = self.select()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exports["SCHEMA_CHANGE_REVIEWED"], "0")
+
+    def test_old_event_after_new_head(self):
+        self.assertEqual(self.run_step(self.steps("waiver")[0])[0].returncode, 0)
+        (self.repo / "change").touch()
+        self.current_pr(commit(self.repo), ["schema-change-reviewed"])
+        result, exports = self.select()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("head has changed", result.stderr)
+        self.assertEqual(exports, {})
+
+    def test_git_trace_on_clean_tree(self):
+        result = self.check_cli({"BASE_REF": "HEAD", "GIT_TRACE": "1"})
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("SL-GIT-004", result.stdout)
+        directory = self.repo / "unreadable"
+        directory.mkdir()
+        (directory / "file").touch()
+        directory.chmod(0)
+        self.addCleanup(directory.chmod, 0o700)
+        if not os.access(directory, os.R_OK):
+            result = self.check_cli({"BASE_REF": "HEAD", "GIT_TRACE": "1"})
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn("SL-GIT-003", result.stdout)
 
     def test_unavailable_review_fails_closed(self):
+        self.assertEqual(self.run_step(self.steps("waiver")[0])[0].returncode, 0)
+        (self.tmp / "pull").write_text(json.dumps({"head": {"sha": self.base}}))
+        result, exports = self.select()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(exports, {})
+        self.current_pr(self.base, ["schema-change-reviewed"])
         for state in ("failure", "cancelled"):
-            result, exports = self.select(WAIVER_RESULT=state, HAS_LABEL="false")
+            result, exports = self.select(WAIVER_RESULT=state)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(exports, {})
-        script(self.tmp / "gh", '#!/bin/sh\necho \'[[{"context":"stringline/waiver/pr-17","state":"success"}]]\'\nexit 1\n')
+        script(self.tmp / "gh", """#!/bin/sh
+if [ "$2" = "repos/acme/estate/pulls/$PR_NUMBER" ]; then cat "$STORE/pull"; exit; fi
+echo '[[{"creator":{"login":"github-actions[bot]"},"context":"stringline/waiver/pr-17","state":"success"}]]'
+exit 1
+""")
         result, exports = self.select()
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(exports, {})

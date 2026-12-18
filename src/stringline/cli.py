@@ -86,8 +86,8 @@ def merge_base(ref):
     if base == git("rev-parse", "HEAD").strip():
         # Git can warn about an unreadable directory while reporting a successful, empty status.
         status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=normal", "--", "."],
-                                capture_output=True, check=True)
-        if status.stderr:
+                                capture_output=True, check=True, env=os.environ | {"LC_ALL": "C"})
+        if any(line.startswith((b"warning:", b"error:", b"fatal:")) for line in status.stderr.splitlines()):
             raise Invalid("cannot read the estate's Git status", code="SL-GIT-003")
         if not status.stdout:
             return base, [Diagnostic("SL-GIT-004", "base is HEAD and the estate is clean; no changes to compare",
