@@ -6989,10 +6989,9 @@ main(["agents", "install", "--repo", "."])
         for name, text in [*docs.items(), ("template AGENTS.md", template)]:
             for arguments in re.findall(r"`stringline agents install([^`]*)`", text):
                 self.assertRegex(arguments, r"^ --(global|repo)\b", name)
-        step = ("run `stringline agents install --repo .` with the new release; commit both skill copies and "
-                "`AGENTS.md`; refresh personal copies with `--global`.")
         for text in (template, docs[str(root / "docs/versioning.md")]):
-            self.assertIn(step, " ".join(text.split()).replace("Run `", "run `"))
+            self.assertIn("Run `stringline init --update` with the new release", text)
+            self.assertIn("`stringline agents install --global`", text)
         self.assertIn("refuses a symlinked destination: if another tool manages the skill directory with symlinks, put "
                       "the skill in that tool's source instead.", " ".join(docs[str(root / "docs/reference.md")].split()))
 
