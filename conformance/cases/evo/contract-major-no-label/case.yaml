@@ -1,0 +1,39 @@
+description: A higher major alone does not accept a breaking dataset change.
+base: commerce
+command: check --full
+history:
+  contracts/commerce/legacy.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    id: dataset:commerce/legacy
+    domain: commerce
+    name: legacy
+    version: 1.0.0
+    status: active
+    schema:
+      - name: legacy
+        properties: [{name: id}, {name: total}]
+files:
+  contracts/commerce/legacy.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    id: dataset:commerce/legacy
+    domain: commerce
+    name: legacy
+    version: 2.0.0
+    status: active
+    schema:
+      - name: legacy
+        properties: [{name: id}]
+env:
+  VACUUM: pass
+  OASDIFF: pass
+  DATACONTRACT: fail
+  OSSIE: pass
+  CEDAR: pass
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-012, path: contracts/commerce/legacy.odcs.yaml, severity: error, contains: schema-change-reviewed}
+  stderr_contains: [simulated-DATACONTRACT-output, '"1.0.0" -> "2.0.0"']
+  stdout_contains: ["agents install: passed"]
