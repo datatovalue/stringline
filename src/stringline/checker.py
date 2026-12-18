@@ -392,6 +392,30 @@ def reaches(pattern, here):
     return True
 
 
+def reaches_file(pattern, path):
+    """Whether an anchored glob matches a concrete file or any directory above it."""
+    if "[" in pattern or "\\" in pattern:
+        # Keep the conservative check for syntax this matcher does not model.
+        return reaches(pattern, path)
+    parts = posixpath.normpath(f"/{pattern.lstrip('/')}").strip("/").split("/")
+    names = os.fsencode(path.strip("/")).split(b"/")
+    if pattern.endswith("/"):
+        names = names[:-1]
+    offsets = {0}
+    for index, part in enumerate(parts):
+        if part == "**":
+            # A terminal /** matches descendants, not the directory itself.
+            first = min(offsets) + int(index > 0 and index == len(parts) - 1)
+            offsets = range(first, len(names) + 1)
+        else:
+            segment = os.fsencode(part)
+            offsets = {offset + 1 for offset in offsets
+                       if offset < len(names) and fnmatch.fnmatchcase(names[offset], segment)}
+        if not offsets:
+            return False
+    return True
+
+
 def covers(pattern, path):
     """Whether a CODEOWNERS pattern Stringline reads, * or /-rooted, covers path: everything, path, or a directory above it."""
     return pattern == "*" or path == pattern or path.startswith(pattern if pattern.endswith("/") else f"{pattern}/")
@@ -645,12 +669,15 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
         controls[root_workflow] = f"/{WORKFLOW}"
     declarations = {path: posixpath.normpath(f"/{prefix}{path.as_posix()}") for path in [*layer_files, *link_targets.values()]}
     coverage = declarations | controls
-    links = symlink_entries((root / path for path in coverage), repository)
-    control_targets = {Path(os.path.realpath(root / path)) for path in controls}
-    for path in sorted(links | control_targets):
+    control_sources = [root / path for path in controls]
+    control_entries = symlink_entries(control_sources, repository) | {Path(os.path.realpath(path)) for path in control_sources}
+    links = symlink_entries((root / path for path in declarations), repository)
+    for path in sorted(links | control_entries):
         if path.is_relative_to(repository):
             coverage.setdefault(Path(os.path.relpath(path, root)), f"/{path.relative_to(repository).as_posix()}")
-    outside_estate = [name for path, name in coverage.items() if path.parts[0] == ".."]
+    control_paths = controls.keys() | {Path(os.path.relpath(path, root)) for path in control_entries}
+    outside_controls = [name for path, name in coverage.items() if path.parts[0] == ".." and path in control_paths]
+    outside_declarations = [name for path, name in coverage.items() if path.parts[0] == ".." and path not in control_paths]
     rules = []
     if owners_file:
         with reading(owners_file.as_posix()):
@@ -660,7 +687,8 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                          if line.strip() and not line.lstrip().startswith("#")]
                 # Keep rules that could reach the estate or a covered path elsewhere in the repository.
                 rules = [rule for rule in rules if not rule[0].startswith("/") or reaches(rule[0], f"/{anchor}")
-                         or any(reaches(rule[0], name) for name in outside_estate)]
+                         or any(reaches(rule[0], name) for name in outside_controls)
+                         or any(reaches_file(rule[0], name) for name in outside_declarations)]
     for pattern, *_ in rules:
         require(pattern == "*" or (re.fullmatch(r"/[a-zA-Z0-9._/-]+", pattern) and not unnormalized(pattern)),
                 "SL-OWN-001", owners_file.as_posix(), f"unsupported pattern {pattern}")
