@@ -1,0 +1,33 @@
+description: A tracked directory link needs coverage even when both endpoint files are owned.
+base: minimal
+history:
+  CODEOWNERS: |
+    /CODEOWNERS @acme/ops
+    /stringline.yaml @acme/ops
+    /contracts/shop/orders.odcs.yaml @acme/ops
+    /stored/ @acme/ops
+  stored/v1/orders.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    status: active
+    domain: shop
+    name: orders
+    id: dataset:shop/orders
+    schema: [{name: orders, properties: [{name: id, logicalType: string}]}]
+  stored/v2/orders.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.1
+    status: active
+    domain: shop
+    name: orders
+    id: dataset:shop/orders
+    schema: [{name: orders, properties: [{name: id, logicalType: string}]}]
+  contracts/shop: {symlink: ../stored/v1}
+files:
+  contracts/shop: {symlink: ../stored/v2}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-OWN-004, path: contracts/shop}

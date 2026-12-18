@@ -19,3 +19,4 @@ expect:
   exit: 1
   diagnostics:
     - {code: SL-OWN-004, path: contracts/shop/orders.odcs.yaml}
+    - {code: SL-OWN-004, path: contracts/shop}

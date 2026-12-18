@@ -281,6 +281,24 @@ def visible_layer_files(layer):
     return sorted(files)
 
 
+def symlink_entries(paths, repository):
+    """Find repository link entries used by paths, including links in other links' targets."""
+    entries = set()
+    pending = list(paths)
+    while pending:
+        path = pending.pop()
+        for component in (path, *path.parents):
+            if not component.is_symlink():
+                continue
+            entry = Path(os.path.realpath(component.parent)) / component.name
+            if entry in entries or not entry.is_relative_to(repository):
+                continue
+            entries.add(entry)
+            with contextlib.suppress(OSError):
+                pending.append(entry.parent / entry.readlink())
+    return entries
+
+
 def substitutions(node, where):
     """Yield the Backstage $text, $json and $yaml substitutions in node with their field paths."""
     if isinstance(node, dict):
@@ -625,7 +643,15 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
     root_workflow = Path(f"{up}{WORKFLOW}")
     if prefix and root_workflow.is_file():
         controls[root_workflow] = f"/{WORKFLOW}"
-    root_controls = [name for path, name in controls.items() if path.parts[0] == ".."]
+    declarations = {path: f"/{anchor}{path}" for path in [*layer_files, *link_targets.values()]}
+    coverage = declarations | controls
+    repository = Path(os.path.realpath(root / up))
+    links = symlink_entries((root / path for path in coverage), repository)
+    control_targets = {Path(os.path.realpath(root / path)) for path in controls}
+    for path in sorted(links | control_targets):
+        if path.is_relative_to(repository):
+            coverage.setdefault(Path(os.path.relpath(path, root)), f"/{path.relative_to(repository).as_posix()}")
+    root_controls = [name for path, name in coverage.items() if path.parts[0] == ".."]
     rules = []
     if owners_file:
         with reading(owners_file.as_posix()):
@@ -648,8 +674,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
 
     # An unconfigured scaffold has no declarations and init cannot choose a reviewer on the user's behalf.
     codeowners = {}
-    declarations = {path: f"/{anchor}{path}" for path in [*layer_files, *link_targets.values()]}
-    for path, name in (declarations | controls).items():
+    for path, name in coverage.items():
         owners = effective_owners(name) if repository_owners else []
         if owners and all(CODEOWNER.fullmatch(owner) for owner in owners):
             codeowners[path] = {owner.casefold() for owner in owners}
