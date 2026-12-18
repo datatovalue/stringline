@@ -3,7 +3,7 @@ base: empty
 origin: git@github.com:Acme/App.git
 files:
   stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     estate:
       repo: acme/app
       rev: "1111111111111111111111111111111111111111"
@@ -29,7 +29,7 @@ files:
           "repo": "acme/app",
           "rev": "1111111111111111111111111111111111111111",
           "sinks": [],
-          "stringline": "0.1"
+          "stringline": "0.2"
         }
       },
       "format": 3

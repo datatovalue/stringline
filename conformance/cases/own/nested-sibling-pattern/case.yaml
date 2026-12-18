@@ -6,7 +6,7 @@ files:
     /other/** @acme/other
     /hubs/data/org/ @acme/ops
   hubs/data/stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     org: acme
     external: {}
   hubs/data/org/catalog-info.yaml: |

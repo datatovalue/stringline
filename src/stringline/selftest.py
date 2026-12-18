@@ -18,14 +18,10 @@ def run(check, base, tests):
         if "schema_diff" in case:
             old, new = case["schema_diff"]
 
-            def diff(reviewed):
-                changes = []
-                compatibility(old, new, "", lambda where, message, review=False: changes.append(
-                    Diagnostic("SL-EVO-002" if review else "SL-EVO-001", message, "schema", where or None)), reviewed)
-                return changes
-
-            errors = diff(reviewed=False)
-            remaining = diff(reviewed=True) if case.get("review_accepts") else []
+            errors = []
+            compatibility(old, new, "", lambda where, message, review=False: errors.append(
+                Diagnostic("SL-EVO-002" if review else "SL-EVO-001", message, "schema", where or None)))
+            remaining = [d for d in errors if d.code == "SL-EVO-001"] if case.get("review_accepts") else []
             if remaining:
                 sys.exit(f"{path}: reviewed case still fails: {[str(d) for d in remaining]}")
         else:

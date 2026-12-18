@@ -18,7 +18,7 @@ estate:
 command: sync --check
 files:
   stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     estate: {repo: acme/estate, rev: "@ESTATE_REV@", path: hubs/data/}
     uses: [{dataset: dataset:shop/orders}]
   stringline.lock.json: |

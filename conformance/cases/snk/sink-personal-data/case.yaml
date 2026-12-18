@@ -7,6 +7,11 @@ files:
 expect:
   exit: 1
   diagnostics:
+  - code: SL-EVO-010
+    severity: note
+    path: contracts/commerce/orders.odcs.yaml
+    field: schema[0].properties[1]
+    contains: accepted by schema-change-reviewed
   - code: SL-SNK-019
     path: sinks/bigquery.yaml
     field: mappings[0].fields[1]

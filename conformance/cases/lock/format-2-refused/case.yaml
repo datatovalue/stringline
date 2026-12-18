@@ -2,13 +2,13 @@ description: A format-2 lock reports the earlier-release upgrade message.
 base: empty
 files:
   stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     estate: acme/estate@1111111111111111111111111111111111111111
     uses: [{dataset: dataset:commerce/orders}]
   stringline.lock.json: |
     {"format": 2, "external": {"estate": {
       "repo": "acme/estate", "rev": "1111111111111111111111111111111111111111", "path": ".",
-      "committed": "2026-01-01T00:00:00+00:00", "org": "acme", "stringline": "0.1", "sinks": [],
+      "committed": "2026-01-01T00:00:00+00:00", "org": "acme", "stringline": "0.2", "sinks": [],
       "definitions": {"dataset:commerce/orders": {
         "file": "contracts/commerce/orders.odcs.yaml", "owner": "group:default/commerce",
         "status": "draft", "address": [], "columns": {}

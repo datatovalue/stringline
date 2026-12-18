@@ -3,7 +3,7 @@ base: commerce
 command: export --to out
 files:
   stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     org: acme
     external: {}
     verbs: 1

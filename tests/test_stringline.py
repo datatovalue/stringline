@@ -112,15 +112,13 @@ class Selftest(unittest.TestCase):
             "sink-column", "sink-dataset-name", "sink-field-copy", "sink-fields-change", "sink-lands-column", "sink-payload",
             "sink-personal-data", "substitution-metadata", "type-narrowed", "type-widened", "wrong-kind"])
 
-    def test_a_reviewed_case_that_still_fails_is_diffed_once_each_way(self):
+    def test_a_reviewed_case_that_still_breaks_compatibility_fails(self):
         with tempfile.TemporaryDirectory() as tests:
             Path(tests, "narrowed.yaml").write_text(yaml.safe_dump(
                 {"schema_diff": [{"type": "number"}, {"type": "integer"}], "review_accepts": True, "expect": "narrowed"}))
-            with mock.patch("stringline.selftest.compatibility", wraps=compatibility) as diffed, \
-                    self.assertRaises(SystemExit) as raised:
+            with self.assertRaises(SystemExit) as raised:
                 selftest(check, None, Path(tests))
         self.assertIn("reviewed case still fails", str(raised.exception.code))
-        self.assertEqual(diffed.call_count, 2)
 
     def test_no_fixtures_fails(self):
         with tempfile.TemporaryDirectory() as empty, self.assertRaises(SystemExit) as raised:
@@ -225,6 +223,13 @@ class Codes(unittest.TestCase):
         self.assertEqual([(code, re.sub(r"[\\`]", "", meaning)) for code, meaning in rows], list(CODES.items()))
 
 
+def reported(old, new):
+    """What compatibility() reports from old to new, each as (where, message, review)."""
+    changes = []
+    compatibility(old, new, "", lambda where, message, review=False: changes.append((where, message, review)))
+    return changes
+
+
 class Evolution(unittest.TestCase):
     def test_loosening_needs_review_and_breaking_stays_a_failure(self):
         review, incompatible = "requires schema-change-reviewed", "incompatible"
@@ -263,9 +268,8 @@ class Evolution(unittest.TestCase):
         ]
         for old, new, change, kind in cases:
             with self.subTest(old=old, new=new):
-                errors, reviewed = [], []
-                compatibility(old, new, "", lambda where, message, flag=False: errors.append((where, message, flag)), False)
-                compatibility(old, new, "", lambda where, message, flag=False: reviewed.append((where, message, flag)), True)
+                errors = []
+                compatibility(old, new, "", lambda where, message, flag=False: errors.append((where, message, flag)))
                 self.assertEqual(len(errors), 1, errors)
                 where, message, flag = errors[0]
                 self.assertEqual(where, "")
@@ -274,18 +278,121 @@ class Evolution(unittest.TestCase):
                 self.assertEqual(flag, kind == review)
                 if kind == review:
                     self.assertTrue(message.endswith(review), message)
-                    self.assertEqual(reviewed, [])
                 else:
                     self.assertNotIn(review, message)
-                    self.assertEqual(reviewed, errors)
 
     def test_changes_are_located_by_json_pointer(self):
         # / and ~ in a property name are escaped, as RFC 6901 has it.
         old, new = ({"properties": {"a/b": {"type": type_}, "c~d": {"type": type_}}} for type_ in ("string", "integer"))
         changes = []
-        compatibility(old, new, "", lambda where, message, flag=False: changes.append((where, message)), False)
+        compatibility(old, new, "", lambda where, message, flag=False: changes.append((where, message)))
         self.assertEqual(changes, [("/properties/a~1b", "changed or narrowed type"),
                                    ("/properties/c~0d", "changed or narrowed type")])
+
+    def test_a_closed_object_takes_the_keys_its_patterns_match(self):
+        def closed(patterns, **properties):
+            schema = {"type": "object", "additionalProperties": False, "properties": properties}
+            return schema | ({"patternProperties": patterns} if patterns is not None else {})
+
+        def added(name, where=""):
+            # No pattern is quoted, so a sink diagnostic cannot print one.
+            return (where, f"property {name} added to a closed object whose patternProperties admitted it requires "
+                    "schema-change-reviewed", True)
+
+        promo, string = {"^promo_": {}}, {"type": "string"}
+        cases = [
+            # The pattern admitted any value of promo_id; a string schema rejects 1.
+            (closed(promo), closed(promo, promo_id=string), [added("promo_id")]),
+            (closed({"^promo_": True}), closed({"^promo_": True}, promo_id=string), [added("promo_id")]),
+            # Keys match as jsonschema matches them, with re.search: unanchored, anywhere in the name.
+            (closed({"promo": {}}), closed({"promo": {}}, last_promo_id=string), [added("last_promo_id")]),
+            # A tightening of the pattern's own schema may reject a value; so does a certain narrowing, as on an open
+            # object.
+            (closed({"^promo_": string}), closed({"^promo_": string}, promo_id=string | {"maxLength": 8}),
+             [added("promo_id")]),
+            (closed({"^promo_": {"type": "integer"}}), closed({"^promo_": {"type": "integer"}}, promo_id=string),
+             [added("promo_id")]),
+            # A property added to an open object inside the property's schema may reject a value too.
+            (closed({"^promo_": {"type": "object"}}),
+             closed({"^promo_": {"type": "object"}}, promo_id={"type": "object", "properties": {"a": string}}),
+             [added("promo_id")]),
+            # Every pattern that matched applied; one that the property takes nothing from is enough.
+            (closed({"^promo_": {"minLength": 1}, "_id$": {}}),
+             closed({"^promo_": {"minLength": 1}, "_id$": {}}, promo_id=string), [added("promo_id")]),
+            # Nested objects are compared alike, at their own pointer.
+            ({"properties": {"cart": closed(promo)}}, {"properties": {"cart": closed(promo, promo_id=string)}},
+             [added("promo_id", "/properties/cart")]),
+            ({"items": closed(promo)}, {"items": closed(promo, promo_id=string)}, [added("promo_id", "/items")]),
+            # A pattern edited or removed beside the property is a change of its own, and the property is compared
+            # with the pattern as it was, loosening included.
+            (closed({"^promo_": {"type": "integer"}}), closed({"^promo_": {"type": "number"}}, promo_id=True),
+             [added("promo_id"), ("", "changed patternProperties; compatibility is not established", False)]),
+            (closed({"^promo_": {"type": "integer"}}), closed(None, promo_id=True),
+             [added("promo_id"), ("", "removed patternProperties; compatibility is not established", False)]),
+            # No pattern matched, so no payload held the key.
+            (closed(promo), closed(promo, note=string), []),
+            # A false pattern forbade the key.
+            (closed({"^promo_": False}), closed({"^promo_": False}, promo_id=string), []),
+            (closed({"^promo_": False, "_id$": {}}), closed({"^promo_": False, "_id$": {}}, promo_id=string), []),
+            # The property's schema shows no change from the pattern's, or from one of them.
+            (closed({"^promo_": string}), closed({"^promo_": string}, promo_id=string), []),
+            (closed({"^promo_": string, "_id$": {}}), closed({"^promo_": string, "_id$": {}}, promo_id=string), []),
+            # A pattern the change keeps still applies beside the property, so a property that accepts more than it,
+            # or only describes or labels the key, takes nothing away.
+            (closed({"^promo_": {"type": "integer"}}), closed({"^promo_": {"type": "integer"}}, promo_id=True), []),
+            (closed({"^promo_": {"type": "integer"}}), closed({"^promo_": {"type": "integer"}}, promo_id={}), []),
+            (closed({"^promo_": string}), closed({"^promo_": string}, promo_id={"description": "A code."}), []),
+            (closed({"^promo_": string | {"maxLength": 8}}),
+             closed({"^promo_": string | {"maxLength": 8}}, promo_id=string | {"maxLength": 16}), []),
+            (closed({"^promo_": {"type": "integer"}}),
+             closed({"^promo_": {"type": "integer"}}, promo_id={"type": ["integer", "string"]}), []),
+            (closed({"^promo_": {"enum": ["a"]}}), closed({"^promo_": {"enum": ["a"]}}, promo_id={"enum": ["a", "b"]}),
+             []),
+            (closed({"^promo_": {"x-personal-data": "direct"}}),
+             closed({"^promo_": {"x-personal-data": "direct"}}, promo_id={"x-personal-data": "none"}), []),
+        ]
+        for old, new, changes in cases:
+            with self.subTest(old=old, new=new):
+                self.assertEqual(reported(old, new), changes)
+        # The first case as payloads: what the merge base accepted, the change rejects.
+        old, new, _ = cases[0]
+        payload = {"promo_id": 1}
+        self.assertTrue(Draft202012Validator(old).is_valid(payload))
+        self.assertFalse(Draft202012Validator(new).is_valid(payload))
+        # And a kept pattern with a property of true: both accept and reject the same payloads.
+        old, new = closed({"^promo_": {"type": "integer"}}), closed({"^promo_": {"type": "integer"}}, promo_id=True)
+        for payload in ({"promo_id": 1}, {"promo_id": "a"}):
+            self.assertEqual(Draft202012Validator(old).is_valid(payload), Draft202012Validator(new).is_valid(payload))
+
+    def test_property_names_that_are_no_strings_do_not_stop_the_comparison(self):
+        # YAML reads an unquoted key such as on as True; SL-EVT-007 reports it, and every other change still shows.
+        closed = {"type": "object", "additionalProperties": False, "patternProperties": {"^promo_": {}}}
+        string, tightened = {"type": "string"}, ("/properties/a", "tightened maxLength (9 -> 5)", False)
+        cases = [
+            # No pattern matches a key that is no string, as no payload key is one.
+            ({**closed, "properties": {"a": {"maxLength": 9}}},
+             {**closed, "properties": {"a": {"maxLength": 5}, True: string}}, [tightened]),
+            ({**closed, "properties": {}}, {**closed, "properties": {True: string, "promo_id": string}},
+             [("", "property promo_id added to a closed object whose patternProperties admitted it requires "
+                   "schema-change-reviewed", True)]),
+            # Names that do not compare are sorted strings first, also on an open object and where both revisions
+            # name them.
+            ({"properties": {}}, {"properties": {True: {}, "a": {}}},
+             [("", f"property {name} added to an open object requires schema-change-reviewed", True)
+              for name in ("a", "True")]),
+            ({"properties": {True: {}, "a": {"maxLength": 9}}}, {"properties": {True: {}, "a": {"maxLength": 5}}},
+             [tightened]),
+            ({"properties": {True: {}, "a": {}}}, {"properties": {}},
+             [("", "removed property a", False), ("", "removed property True", False)]),
+            ({"properties": {"a": {"maxLength": 9, True: 1}}}, {"properties": {"a": {"maxLength": 5}}},
+             [tightened, ("/properties/a", "removed True requires schema-change-reviewed", True)]),
+            # Names that compare keep their own order: unquoted 2 and 10 are numbers, and 2 comes first.
+            (yaml.safe_load("properties: {10: {}, 2: {}}"), {"properties": {}},
+             [("", "removed property 2", False), ("", "removed property 10", False)]),
+        ]
+        for old, new, changes in cases:
+            with self.subTest(old=old, new=new):
+                self.assertEqual(reported(old, new), changes)
 
 
 # How check refuses a schema reference or keyword outside Stringline's JSON Schema subset.
@@ -2277,6 +2384,33 @@ class Estate(unittest.TestCase):
         crm.write_text(crm.read_text().replace("amount: {type: number, minimum: 0}", "amount: {type: number}"))
         self.assertEqual(self.reviewed(False)[0], [f"SL-EVO-007 sinks/schemas/crm.order.schema.yaml: /properties/amount: removed minimum{needs}"])
         self.assertEqual(self.reviewed(True)[0], [])
+
+    def test_a_reviewed_sink_repair_requires_readable_git_blobs(self):
+        self.example()
+        name = "sinks/schemas/bigquery.order.schema.yaml"
+        shared = "events/_shared/old.schema.yaml"
+        sink, schema = self.estate / "sinks/bigquery.yaml", self.estate / name
+        enabled, current = sink.read_text(), schema.read_text()
+        sink.write_text(enabled.replace("enabled: true", "enabled: false"))
+        (self.estate / shared).parent.mkdir(exist_ok=True)
+        (self.estate / shared).write_text("type: object\n")
+        schema.write_text("$ref: ../../events/_shared/old.schema.yaml\n")
+        base = commit(self.estate)
+        schema.write_text(current)
+        sink.write_text(enabled)
+        real = checker.git
+        for missing in (name, shared):
+            with self.subTest(missing=missing):
+                def fail_blob(*args, **kwargs):
+                    if args == ("show", f"{base}:./{missing}"):
+                        raise subprocess.CalledProcessError(128, ["git", *args], stderr="unreadable blob")
+                    return real(*args, **kwargs)
+
+                with contextlib.chdir(self.estate), mock.patch.object(checker, "git", fail_blob):
+                    found = check(base, reviewed=True)[0]
+                self.assertEqual([(d.code, d.file) for d in found if d.severity == "error"],
+                                 [("SL-READ-004", f"{missing} (merge-base)")])
+                self.assertFalse(any(d.code == "SL-EVO-007" for d in found))
 
     def test_turning_a_sink_on_needs_the_review_label(self):
         self.example()

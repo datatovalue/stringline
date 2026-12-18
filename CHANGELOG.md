@@ -1,14 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (unreleased)
 
-- **Dataset contracts.** Sync copies each used dataset's ODCS file to
-  `stringline/contracts/` and reports version changes. Run `stringline sync`
-  to upgrade a format-2 lock. Working-tree export also writes contracts.
-
+- **Patterns on closed objects.** A property added to an object with
+  `additionalProperties: false` needs the `schema-change-reviewed` label
+  (`SL-EVO-002`) when a `patternProperties` pattern at the merge base matched
+  its name, unless that pattern was `false` or the checker can establish that
+  the property imposes no constraint beyond the matching patterns. Such a
+  property could reject payloads that were valid before, and `check` passed
+  it.
+- **Property names that are no strings.** An unquoted key such as `on` under
+  `properties` no longer stops the schema comparison; `SL-EVT-007` reports
+  it, and every other change is still reported.
+- `stringline check` reports each change accepted by the
+  `schema-change-reviewed` label as a note in text and JSON output.
 - **Producer tests.** Export working-tree event schemas with `stringline export`
   and validate emitted payloads against them. Linked manifests warn when they
   pin their own repository.
+- **Dataset contracts.** Sync copies each used dataset's ODCS file to
+  `stringline/contracts/` and reports version changes. Run `stringline sync`
+  to upgrade a format-2 lock. Working-tree export also writes contracts.
 
 ## 0.1.0
 

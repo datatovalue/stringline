@@ -1,0 +1,33 @@
+description: The review label records which column lowered its personalData label.
+reviewed: true
+base: commerce
+history:
+  contracts/commerce/customers.odcs.yaml: |
+    id: dataset:commerce/customers
+    domain: commerce
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: customer_id
+            customProperties: [{property: personalData, value: direct}]
+files:
+  contracts/commerce/customers.odcs.yaml: |
+    id: dataset:commerce/customers
+    domain: commerce
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: customer_id
+            customProperties: [{property: personalData, value: indirect}]
+expect:
+  exit: 0
+  diagnostics:
+  - code: SL-EVO-010
+    severity: note
+    path: contracts/commerce/customers.odcs.yaml
+    field: schema[0].properties[0]
+    contains: >-
+      lowered personalData (direct -> indirect) requires schema-change-reviewed;
+      accepted by schema-change-reviewed

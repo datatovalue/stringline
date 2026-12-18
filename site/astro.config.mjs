@@ -20,7 +20,7 @@ const repoDocs = {
     const path = target.pathname.slice(repository.pathname.length);
     const page = route(path);
     const kind = path.endsWith("/") ? "tree" : "blob";
-    ctx.setField(node, "url", (page ? `/${page}/` : `${github}${kind}/main/${path}`) + target.hash);
+    ctx.setField(node, "url", (page ? `/${page}/` : `${github}${kind}/stable/${path}`) + target.hash);
   },
 };
 

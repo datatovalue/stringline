@@ -4,7 +4,7 @@ command: sync
 estate:
   CODEOWNERS: "* @acme/shop\n"
   hub/stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     org: acme
     external: {}
   hub/org/catalog-info.yaml: |
@@ -17,7 +17,7 @@ estate:
     spec: {owner: group:default/shop}
 files:
   stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     estate: {repo: acme/estate, rev: "@ESTATE_REV@", path: hub}
     uses: [{dataset: dataset:shop/orders}]
 expect:

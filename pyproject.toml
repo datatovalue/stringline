@@ -1,6 +1,6 @@
 [project]
 name = "stringline"
-version = "0.1.0"
+version = "0.2.0"
 description = "Data declarations as code: open standards tied together by typed references and checked in CI."
 authors = [{ name = "Data to Value" }]
 keywords = ["data-contracts", "data-governance", "data-catalog", "ci"]
