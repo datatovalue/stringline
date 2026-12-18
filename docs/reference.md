@@ -76,6 +76,13 @@ The generated workflow sets it when a same-repository pull request has the
 its current head commit. A successful estate check in text mode also points to `make semantic`
 when it finds an ontology or mapping file.
 
+The workflow reads the current head and labels from GitHub on each run,
+including reruns. It accepts a successful review status created by
+`github-actions[bot]` for this pull request on the tested head. Another
+workflow in the same repository with `statuses: write` can write the same
+status. Require code-owner review for changes to `.github/workflows/` to
+protect who can change those workflows.
+
 In a [linked repository](linking.md), `check` verifies what `uses` lists
 instead, and ignores `--base`.
 
