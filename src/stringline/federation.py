@@ -934,16 +934,15 @@ def publish_export(root, typed, changed, extra):
             # Only the directory permissions matter for unlinking. An obsolete file may be unreadable.
             Path(destination).touch()
         elif path not in changed:
-            shutil.copy2(source, destination)
+            shutil.copy2(source, destination, follow_symlinks=False)
 
     try:
         guarded(target, command="export")
         previous = target.lstat() if os.path.lexists(target) else None
         if previous is not None and (target != root / EVENTS or not stat.S_ISDIR(previous.st_mode)):
             raise Invalid("destination changed during export", code="SL-LOCK-007")
-        scratch = tempfile.TemporaryDirectory(prefix=".stringline-export-", dir=target.parent,
-                                              ignore_cleanup_errors=True, delete=False)
-        stage, backup = Path(scratch.name) / "next", Path(scratch.name) / "previous"
+        scratch = Path(tempfile.mkdtemp(prefix=".stringline-export-", dir=target.parent))
+        stage, backup = scratch / "next", scratch / "previous"
         if previous is not None:
             shutil.copytree(target, stage, symlinks=True, copy_function=copy_schema)
         else:
@@ -994,7 +993,12 @@ def publish_export(root, typed, changed, extra):
         return [Diagnostic("SL-LOCK-007", message, str(location))]
     finally:
         if scratch is not None and not keep_backup:
-            scratch.cleanup()
+            # Only directories need write permission for cleanup. A file in the old tree can
+            # have another hard link outside the managed subtree.
+            for directory, _, _ in scratch.walk():
+                with contextlib.suppress(OSError):
+                    directory.chmod(0o700)
+            shutil.rmtree(scratch, ignore_errors=True)
     return []
 
 
