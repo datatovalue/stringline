@@ -176,7 +176,7 @@ def execute(case, source, tmp, cli):
     overlay(repo, case.get("files", {}), source, rev)
     command = shlex.split(case.get("command", "check"))
     sub = next(iter(command[2:] if command[:1] == ["--root"] else command), "")
-    if sub not in {"check", "index", "sync", "init", "agents"}:
+    if sub not in {"check", "index", "sync", "export", "init", "agents"}:
         raise ValueError(f"unknown command {command}")
     if any(Path(v).is_absolute() or ".." in Path(v).parts for arg in command[1:] for v in (arg.split("=", 1)[-1],)):
         raise ValueError(f"command path leaves repository: {command}")
@@ -201,7 +201,7 @@ def execute(case, source, tmp, cli):
         return result
 
     outputs = tmp if sub == "agents" and "--global" in command else repo
-    before = snapshot(outputs) if "--check" in command or sub == "sync" else None
+    before = snapshot(outputs) if "--check" in command or sub in {"sync", "export"} else None
     result = invoke()
     if before is not None and ("--check" in command or result.returncode) and before != snapshot(outputs):
         raise ValueError("read-only or failed command changed files")

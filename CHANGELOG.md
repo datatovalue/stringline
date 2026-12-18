@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Producer tests.** Export working-tree event schemas with `stringline export`
+  and validate emitted payloads against them. Linked manifests warn when they
+  pin their own repository.
+
 ## 0.1.0
 
 The first public release.

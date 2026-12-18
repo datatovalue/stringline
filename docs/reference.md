@@ -116,6 +116,22 @@ In a linked repository, fetches the pinned estate commit and writes
 `--check` changes nothing and exits 1 if `sync` would change anything.
 `--from estate=CLONE` reads the commit from a local clone.
 
+### export
+
+```sh
+stringline export [--root ESTATE] --to DIR [--check]
+```
+
+Checks the working estate against `HEAD` and exports every declared event
+major. Uncommitted schema changes are included. `DIR` is relative to the
+directory where you run the command.
+
+The schema files have the same bytes and layout as `sync`, under
+`DIR/stringline/events/`. Export removes extra files in that subtree. If
+the estate has errors or a schema cannot be exported, nothing is written.
+`--check` writes nothing and exits 1 with `SL-EXP-001` when a schema file is
+missing, changed or extra.
+
 ### agents install
 
 ```sh
@@ -748,8 +764,10 @@ A released code keeps its meaning.
 | `SL-GIT-001` | there is no Git history, so breaking-change checks are skipped |
 | `SL-GIT-002` | the base has no stringline.yaml, so breaking-change checks compare nothing |
 | `SL-GIT-003` | Git history cannot be read |
+| `SL-EXP-001` | an event schema file differs from what export writes for the working estate |
 | `SL-LINK-001` | a linked repository lists nothing under uses, or the command does not apply there |
 | `SL-LINK-002` | component, a used ID or a used event major is not defined by the estate at the pinned commit |
+| `SL-LINK-003` | a linked manifest pins its own repository |
 | `SL-LOCK-001` | stringline.lock.json is missing, unreadable or not in the shape sync writes |
 | `SL-LOCK-002` | stringline.lock.json has a format this release does not read |
 | `SL-LOCK-003` | stringline.lock.json repeats a key |
