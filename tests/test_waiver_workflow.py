@@ -1,4 +1,5 @@
 """Run the workflow shell steps against a local commit-status store and real Git history."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 import yaml
@@ -28,13 +30,15 @@ class WaiverWorkflow(unittest.TestCase):
         self.exports = self.tmp / "exports"
         self.env = dict(PATH=f"{self.tmp}:{os.environ['PATH']}", GITHUB_EVENT_NAME="pull_request",
                         GITHUB_ENV=str(self.exports), GITHUB_REPOSITORY="acme/estate", HEAD_REPO="acme/estate",
-                        HAS_LABEL="true", PR_BASE=self.base, PR_HEAD=self.base, PR_NUMBER="17",
+                        HAS_LABEL="true", PR_BASE=self.base, PR_BASE_REF="main", PR_HEAD=self.base, PR_NUMBER="17",
                         REVIEWER="reviewer", WAIVER_RESULT="skipped", STORE=str(self.tmp))
         self.current_pr(self.base, ["schema-change-reviewed"])
+        script(self.tmp / "sleep", "#!/bin/sh\nexit 0\n")
         script(self.tmp / "gh", """#!/bin/bash
 set -eu
-if [[ "$*" == "api --method POST repos/acme/estate/statuses/$PR_HEAD -f state=success -f context=stringline/waiver/pr-$PR_NUMBER -f description=schema-change-reviewed added by reviewer --silent" ]]; then
-  printf '[[{"context":"stringline/waiver/pr-%s","state":"success","creator":{"login":"github-actions[bot]"}}]]' "$PR_NUMBER" > "$STORE/$PR_HEAD"
+if [[ "$*" == "api --method POST repos/acme/estate/statuses/$PR_HEAD -f state=success -f context="*" -f description=schema-change-reviewed added by reviewer --silent" ]]; then
+  jq -n --arg context "${8#context=}" '[[{context:$context, state:"success", creator:{login:"github-actions[bot]"}}]]' > "$STORE/status.tmp"
+  mv "$STORE/status.tmp" "$STORE/$PR_HEAD"
 elif [[ "$*" == "api repos/acme/estate/pulls/$PR_NUMBER" ]]; then
   cat "$STORE/pull"
 elif [[ "$*" == "api --paginate --slurp repos/acme/estate/commits/$PR_HEAD/statuses?per_page=100" ]]; then
@@ -44,23 +48,26 @@ else
 fi
 """)
 
-    def current_pr(self, head, labels):
-        (self.tmp / "pull").write_text(json.dumps({"head": {"sha": head},
+    def current_pr(self, head, labels, target="main"):
+        (self.tmp / "pull").write_text(json.dumps({"head": {"sha": head}, "base": {"ref": target},
                                                   "labels": [{"name": label} for label in labels]}))
 
     def steps(self, job):
         return yaml.safe_load(TEMPLATE.read_text())["jobs"][job]["steps"]
 
     def run_step(self, step, **env):
-        self.exports.write_text("")
+        exports = Path(env.get("GITHUB_ENV", self.exports))
+        exports.write_text("")
         result = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=self.repo,
                                 env=self.env | env, text=True, capture_output=True)
-        return result, dict(line.split("=", 1) for line in self.exports.read_text().splitlines())
+        return result, dict(line.split("=", 1) for line in exports.read_text().splitlines())
 
     def select(self, **env):
         return self.run_step(next(s for s in self.steps("check") if "WAIVER_RESULT" in s.get("env", {})), **env)
 
     def test_job_permissions_conditions_and_copies(self):
+        workflow = yaml.load(TEMPLATE.read_text(), Loader=yaml.BaseLoader)
+        self.assertIn("edited", workflow["on"]["pull_request"]["types"])
         jobs = yaml.safe_load(TEMPLATE.read_text())["jobs"]
         writer, reader = jobs["waiver"], jobs["check"]
         self.assertEqual(writer["permissions"], {"statuses": "write"})
@@ -100,14 +107,44 @@ fi
         self.assertEqual(exports["SCHEMA_CHANGE_REVIEWED"], "0")
 
     def test_status_creator_must_be_the_actions_bot(self):
+        self.assertEqual(self.run_step(self.steps("waiver")[0])[0].returncode, 0)
+        status = json.loads((self.tmp / self.base).read_text())[0][0]
         for login in ("reviewer", "other-app[bot]", None):
             with self.subTest(login=login):
-                status = {"creator": {"login": login}, "context": "stringline/waiver/pr-17", "state": "success"}
+                status["creator"]["login"] = login
                 (self.tmp / self.base).write_text(json.dumps([[status]]))
                 result, exports = self.select()
                 self.assertNotEqual(result.returncode, 0)
                 self.assertTrue(result.stderr.rstrip().endswith("remove it and add it again"))
                 self.assertEqual(exports, {})
+
+    def test_retarget_requires_new_review(self):
+        self.assertEqual(self.run_step(self.steps("waiver")[0])[0].returncode, 0)
+        self.current_pr(self.base, ["schema-change-reviewed"], target="release/stable")
+        result, exports = self.select()
+        self.assertNotEqual(result.returncode, 0, "rerun of an event with the old target")
+        self.assertEqual(exports, {})
+        result, exports = self.select(PR_BASE_REF="release/stable")
+        self.assertNotEqual(result.returncode, 0, "review recorded on the old target")
+        self.assertTrue(result.stderr.rstrip().endswith("remove it and add it again"))
+        self.assertEqual(exports, {})
+
+    def test_check_can_read_a_later_sibling_waiver(self):
+        # Let the sibling write only after the reader has seen an empty status list.
+        waiting = self.tmp / "waiting"
+        script(self.tmp / "sleep", '#!/bin/sh\ntouch "$STORE/waiting"\n/bin/sleep 0.1\n')
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            reader = pool.submit(self.select)
+            for _ in range(500):
+                if waiting.exists() or reader.done():
+                    break
+                time.sleep(0.01)
+            self.assertTrue(waiting.exists(), "reader finished without waiting for the writer")
+            writer, _ = self.run_step(self.steps("waiver")[0], GITHUB_ENV=str(self.tmp / "sibling-exports"))
+            self.assertEqual(writer.returncode, 0, writer.stderr)
+            result, exports = reader.result(timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exports["SCHEMA_CHANGE_REVIEWED"], "1")
 
     def test_rerun_after_label_removal(self):
         self.assertEqual(self.run_step(self.steps("waiver")[0])[0].returncode, 0)
@@ -141,7 +178,7 @@ fi
 
     def test_unavailable_review_fails_closed(self):
         self.assertEqual(self.run_step(self.steps("waiver")[0])[0].returncode, 0)
-        (self.tmp / "pull").write_text(json.dumps({"head": {"sha": self.base}}))
+        (self.tmp / "pull").write_text(json.dumps({"head": {"sha": self.base}, "base": {"ref": "main"}}))
         result, exports = self.select()
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(exports, {})
@@ -152,7 +189,7 @@ fi
             self.assertEqual(exports, {})
         script(self.tmp / "gh", """#!/bin/sh
 if [ "$2" = "repos/acme/estate/pulls/$PR_NUMBER" ]; then cat "$STORE/pull"; exit; fi
-echo '[[{"creator":{"login":"github-actions[bot]"},"context":"stringline/waiver/pr-17","state":"success"}]]'
+cat "$STORE/$PR_HEAD"
 exit 1
 """)
         result, exports = self.select()

@@ -1,7 +1,7 @@
 name: CI
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
   push:
     branches: [main]
 permissions:
@@ -24,9 +24,12 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REVIEWER: ${{ github.event.sender.login }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
+          # Keep the context short even for a long target branch name.
+          target=$(printf '%s' "${PR_BASE_REF:?missing target branch}" | shasum -a 256)
           gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$PR_HEAD" \
-            -f state=success -f context="stringline/waiver/pr-$PR_NUMBER" \
+            -f state=success -f context="stringline/waiver/pr-$PR_NUMBER/${target%% *}" \
             -f description="schema-change-reviewed added by $REVIEWER" --silent
 
   check:
@@ -47,6 +50,7 @@ jobs:
         env:
           WAIVER_RESULT: ${{ needs.waiver.result }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
@@ -67,22 +71,37 @@ jobs:
             reviewed=1
           else
             base="${PR_BASE:?missing pull request base}"
-            has_label=false
             if [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]; then
-              has_label=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
-                jq -er --arg tested "$PR_HEAD" '
-                  if .head.sha != $tested then error("pull request head has changed")
-                  elif (.labels | type) != "array" then error("cannot read pull request labels")
-                  else any(.labels[]; .name == "schema-change-reviewed") | tostring end')
-            fi
-            if [[ "$has_label" == true ]]; then
-              if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$PR_HEAD/statuses?per_page=100" |
-                jq -e --arg context "stringline/waiver/pr-$PR_NUMBER" \
-                  'first(.[][] | select(.context == $context and .creator.login == "github-actions[bot]")).state == "success"' >/dev/null; then
-                echo "No verified schema-change-reviewed label on this commit; remove it and add it again" >&2
-                exit 1
-              fi
-              reviewed=1
+              target=$(printf '%s' "${PR_BASE_REF:?missing target branch}" | shasum -a 256)
+              context="stringline/waiver/pr-$PR_NUMBER/${target%% *}"
+              current_label() {
+                gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
+                  jq -er --arg head "$PR_HEAD" --arg target "$PR_BASE_REF" '
+                    if .head.sha != $head then error("pull request head has changed")
+                    elif .base.ref != $target then error("pull request target has changed")
+                    elif (.labels | type) != "array" then error("cannot read pull request labels")
+                    else any(.labels[]; .name == "schema-change-reviewed") | tostring end'
+              }
+              has_label=$(current_label)
+              # A sibling labeled run may still be starting.
+              for attempt in {1..13}; do
+                [[ "$has_label" == true ]] || break
+                state=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$PR_HEAD/statuses?per_page=100" |
+                  jq -er --arg context "$context" '
+                    first(.[][] | select(.context == $context and .creator.login == "github-actions[bot]")).state // "missing"')
+                # The PR may have changed while waiting for the status.
+                has_label=$(current_label)
+                [[ "$has_label" == true ]] || break
+                if [[ "$state" == success ]]; then
+                  reviewed=1
+                  break
+                fi
+                if [[ "$state" != missing || "$attempt" == 13 ]]; then
+                  echo "No verified schema-change-reviewed label on this commit; remove it and add it again" >&2
+                  exit 1
+                fi
+                sleep 10
+              done
             fi
           fi
           echo "BASE_REF=$base" >> "$GITHUB_ENV"

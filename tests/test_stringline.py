@@ -436,10 +436,11 @@ class Estate(unittest.TestCase):
 
     def test_the_workflow_cancels_a_superseded_pull_request_run(self):
         workflow = yaml.safe_load((self.estate / ".github/workflows/stringline.yml").read_text())
-        # A new push to a pull request cancels its running check; every push to main is checked, in a group of its own,
-        # since GitHub replaces a run waiting in a group with the next.
+        # A sibling event cannot cancel a queued or running waiver. Other PR checks still supersede each other.
         self.assertEqual(workflow["concurrency"], {
-            "group": "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}",
+            "group": "${{ github.workflow }}-${{ github.event.action == 'labeled' && "
+                     "github.event.label.name == 'schema-change-reviewed' && format('waiver-{0}', github.run_id) || "
+                     "github.event.pull_request.number || github.run_id }}",
             "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"})
 
     def test_make_install_stringline_installs_the_pinned_core(self):
