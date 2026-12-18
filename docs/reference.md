@@ -222,9 +222,10 @@ workflow templates. `stringline version` prints the release.
 `stringline init` writes a `Makefile`. CI runs the same targets.
 
 `stringline install-tools` downloads Cedar, oasdiff and Vacuum into
-`~/.local/bin`. It verifies each release archive's SHA-256 before
-installing any binaries. The binaries are available for Linux and macOS
-on x86-64 and ARM64.
+`~/.local/bin`. With `--estate`, it selects Vacuum and oasdiff when
+the current estate has OpenAPI files and Cedar when it has Cedar policies.
+It verifies every selected archive before installing any binaries. The
+binaries are available for Linux and macOS on x86-64 and ARM64.
 
 The Python tools run through `uvx` with every dependency version pinned,
 without hash enforcement.
@@ -233,7 +234,7 @@ without hash enforcement.
 | --- | --- |
 | `make check` | `stringline check --full`, then the estate's own checks |
 | `make index` | `stringline index`, as JSON on stdout |
-| `make install-ci` | Installs the pinned uv release and runs `stringline install-tools`. |
+| `make install-ci` | Installs the pinned uv release and runs `stringline install-tools --estate`. Checks each release archive's SHA-256. |
 
 | Variable | Use |
 | --- | --- |
