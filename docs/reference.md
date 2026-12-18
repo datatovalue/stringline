@@ -241,8 +241,8 @@ without hash enforcement.
 | `CEDAR=false` | Skips the Cedar CLI. `stringline check` still checks policy IDs and references. |
 | `VERBOSE=1` | Echoes each command. |
 
-Existing APIs need [oasdiff](https://github.com/oasdiff/oasdiff) on `PATH`
-for the breaking-change diff. `make install-ci` puts it in
+Existing APIs need [oasdiff](https://github.com/oasdiff/oasdiff) for the
+breaking-change diff. `make install-ci` puts it in
 `~/.local/bin`.
 
 ### estate.mk
