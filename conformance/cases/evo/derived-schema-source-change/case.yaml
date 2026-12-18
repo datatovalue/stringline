@@ -1,0 +1,16 @@
+description: Tightening a copied column needs payload review even with unchanged fields and no fixtures.
+base: commerce
+history:
+  sinks/sample.yaml: |
+    sink: sample
+    enabled: true
+    mappings:
+      - dataset: dataset:commerce/orders
+        name: row
+        fields: [order_id]
+files:
+  contracts/commerce/orders.odcs.yaml: {from: orders.odcs.yaml}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-007, path: sinks/sample.yaml, field: "/mappings/0/fields/properties/order_id", contains: tightened maxLength}

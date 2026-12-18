@@ -16,5 +16,6 @@ files:
         fields: [order_id]
 expect:
   exit: 0
-  diagnostics: []
+  diagnostics:
+    - {code: SL-SNK-008, path: sinks/sample.yaml, severity: note, contains: no fixture pairs were checked}
   absent: [SL-SNK-005, SL-SNK-020, SL-SNK-022]

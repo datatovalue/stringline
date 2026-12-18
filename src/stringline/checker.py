@@ -3,6 +3,7 @@ from collections import defaultdict
 import contextlib
 from copy import deepcopy
 import fnmatch
+from functools import cache
 from importlib.resources import files
 import json
 import math
@@ -19,7 +20,7 @@ from referencing import Registry
 from . import __version__
 from .diagnostics import (Diagnostic, DuplicateKey, EstateLoader, Invalid, SafeLoader, SchemaLoader, Unreadable, as_mapping, place, reason,
                           yaml_problem)
-from .event_schema import (LABELS, SHARED_DIR, annotation, asserted, compatibility, envelope, escaped, lowered,
+from .event_schema import (FORMATS, LABELS, SHARED_DIR, annotation, asserted, compatibility, envelope, escaped, lowered,
                            pattern_keyword, pointer, resolved, rule, same, schema_errors, schemas_at, segments,
                            shared, stray, validate, written)
 
@@ -186,21 +187,34 @@ def pairs_of(fields):
 
 
 def column_schema(column):
-    """Translate a validated ODCS column's JSON-compatible constraints."""
+    """Translate a validated ODCS column or raise ValueError for an unsupported constraint."""
     logical = column.get("logicalType")
-    kind = {"date": "string", "timestamp": "string", "time": "string", "map": "object", "vector": "array"}.get(
-        logical, logical)
-    nullable = column.get("required") is not True
-    schema = {"type": [kind, "null"] if nullable else kind} if kind else {}
     options = column.get("logicalTypeOptions", {})
+    numeric = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf")
     keywords = {
         "string": ("minLength", "maxLength", "pattern", "format"),
-        "integer": ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"),
-        "number": ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"),
+        "integer": numeric,
+        "number": numeric,
         "object": ("minProperties", "maxProperties", "required"),
         "array": ("minItems", "maxItems", "uniqueItems"),
+        "boolean": (),
+        "map": (),
+        "vector": ("dimensions", "elementType", "distanceMetric", "embeddingModel", "embeddingModelVersion", "normalized"),
+        "date": ("format",),
     }
-    schema.update({key: options[key] for key in keywords.get(logical, ()) if key in options})
+    if logical not in keywords or options.keys() - set(keywords[logical]):
+        raise ValueError("the column's logical type or type options have no supported JSON representation")
+    kind = {"date": "string", "map": "object", "vector": "array"}.get(logical, logical)
+    nullable = column.get("required") is not True
+    schema = {"type": [kind, "null"] if nullable else kind}
+    if logical in ("string", "integer", "number", "object", "array"):
+        schema.update(options)
+    if logical == "string" and "format" in options and options["format"] not in FORMATS.checkers:
+        raise ValueError("the column's string format has no supported JSON representation")
+    if logical == "date":
+        if options.get("format") != "yyyy-MM-dd":
+            raise ValueError("the column's date format has no supported JSON representation")
+        schema["format"] = "date"
     if "enum" in column:
         schema["enum"] = [entry["value"] for entry in column["enum"]]
         if nullable and None not in schema["enum"]:
@@ -208,24 +222,50 @@ def column_schema(column):
     if logical == "object" and "properties" in column:
         schema["properties"] = {field.get("physicalName", field["name"]): column_schema(field)
                                 for field in column["properties"]}
+        if "required" in options:
+            names = {field["name"]: field.get("physicalName", field["name"]) for field in column["properties"]}
+            schema["required"] = [names.get(name, name) for name in options["required"]]
     if logical == "array" and "items" in column:
         schema["items"] = column_schema(column["items"])
     if logical == "map":
-        schema["additionalProperties"] = column_schema(column["map"]["value"])
-    if logical == "vector" and "dimensions" in options:
-        schema["minItems"] = schema["maxItems"] = options["dimensions"]
+        key, value = column["map"]["key"], column["map"]["value"]
+        if key.get("logicalType") != "string":
+            raise ValueError("a JSON object can represent only string map keys")
+        schema["propertyNames"] = column_schema(key | {"required": True})
+        schema["additionalProperties"] = column_schema(value)
+    if logical == "vector":
+        if options.get("normalized"):
+            raise ValueError("JSON Schema cannot check vector normalization")
+        element = options.get("elementType", "float32")
+        limits = {"int8": (-128, 127), "uint8": (0, 255), "binary": (0, 1)}
+        if element in limits:
+            minimum, maximum = limits[element]
+            schema["items"] = {"type": "integer", "minimum": minimum, "maximum": maximum}
+        else:
+            maximum = {"float16": 65504, "bfloat16": 3.3895313892515355e38,
+                       "float32": 3.4028234663852886e38, "float64": 1.7976931348623157e308}[element]
+            schema["items"] = {"type": "number", "minimum": -maximum, "maximum": maximum}
+        if "dimensions" in options:
+            schema["minItems"] = schema["maxItems"] = options["dimensions"]
     return schema
+
+
+def event_property_schemas(schema, source):
+    *parents, leaf = segments(source)
+    return [node["properties"][leaf] for node in schemas_at(schema, parents)
+            if isinstance(node, dict) and leaf in node.get("properties", {})]
 
 
 def copied_payload(copies, source_schemas):
     """A closed object of the copied targets. Fixture checks enforce presence when the source holds a value."""
-    properties = {}
-    for source, target in copies:
-        nodes = source_schemas(source)
-        if not nodes:
-            return None  # The source declaration or the missing field is reported separately.
-        properties[target] = nodes[0] if len(nodes) == 1 else {"allOf": nodes}
-    return {"type": "object", "properties": properties, "additionalProperties": False}
+    properties, complete = {}, True
+    for j, (source, target) in enumerate(copies):
+        nodes = source_schemas(source, j)
+        if nodes:
+            properties[target] = nodes[0] if len(nodes) == 1 else {"allOf": nodes}
+        else:
+            complete = False  # The unreadable source or the missing field is reported separately.
+    return {"type": "object", "properties": properties, "additionalProperties": False} if complete else None
 
 
 def copied(document, names):
@@ -1575,6 +1615,56 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     # a $ref hides the label of the definition it names.
     apart = {}
 
+    def read_base_payload(path):
+        # A missing source and a blob Git failed to read supply different evidence.
+        try:
+            return at_base(path)
+        except OSError as error:
+            if isinstance(error, FileNotFoundError) and str(path) not in sink_history and not git(
+                    "ls-tree", "--name-only", base, "--", str(path)):
+                raise
+            raise Invalid("Git could not read it at the merge base; run the check again",
+                          f"{path} (merge-base)", "SL-READ-004") from None
+
+    @cache
+    def base_column_sources(dataset):
+        _, ns, name = reference(dataset)
+        file = Path("contracts") / ns / f"{name}.odcs.yaml"
+        doc = yaml.load(read_base_payload(file), Loader=SchemaLoader)
+        if not ODCS.is_valid(doc) or len(doc.get("schema", [])) != 1:
+            return {}
+        table, = doc["schema"]
+        columns = {}
+        for field in table.get("properties", []):
+            columns.setdefault(field.get("physicalName", field["name"]), field)
+        return columns
+
+    @cache
+    def event_review_schema(event, major):
+        return resolved(event_files[event, major], read, merges=annotation, documents=schema_documents)
+
+    def base_projection(key, pairs):
+        kind, source, selector = key
+        if kind == "dataset":
+            columns = base_column_sources(source)
+            return copied_payload(pairs, lambda field, _: [column_schema(columns[field])] if field in columns else [])
+        schema = merge_base_schema(event_files[source, selector], read_base_payload, merges=annotation)
+        if schema is not None and not any(schema_errors(schema)):
+            return copied_payload(pairs, lambda field, _: event_property_schemas(schema, field))
+        return None
+
+    needs = "; a payload schema change requires schema-change-reviewed"
+
+    def compare_payloads(old, new, file, prefix=""):
+        changes = list(compatibility(old, new))
+        # Check quoted names and raw pointer segments before formatting the diagnostic.
+        shown = [change for change in changes if all(map(plain, (*change.names, *change.segments)))]
+        for change in shown:
+            report("SL-EVO-007", file, change.message.removesuffix(" requires schema-change-reviewed")
+                   .removesuffix(" require schema-change-reviewed") + needs, (prefix + (change.pointer or "")) or None)
+        if len(shown) < len(changes) or not changes and not same(asserted(old), asserted(new)):
+            report("SL-EVO-007", file, "changed in more than descriptions and other annotations" + needs, prefix or None)
+
     def strongest(event, major, names):
         """The strongest x-personal-data label that may apply to the property at names of an event major: its own, that
         of a definition it refers to, and that of any branch of allOf, anyOf or oneOf on the way; none without one."""
@@ -1680,7 +1770,8 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 report("SL-EVO-008", path, "was off at the merge base (enabled: false); turning a sink on requires "
                        "schema-change-reviewed", "enabled")
             # The names each mapped event gets; one event may map several majors while they run side by side.
-            mapped, keys, rows, copying = {}, set(), [], False
+            mapped, keys, rows = {}, set(), []
+            checked_pairs = checked_copies = False
             mappings = profile.get("mappings", [])
             if not isinstance(mappings, list):
                 continue
@@ -1723,8 +1814,14 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                             copies = fields
                             sources = column_sources.get(dataset, {})
 
-                            def source_schemas(source):
-                                return [column_schema(sources[source])] if source in sources else []
+                            def source_schemas(source, j):
+                                if source in sources:
+                                    try:
+                                        return [column_schema(sources[source])]
+                                    except ValueError as error:
+                                        report("SL-SNK-023", path, f"{error}; declare payload_schema for this mapping",
+                                               f"mappings[{i}].fields[{j}]", off=False)
+                                return []
 
                         rows.append({"sink": path.stem, "name": name, "dataset": dataset,
                                      "implemented_by": mapping.get("implemented_by"), "fields": sorted(fields)})
@@ -1783,10 +1880,8 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                                        f" of {landing}, which " + ("is unassessed, without a personalData label"
                                                                    if column == UNASSESSED else f"is labelled {column}"), at)
 
-                        def source_schemas(source):
-                            *parents, leaf = segments(source)
-                            return [node["properties"][leaf] for node in schemas_at(schema, parents)
-                                    if isinstance(node, dict) and leaf in node.get("properties", {})]
+                        def source_schemas(source, _):
+                            return event_property_schemas(schema, source)
 
                     # Each copied target has one source. Explicit dataset mappings may transform their fields.
                     taken = {}
@@ -1794,7 +1889,6 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                         if taken.setdefault(target, source) != source:
                             report("SL-SNK-016", path, "copies a second property to "
                                    f"{quoted(target, 'a target another pair has')}", f"mappings[{i}].fields[{j}]")
-                    copying = copying or bool(copies)
                     if "implemented_by" in mapping:
                         link(path, f"mappings[{i}].implemented_by", mapping["implemented_by"], "component")
                     output_file = mapping.get("payload_schema")
@@ -1821,10 +1915,31 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                     if derived is not None and "dataset" in mapping:
                         errors = list(schema_errors(derived))
                         for at, message in errors:
-                            report("SL-EVT-002", path, f"{message} in the derived payload schema at {at or '/'}",
+                            report("SL-SNK-023", path, f"{message} at {at or '/'}; declare payload_schema for this mapping",
                                    f"mappings[{i}].fields", off=False)
                         if errors:
                             derived = None
+                    if derived is not None and sink_history and not draft and key in base_derived:
+                        location = f"/mappings/{i}/fields"
+                        try:
+                            old = base_projection(key[1], sorted(base_fields[key]))
+                        except Invalid as error:
+                            if error.code == "SL-READ-004":
+                                report(error.code, error.file, str(error), off=False)
+                                old = None
+                            else:
+                                raise
+                        except (OSError, ValueError, OverflowError, yaml.YAMLError, RecursionError):
+                            old = None
+                        if old is None or any(schema_errors(old)):
+                            report("SL-EVO-007", path, "cannot derive the payload schema at the merge base" + needs, location)
+                        else:
+                            if "event" in mapping:
+                                authored = event_review_schema(event, major)
+                                derived_for_review = copied_payload(copies, lambda field, _: event_property_schemas(authored, field))
+                            else:
+                                derived_for_review = derived
+                            compare_payloads(old, derived_for_review, path, location)
                     pairs = mapping.get("fixtures", [])
                     if isinstance(pairs, list) and not pairs:
                         if "fixtures" in mapping or "fields" not in mapping:
@@ -1846,7 +1961,8 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                                 documents[file] = json.loads(read(file))
                         if len(documents) < 2:
                             continue
-                        read_pair = True
+                        checked_pairs = read_pair = True
+                        checked_copies = checked_copies or bool(copies)
                         input_, expected = documents[input_file], documents[expected_file]
                         if "dataset" in mapping:
                             # The input is one row of the dataset.
@@ -1879,8 +1995,10 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                                    f"{quoted(source, 'the source of this pair')} in input.json, so the copy is not checked",
                                    f"mappings[{i}].fields[{j}]", "warning")
             if profile.get("mappings") and profile.get("property_transform") != "identity":
-                report("SL-SNK-008", path, "fixture pairs are schema-checked " + (
-                    "and the fields a mapping lists are checked as copies, nothing else" if copying else "only") +
+                fixture_note = ("fixture pairs are schema-checked and the fields a mapping lists are checked as copies, nothing else"
+                                if checked_copies else "fixture pairs are schema-checked only"
+                                if checked_pairs else "no fixture pairs were checked")
+                report("SL-SNK-008", path, fixture_note +
                     "; Stringline does not run this sink's adapter", severity="note")
             # An omitted events selects every event, except in a profile whose mappings all read datasets.
             reads_datasets = profile.get("mappings") and all(
@@ -1930,18 +2048,6 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                     previous = seen.setdefault(name, event)
                     require(not constraints.get("unique_after_mapping", True) or previous == event, "SL-SNK-011", path,
                             f"sink name collision: {previous} and {event} map to the same name")
-    def read_base_payload(path):
-        # A reference to a file absent from the tree is a defect in the old schema. A listed blob that Git
-        # fails to read is missing evidence, even when the schema belonged only to disabled sinks.
-        try:
-            return at_base(path)
-        except OSError as error:
-            if isinstance(error, FileNotFoundError) and str(path) not in sink_history and not git(
-                    "ls-tree", "--name-only", base, "--", str(path)):
-                raise
-            raise Invalid("Git could not read it at the merge base; run the check again",
-                          f"{path} (merge-base)", "SL-READ-004") from None
-
     def base_payload_schema(name, needs):
         """Read the comparison schema after validating the current one. Only a schema used exclusively by
         disabled sinks at the base can be repaired under review when that comparison is impossible."""
@@ -1966,21 +2072,13 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     for name, off in sorted(compared.items()):
         sink_off = off
         if name in sink_history and payload_schema(name) is not None and name in base_payload_off:
-            needs = "; a payload schema change requires schema-change-reviewed"
             with reading(name):
                 # Every annotation beside a $ref merges here, so that adding one is no change of form.
                 new = resolved(Path(name), read, merges=annotation, documents=schema_documents)
                 old = base_payload_schema(name, needs)
                 if old is None:
                     continue
-                changes = list(compatibility(old, new))
-                # Check quoted names and raw pointer segments before formatting the diagnostic.
-                shown = [change for change in changes if all(map(plain, (*change.names, *change.segments)))]
-                for change in shown:
-                    report("SL-EVO-007", name, change.message.removesuffix(" requires schema-change-reviewed")
-                           .removesuffix(" require schema-change-reviewed") + needs, change.pointer)
-                if len(shown) < len(changes) or not changes and not same(asserted(old), asserted(new)):
-                    report("SL-EVO-007", name, "changed in more than descriptions and other annotations" + needs)
+                compare_payloads(old, new, name)
     sink_off = False
     for name in sorted(payload_live):
         payload_schema(name)

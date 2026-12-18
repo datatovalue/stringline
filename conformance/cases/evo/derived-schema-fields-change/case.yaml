@@ -26,3 +26,4 @@ expect:
   exit: 1
   diagnostics:
     - {code: SL-EVO-009, path: sinks/sample.yaml, field: "mappings[0].fields"}
+    - {code: SL-EVO-007, path: sinks/sample.yaml, field: /mappings/0/fields, contains: removed property currency}
