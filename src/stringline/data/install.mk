@@ -3,7 +3,7 @@ Q := $(if $(filter 1,$(VERBOSE)),,@)
 .PHONY: install install-vacuum install-cedar install-oasdiff
 install: $(if $(wildcard services/*/openapi.yaml),install-vacuum install-oasdiff) $(if $(wildcard policies/*.cedar),install-cedar)
 ifneq ($(strip $(wildcard semantic/*.ossie.yaml semantic/*.ontology.yaml semantic/*.mapping.yaml)),)
-	$(Q)uv run --no-project --with-requirements "$(dir $(lastword $(MAKEFILE_LIST)))ossie-requirements.txt" python --version >/dev/null
+	$(Q)uv run --no-project --with-requirements "$(DATA_DIR)/ossie-requirements.txt" python --version >/dev/null
 endif
 OASDIFF_VERSION := 1.43.0
 CEDAR_VERSION := 4.15.0

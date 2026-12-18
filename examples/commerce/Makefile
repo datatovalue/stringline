@@ -23,7 +23,7 @@ index:
 
 install-ci:
 	$(Q)pipx install uv==$(UV_VERSION)
-	$(Q)data=$$($(STRINGLINE) data-dir) && $(MAKE) -f "$$data/install.mk" install
+	$(Q)data=$$($(STRINGLINE) data-dir) && $(MAKE) -f "$$data/install.mk" install DATA_DIR="$$data"
 
 # Kept for estates with the existing workflow.
 install-stringline:
