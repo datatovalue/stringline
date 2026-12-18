@@ -15,7 +15,7 @@ import yaml
 from . import __version__
 from .diagnostics import (Diagnostic, EstateLoader, Invalid, SafeLoader, Unreadable, as_mapping, place, reason,
                           yaml_problem)
-from .event_schema import (LABELS, SHARED_DIR, annotation, asserted, compatibility, envelope, escaped, lowered, names_in,
+from .event_schema import (LABELS, SHARED_DIR, annotation, asserted, compatibility, envelope, escaped, lowered,
                            resolved, same, schema_errors, schemas_at, segments, shared, stray, validate, written)
 
 PIN = ".".join(__version__.split(".")[:2])
@@ -1244,15 +1244,13 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                    "x-event.status")
         # Outside the schema's own checks, so a schema that cannot be read or checked never hides a removed fixture.
         if str(path) in history and before != "draft":
-            def change(where, message, review=False):
-                report("SL-EVO-002" if review else "SL-EVO-001", path, message, where or None)
-
             # Schemas that cannot validate payloads, here or at the merge base, have no compatibility to compare;
             # the fixtures from the merge base are checked all the same.
             with reading(path):
                 old = merge_base_schema(path)
                 if old is not None and schema is not None and not errors and not any(schema_errors(old)):
-                    compatibility(old, schema, "", change)
+                    for change in compatibility(old, schema):
+                        report("SL-EVO-002" if change.review else "SL-EVO-001", path, change.message, change.pointer)
             # A 0.1 base kept a major's fixtures at events/fixtures/<entity>.<action>.v<major>/ and checked them
             # against that major in every namespace; each namespace keeps them as its own history.
             legacy = f"events/fixtures/{name}.v{major}/"
@@ -1624,16 +1622,12 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 old = base_payload_schema(name, needs)
                 if old is None:
                     continue
-                changes = []
-                compatibility(old, new, "", lambda where, message, review=False: changes.append((where, message)))
-                # A change quotes property names and keywords, at the merge base too: one that is no plain name is
-                # not printed, and the change it stands in is told in fixed words.
-                unsafe = {text for schema in (old, new) for text in names_in(schema) if not plain(text)}
-                shown = [(where, message) for where, message in changes
-                         if not any(text in message or escaped(text) in where for text in unsafe)]
-                for where, message in shown:
-                    report("SL-EVO-007", name, message.removesuffix(" requires schema-change-reviewed")
-                           .removesuffix(" require schema-change-reviewed") + needs, where or None)
+                changes = list(compatibility(old, new))
+                # Check quoted names and raw pointer segments before formatting the diagnostic.
+                shown = [change for change in changes if all(map(plain, (*change.names, *change.segments)))]
+                for change in shown:
+                    report("SL-EVO-007", name, change.message.removesuffix(" requires schema-change-reviewed")
+                           .removesuffix(" require schema-change-reviewed") + needs, change.pointer)
                 if len(shown) < len(changes) or not changes and not same(asserted(old), asserted(new)):
                     report("SL-EVO-007", name, "changed in more than descriptions and other annotations" + needs)
     sink_off = False
