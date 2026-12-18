@@ -145,7 +145,7 @@ stringline check
 check: 5 definitions; typed references, event compatibility, sink fixtures and CODEOWNERS passed
 ```
 
-Each `group:`, `component:` and `event:` reference points at one of the
+Each `group:`, `component:` and `event:` you wrote points at one of the
 five declarations, the payload matches the schema, and `CODEOWNERS` agrees
 with the owners. A note above that line says there is no
 Git history yet, so no schema is compared with an earlier commit. Commit:

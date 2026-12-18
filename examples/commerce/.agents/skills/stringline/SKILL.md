@@ -30,8 +30,9 @@ change in the estate before code produces or consumes it.
    anything `uses` does not list in the estate.
 3. Declare it: the estate's `AGENTS.md` says which file each kind lives in and
    how to name it. Add or change the declaration and its fixtures on an estate
-   branch. If the namespace has an ontology, read its relationship sentences in
-   `semantic/<namespace>.ontology.yaml`. Declare a new entity there before its event.
+   branch. When an event references an ontology concept, read its relationship
+   sentences in `semantic/<namespace>.ontology.yaml` and declare any new entity
+   there before the event.
 4. Implement the producer or consumer against that declaration.
 5. Check: run the estate's `make check` as its `AGENTS.md` says. It runs
    `stringline check` and the external validators. Fix every failure.
