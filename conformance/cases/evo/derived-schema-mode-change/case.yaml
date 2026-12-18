@@ -1,0 +1,37 @@
+description: Switching between authored and derived payload schemas needs review even when the authored file remains.
+base: commerce
+history:
+  sinks/sample.yaml: |
+    sink: sample
+    enabled: true
+    name_transform: explicit
+    events: [event:commerce/order.placed]
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: orders
+        fields: [order_id]
+      - dataset: dataset:commerce/orders
+        name: row
+        fields: [order_id]
+        payload_schema: sinks/schemas/bigquery.order.schema.yaml
+files:
+  sinks/sample.yaml: |
+    sink: sample
+    enabled: true
+    name_transform: explicit
+    events: [event:commerce/order.placed]
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: orders
+        fields: [order_id]
+        payload_schema: sinks/schemas/bigquery.order.schema.yaml
+      - dataset: dataset:commerce/orders
+        name: row
+        fields: [order_id]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-007, path: sinks/sample.yaml, field: "mappings[0].payload_schema"}
+    - {code: SL-EVO-007, path: sinks/sample.yaml, field: "mappings[1].payload_schema"}

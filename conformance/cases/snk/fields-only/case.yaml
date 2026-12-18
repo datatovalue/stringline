@@ -1,0 +1,21 @@
+description: Event and dataset copies need neither a declared payload schema nor fixture pairs.
+base: commerce
+files:
+  sinks/sample.yaml: |
+    sink: sample
+    enabled: true
+    name_transform: explicit
+    events: [event:commerce/order.placed]
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: orders
+        fields: [[order_id, id]]
+      - dataset: dataset:commerce/orders
+        name: row
+        fields: [order_id]
+expect:
+  exit: 0
+  diagnostics:
+    - {code: SL-SNK-008, path: sinks/sample.yaml, severity: note, contains: no fixture pairs were checked}
+  absent: [SL-SNK-005, SL-SNK-020, SL-SNK-022]

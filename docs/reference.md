@@ -665,14 +665,19 @@ mappings:
 ```
 
 - A mapping reads an event major or a dataset, never both. A dataset mapping
-  lists its `fields` as `[column, target]` pairs.
+  lists its `fields` as `[column, target]` pairs or as bare names when both
+  names are the same.
 - `name_transform` is `identity`, `snake`, `title_case`, `prefix:<s>` or
   `explicit`. A profile that maps only datasets needs none.
 - `constraints` takes `max_name` and `unique_after_mapping`, checked on event
   names.
-- Each mapping needs a fixture pair, `input.json` and `expected.json`. The
-  input must validate against the event major, or hold only columns of the
-  dataset. The expected output must validate against `payload_schema`.
+- Each mapping needs a `name` and either `fields` or `payload_schema`. A
+  mapping without `fields` also needs a fixture pair, `input.json` and
+  `expected.json`. A mapping with `fields` may supply both an authored schema
+  and fixture pairs.
+- The input must validate against the event major, or hold only columns of the
+  dataset. The expected output must validate against `payload_schema` when
+  supplied, or against the derived schema.
 - With `property_transform: identity`, the two files must be equal as JSON.
   Without it, listed [copied fields](#copied-fields) are still compared.
 - A file or folder under `sinks/` must not be a symbolic link.
@@ -700,20 +705,31 @@ mappings:
     name: orders
     lands_in: dataset:commerce/orders
     fields:
-      - [order_id, order_id]          # [source, target]
+      - order_id
       - [/customer/id, customer_id]
 ```
 
 | Key | Rule |
 | --- | --- |
-| `fields` | Each source is a property of the event major: its name, or a JSON Pointer that starts with `/` for a nested one. A pointer walks object properties only, and writes `~` as `~0` and `/` as `~1`. Each target is one top-level key of `expected.json`, taken literally. A repeated pair fails with `SL-READ-005`, as does any other `~` in a pointer. |
+| `fields` | List `[source, target]` pairs, or write a bare name for `[name, name]`. Each source is a property of the event major: its name, or a JSON Pointer that starts with `/` for a nested one. A pointer walks object properties only, and writes `~` as `~0` and `/` as `~1`. Each target is one top-level key of `expected.json`, taken literally. A repeated pair fails with `SL-READ-005`, as does any other `~` in a pointer. |
 | `lands_in` | A dataset, on an event mapping only. With `fields`, every target must be one of its columns, by [match name](#datasets). |
+
+Without `payload_schema`, Stringline derives an object schema with only the
+copied targets, using the event properties' schemas or the dataset columns'
+logical types. A dataset source uses its column's match name.
+
+Declare `payload_schema` when a copied column has a type or constraint
+Stringline cannot translate to JSON Schema (`SL-SNK-023`). For example,
+Stringline translates the ODCS date format `yyyy-MM-dd` to JSON Schema's date
+format. Other temporal formats require an authored schema.
 
 Only the listed fields are compared, and only in fixture pairs whose
 `input.json` holds the source, `null` included: `expected.json` must hold the
-same value at the target. A pair whose source no fixture holds is a warning
-(`SL-SNK-020`). What the destination computes, defaults or drops stays
-schema-checked: Stringline runs no adapter.
+same value at the target. When at least one fixture pair can be read, a copied field
+whose source no fixture holds is a warning (`SL-SNK-020`). With an authored
+payload schema, what the destination computes, defaults or drops stays
+schema-checked: Stringline runs no adapter. Dataset mappings with an authored
+schema check the fixture's input column names and output schema.
 
 A source counts as declared under `properties`, also through `allOf`, not
 inside `anyOf` or `oneOf`.
@@ -729,10 +745,13 @@ definition's.
 
 Compared with the merge base, these need the `schema-change-reviewed` label:
 
-- a payload schema that changed, that a mapping swapped for another file, or
-  that was removed;
+- an authored payload schema that changed, that a mapping swapped for another file, or
+  that was removed, or a mapping that switched between a derived and an
+  authored payload schema;
+- a derived payload schema that changed, including when a source property
+  or column changed while the field pairs stayed the same;
 - a mapping's `fields` list that holds other pairs; their order does not
-  count;
+  count, and a bare name is equivalent to its expanded pair;
 - a sink that changes from `enabled: false` to `enabled: true`.
 
 A payload schema change is any difference beyond annotations, tightening and
@@ -742,7 +761,7 @@ annotations are `$id`, `$schema`, `$defs`, `$comment`, `title`,
 and `x-*`, also beside a `$ref`. Lowering `x-personal-data` counts as a
 payload schema change.
 
-The first two do not apply to a mapping whose event major is `draft` at the
+The schema and field changes do not apply to a mapping whose event major is `draft` at the
 merge base, and are warnings while the sink is off.
 
 Not compared: a new mapping, a new payload schema file, a schema that no
@@ -856,6 +875,7 @@ A released code keeps its meaning.
 | `SL-SNK-020` | no fixture pair exercises a field a sink mapping copies |
 | `SL-SNK-021` | a file or folder under sinks/ is a symbolic link |
 | `SL-SNK-022` | a sink profile does not match the packaged schema |
+| `SL-SNK-023` | a copied dataset column needs an authored payload schema |
 | `SL-GIT-001` | there is no Git history, so breaking-change checks are skipped |
 | `SL-GIT-002` | the base has no stringline.yaml, so breaking-change checks compare nothing |
 | `SL-GIT-003` | Git history cannot be read |

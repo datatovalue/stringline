@@ -1,0 +1,43 @@
+description: Declared pairs validate against the derived event and dataset payload schemas and still check copies.
+base: commerce
+files:
+  sinks/sample.yaml: |
+    sink: sample
+    enabled: true
+    name_transform: explicit
+    events: [event:commerce/order.placed]
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: orders
+        fields: [[order_id, id], [/items, products]]
+        fixtures: [sinks/fixtures/sample/event]
+      - dataset: dataset:commerce/orders
+        name: row
+        fields: [net_minor, currency]
+        fixtures: [sinks/fixtures/sample/row]
+  sinks/fixtures/sample/event/input.json:
+    from: order.json
+  sinks/fixtures/sample/event/expected.json: |
+    {"id": 42, "products": [{"sku":"SKU-42","name":"Tee","quantity":2,"unit_net_minor":1000}]}
+  sinks/fixtures/sample/row/input.json: |
+    {"net_minor": "2000", "currency": "EUR"}
+  sinks/fixtures/sample/row/expected.json: |
+    {"net_minor": "2000", "currency": "USD"}
+  sinks/missing.yaml: |
+    sink: missing
+    enabled: true
+    mappings:
+      - dataset: dataset:commerce/orders
+        name: row
+        fields: [order_id]
+        fixtures: [sinks/fixtures/missing/row]
+expect:
+  exit: 1
+  absent: [SL-SNK-020]
+  diagnostics:
+    - {code: SL-SNK-005, path: sinks/missing.yaml}
+    - {code: SL-SNK-006, path: sinks/fixtures/sample/event/expected.json, field: "$.id"}
+    - {code: SL-SNK-017, path: sinks/fixtures/sample/event/expected.json}
+    - {code: SL-SNK-006, path: sinks/fixtures/sample/row/expected.json, field: "$.net_minor"}
+    - {code: SL-SNK-017, path: sinks/fixtures/sample/row/expected.json}

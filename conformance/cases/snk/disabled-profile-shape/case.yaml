@@ -19,4 +19,4 @@ expect:
   exit: 1
   diagnostics:
     - {code: SL-SNK-022, path: sinks/log.yaml, field: /mappings/0/fixtures}
-    - {code: SL-SNK-022, path: sinks/log.yaml, field: /mappings/1, contains: "'payload_schema' is a required property"}
+    - {code: SL-SNK-022, path: sinks/log.yaml, field: /mappings/1, contains: "needs fields or payload_schema"}

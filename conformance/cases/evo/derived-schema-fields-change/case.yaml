@@ -1,0 +1,29 @@
+description: Changing a derived payload by removing a copied field needs review.
+base: commerce
+history:
+  sinks/sample.yaml: |
+    sink: sample
+    enabled: true
+    name_transform: explicit
+    events: [event:commerce/order.placed]
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: orders
+        fields: [order_id, currency]
+files:
+  sinks/sample.yaml: |
+    sink: sample
+    enabled: true
+    name_transform: explicit
+    events: [event:commerce/order.placed]
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: orders
+        fields: [order_id]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-009, path: sinks/sample.yaml, field: "mappings[0].fields"}
+    - {code: SL-EVO-007, path: sinks/sample.yaml, field: /mappings/0/fields, contains: removed property currency}

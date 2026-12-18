@@ -108,6 +108,7 @@ CODES = {
     "SL-SNK-020": "no fixture pair exercises a field a sink mapping copies",
     "SL-SNK-021": "a file or folder under sinks/ is a symbolic link",
     "SL-SNK-022": "a sink profile does not match the packaged schema",
+    "SL-SNK-023": "a copied dataset column needs an authored payload schema",
     "SL-GIT-001": "there is no Git history, so breaking-change checks are skipped",
     "SL-GIT-002": "the base has no stringline.yaml, so breaking-change checks compare nothing",
     "SL-GIT-003": "Git history cannot be read",

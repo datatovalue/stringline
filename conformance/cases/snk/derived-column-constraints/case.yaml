@@ -1,0 +1,23 @@
+description: A derived column schema validates dates, map keys, and vector elements.
+base: commerce
+files:
+  contracts/commerce/orders.odcs.yaml: {from: orders.odcs.yaml}
+  sinks/sample.yaml: |
+    sink: sample
+    enabled: true
+    mappings:
+      - dataset: dataset:commerce/orders
+        name: row
+        fields: [ordered_on, region_counts, similarity]
+        fixtures: [sinks/fixtures/sample/bad, sinks/fixtures/sample/good]
+  sinks/fixtures/sample/bad/input.json: {from: bad.json}
+  sinks/fixtures/sample/bad/expected.json: {from: bad.json}
+  sinks/fixtures/sample/good/input.json: {from: good.json}
+  sinks/fixtures/sample/good/expected.json: {from: good.json}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-SNK-006, path: sinks/fixtures/sample/bad/expected.json, field: "$.ordered_on"}
+    - {code: SL-SNK-006, path: sinks/fixtures/sample/bad/expected.json, field: "$.region_counts"}
+    - {code: SL-SNK-006, path: sinks/fixtures/sample/bad/expected.json, field: "$.similarity[0]"}
+    - {code: SL-SNK-006, path: sinks/fixtures/sample/bad/expected.json, field: "$.similarity[1]"}
