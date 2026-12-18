@@ -3,6 +3,9 @@ base: minimal
 reviewed: true
 history:
   contracts/shop/customers.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
     id: dataset:shop/customers
     domain: shop
     name: customers
@@ -13,6 +16,9 @@ history:
             customProperties: [{property: personalData, value: direct}]
 files:
   contracts/shop/customers.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
     id: dataset:shop/customers
     domain: shop
     name: customers
