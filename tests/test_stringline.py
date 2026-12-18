@@ -608,12 +608,15 @@ class Estate(unittest.TestCase):
         original = {path: path.read_text() for path in (skill, agents_md)}
         result = self.make("check", env={"HOME": str(self.tmp)})
         self.assertEqual(result.returncode, 0, result.stderr)
-        for path, before, after in ((skill, "estate", "state"), (agents_md, "then implement", "then build")):
+        for path, before, after, diagnostic in (
+            (skill, "estate", "state", f"SL-TPL-001 {skill.relative_to(self.estate)}:"),
+            (agents_md, "then implement", "then build", "SL-TOOL-001 agents: AGENTS.md"),
+        ):
             with self.subTest(path.name):
                 path.write_text(original[path].replace(before, after))
                 result = self.make("check", env={"HOME": str(self.tmp)})
                 self.assertEqual(result.returncode, 2)
-                self.assertIn(f"agents: {path.relative_to(self.estate)} differs from Stringline {stringline.__version__}", result.stderr)
+                self.assertIn(f"{diagnostic} differs from Stringline {stringline.__version__}", result.stderr)
                 path.write_text(original[path])
 
     def test_agent_map_accepts_long_or_unlinted_agent_instructions(self):
