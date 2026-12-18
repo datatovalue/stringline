@@ -552,11 +552,12 @@ Removing the label from a column that was assessed at the merge base also
 needs `schema-change-reviewed` (`SL-EVO-011`). An accepted removal is
 reported as a note.
 
-Stringline first matches columns across the table by match name. It then
-matches remaining columns by property `id` when the ID is unique among
-the unmatched columns on each side. Each current column still unmatched
-is compared with the strongest assessment among the unmatched merge-base
-columns with that logical name.
+Stringline compares each column with the strongest assessment matched by
+any of three keys: match name, property `id`, or logical name. Each key
+must be unique on both sides to count as a match. An unmatched column
+with a repeated logical name is compared with the strongest remaining
+merge-base assessment for that name. Only an unambiguous match within
+that logical name removes a base column from this fallback.
 
 ## Sinks
 
