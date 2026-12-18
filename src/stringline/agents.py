@@ -128,6 +128,19 @@ def replace(path, text):
         raise
 
 
+def target_location(path):
+    """Identify a planned file by its nearest existing parent and the path below it."""
+    for parent in path.parents:
+        try:
+            found = parent.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:
+            # The install preflight reports unreadable paths.
+            return None
+        return (found.st_dev, found.st_ino), path.relative_to(parent)
+
+
 def install(repo=None, check=False, estate=None, skill_files=True):
     """Install into the user's skill directories, or with repo into that repository and its AGENTS.md, whose block
     names estate if given; without skill_files, into AGENTS.md alone.
@@ -159,9 +172,20 @@ def install(repo=None, check=False, estate=None, skill_files=True):
             path = Path(os.path.normpath(path))
             return path.relative_to(repo) if path.is_relative_to(repo) else "a file outside the repository"
     targets = [root / relative for root, relative, _ in wanted]
-    # Refuse repeated paths and a target that another target needs as a directory.
-    collision = next(((a, b) for a, b in itertools.combinations(targets, 2)
-                      if a.is_relative_to(b) or b.is_relative_to(a)), None)
+    locations = {target: target_location(target) for target in targets}
+
+    def collide(a, b):
+        if a.is_relative_to(b) or b.is_relative_to(a):
+            return True
+        if locations[a] is None or locations[b] is None:
+            return False
+        a_parent, a_path = locations[a]
+        b_parent, b_path = locations[b]
+        # A shared parent reached by different spellings can still have a file/directory conflict.
+        return (a_parent == b_parent and a_path != b_path
+                and (a_path.is_relative_to(b_path) or b_path.is_relative_to(a_path)))
+
+    collision = next(((a, b) for a, b in itertools.combinations(targets, 2) if collide(a, b)), None)
     if collision and not check:
         raise ValueError(f"{shown(collision[0])} and {shown(collision[1])} would be one file, or one inside the other")
     # Read and validate every target before writing any, so a refusal leaves nothing half installed.

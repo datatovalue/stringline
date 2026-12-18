@@ -6076,6 +6076,30 @@ class Agents(unittest.TestCase):
                 self.assertEqual(result.returncode, 1)
                 self.assertNotIn("agents: run", result.stderr)
 
+    def test_global_install_refuses_file_needed_as_directory_through_alias(self):
+        skill = self.home / ".agents" / agents.SKILL
+        skill.parent.mkdir(parents=True)
+        alias = self.home / ".AGENTS"
+        if not alias.is_dir():
+            self.skipTest("requires a case-insensitive volume")
+        self.assertTrue(alias.samefile(self.home / ".agents"))
+        config = alias / agents.SKILL
+        env = {"CLAUDE_CONFIG_DIR": str(config)}
+        before = snapshot(self.home)
+
+        result = self.install("--global", "--check", env=env)
+        with self.subTest("check"):
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertNotIn("agents: run", result.stderr)
+            self.assertEqual(snapshot(self.home), before)
+
+        result = self.install("--global", env=env)
+        with self.subTest("install"):
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertTrue(result.stderr.startswith("SL-CLI-001 "), result.stderr)
+            self.assertIn("would be one file, or one inside the other", result.stderr)
+            self.assertEqual(snapshot(self.home), before)
+
     def test_check_reads_through_links(self):
         # Both personal copies link into another Git repository, as skillshare sets them up.
         source = self.tmp / "agent-env/skills/stringline"
