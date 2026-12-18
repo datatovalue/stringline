@@ -15,7 +15,7 @@ An estate pins Stringline twice:
 
 ```yaml
 # stringline.yaml: the major.minor this estate is written for
-stringline: "0.1"
+stringline: "0.2"
 ```
 
 ```text
