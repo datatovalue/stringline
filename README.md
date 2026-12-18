@@ -21,7 +21,7 @@ v0.1.0 · [stringline.org](https://stringline.org)
 You need Git, [uv](https://docs.astral.sh/uv/), Make and Node.js (for `npx`).
 
 ```sh
-uvx --from git+https://github.com/datatovalue/stringline@v0.1.0 stringline init my-estate
+uvx stringline@0.1.0 init my-estate
 cd my-estate && git init && make check
 ```
 
