@@ -55,6 +55,11 @@ one release per repository. The lock carries a format number: a lock in
 another format fails `check` and `sync --check` with `SL-LOCK-002` until the
 `sync` in step 3 rewrites it.
 
+For the move to format 3, upgrade the estate first. Pin its upgraded commit
+in each linked repository and run `stringline sync`. The linked CLI checks
+the pinned estate with its own rules. Wait until all linked repositories
+have upgraded before using declaration syntax only the new release reads.
+
 ## Pinned standards
 
 Each release checks against fixed versions of the standards it builds on:
