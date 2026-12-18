@@ -402,10 +402,14 @@ def run(argv):
         failed = any(d.severity == "error" for d in diagnostics)
     steps = []
     if args.command == "check" and args.full:
-        # Ossie follows mapping IRIs. Only hand it the snapshot if the core could
-        # validate the semantic layer and its references to sibling files.
-        if any(d.severity == "error" and d.file and Path(d.file).parts[:1] == ("semantic",) for d in diagnostics):
-            documents.clear()
+        # Ossie follows mapping IRIs. Withhold an unreadable document or an
+        # invalid mapping, keeping independent models and namespaces available.
+        for diagnostic in diagnostics:
+            path = Path(diagnostic.file or "")
+            if path.parent == Path("semantic") and (diagnostic.code.startswith("SL-READ-")
+                    or diagnostic.code == "SL-SEM-002"
+                    or path.name.endswith(".mapping.yaml") and diagnostic.code == "SL-ONT-006"):
+                documents.pop(path.name, None)
         extra, steps = full_check(base, data_dir(), documents)
         diagnostics += extra
     emit(output(argv), diagnostics, index)

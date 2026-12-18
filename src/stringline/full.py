@@ -4,12 +4,15 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
+import shutil
 import subprocess
 import tempfile
 
 from . import agents
 from .checker import from_disk, git, hidden
 from .diagnostics import Diagnostic, Invalid, git_failure, reason
+from .federation import read_file
 
 DATACONTRACT = ["uvx", "--from", "datacontract-cli@1.2.12", "datacontract"]
 OUTPUT_LIMIT = 64 * 1024
@@ -66,7 +69,7 @@ def breaking(base, layer):
     listed = git("ls-tree", "-r", "-z", "--name-only", base, "--", layer, text=False)
     for entry in listed.split(b"\0"):
         path = Path(os.fsdecode(entry))
-        if not entry or hidden(path) or not path.match(pattern):
+        if len(path.parts) != 3 or hidden(path) or not path.match(pattern):
             continue
         if not os.path.lexists(path):
             label = "API" if api else "contract"
@@ -90,7 +93,10 @@ def semantic_reader(documents):
         # The core checks mapping IRIs against sibling names. Ossie must read the
         # very same documents, even when a sibling was reached through a symlink.
         if path.name not in documents:
-            documents[path.name] = inside(path).read_bytes()
+            resolved = Path(os.path.realpath(path, strict=True))
+            if not resolved.is_relative_to(Path.cwd()):
+                raise Invalid("resolves outside the estate", str(path), "SL-READ-004")
+            documents[path.name] = read_file(resolved)
         return documents[path.name].decode()
 
     return read
@@ -107,9 +113,8 @@ def semantic(data, documents):
         for kind in ("ossie", "ontology", "mapping"):
             paths = sorted(folder.glob(f"*.{kind}.yaml"))
             if paths:
-                schema = vendor / ("core-spec/ossie-schema.json" if kind == "ossie" else f"ontology/{kind}.json")
-                args = [vendor / "validation/validate.py", "--schema", schema, *paths]
-                yield args + (["--report"] if kind == "ossie" else []), None
+                args = [*paths, "--report"] if kind == "ossie" else ["--schema", vendor / f"ontology/{kind}.json", *paths]
+                yield [vendor / "validation/validate.py", *args], None
 
 
 def cedar(action):
@@ -120,11 +125,10 @@ def cedar(action):
 
 
 def read_agent_file(target, name):
-    # The standalone installer also supports dotfiles outside a repository. In an
-    # estate check it reads the same confined, regular file that was verified.
-    if not os.path.lexists(target):
-        return None
-    return agents.read(inside(Path(name)), name)
+    # The estate owns AGENTS.md. Managed skills can live in a shared directory.
+    if name == Path("AGENTS.md") and os.path.lexists(target):
+        target = inside(name)
+    return agents.read(target, name)
 
 
 def run_tool(command):
@@ -153,7 +157,20 @@ def run_tool(command):
             low = middle
         else:
             high = middle - 1
-    return status, detail[:low] + marker
+    return status, (detail[:low] + marker).lstrip()
+
+
+def tool_command(override, default):
+    if not override:
+        return default
+    # Try a literal executable first: its path can contain spaces. Otherwise
+    # parse the program and its quoted arguments without running a shell.
+    if executable := shutil.which(override):
+        return [executable]
+    command = shlex.split(override)
+    if not command:
+        raise ValueError("empty command")
+    return command
 
 
 def full_check(base, data, documents):
@@ -168,23 +185,31 @@ def full_check(base, data, documents):
     ):
         if tool in missing:
             continue
-        command = [os.environ[tool]] if os.environ.get(tool) else default
+        override = os.environ.get(tool)
         ran = False
+        previous = len(diagnostics)
         try:
-            if tool == "CEDAR" and command == ["false"]:
+            if tool == "CEDAR" and override == "false":
                 if name == "cedar validate" and inputs("policies", "*.cedar"):
                     summaries.append("NOT RUN: Cedar validation is off (CEDAR=false)")
                 continue
             for args, file in calls:
+                try:
+                    command = tool_command(override, default)
+                except ValueError as error:
+                    raise Invalid(f"{name}: {error}", file, "SL-TOOL-001") from None
                 try:
                     status, detail = run_tool([*command, *args])
                 except FileNotFoundError:
                     missing.add(tool)
                     raise Invalid(f"{name}: pinned tool missing; run make install-ci", file, "SL-TOOL-002") from None
                 if status:
-                    raise Invalid(f"{name} exited {status}" + (f": {detail}" if detail else ""), file, "SL-TOOL-001")
+                    message = f"{name} exited {status}" + (f": {detail}" if detail else "")
+                    diagnostics.append(Diagnostic("SL-TOOL-001", message, file))
+                    if tool != "OSSIE":
+                        break
                 ran = True
-            if ran:
+            if ran and len(diagnostics) == previous:
                 summaries.append(f"{name}: passed")
         except Invalid as error:
             diagnostics.append(Diagnostic(error.code, str(error), error.file))

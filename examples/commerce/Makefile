@@ -1,4 +1,5 @@
 # Keep estate-specific settings and extra checks in estate.mk when replacing this file.
+SHELL := /bin/bash -eu -o pipefail
 -include estate.mk
 .DEFAULT_GOAL := check
 BASE_REF ?= HEAD
@@ -8,8 +9,8 @@ STRINGLINE ?= uvx --from $(STRINGLINE_SOURCE) stringline
 UV_VERSION := 0.13.10
 VERBOSE ?=
 Q := $(if $(filter 1,$(VERBOSE)),,@)
-# Keep the packaged install directories unless the estate sets its own.
-export CEDAR OASDIFF VACUUM DATACONTRACT OSSIE VERBOSE $(filter CEDAR_DIR OASDIFF_DIR VACUUM_DIR,$(.VARIABLES))
+# Export optional schema and installation settings only when configured.
+export CEDAR OASDIFF VACUUM DATACONTRACT OSSIE VERBOSE $(filter OSSIE_SCHEMA CEDAR_DIR OASDIFF_DIR VACUUM_DIR,$(.VARIABLES))
 
 .PHONY: check index install-ci install-stringline $(ESTATE_CHECKS)
 check:

@@ -471,6 +471,7 @@ class Estate(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual("--full" in result.stdout, verbose == "1")
 
+    @unittest.skipUnless(shutil.which("vacuum"), "requires vacuum")
     def test_the_example_api_lints_without_warnings(self):
         from stringline.full import vacuum
         self.example()
@@ -642,7 +643,7 @@ class Estate(unittest.TestCase):
     def test_full_bounds_noisy_binary_tool_output(self):
         self.example()
         tool = self.tmp / "vacuum"
-        script(tool, f"#!{sys.executable}\nimport sys\nsys.stdout.buffer.write(bytes([255]) * 1000000)\nsys.exit(1)\n")
+        script(tool, "#!/usr/bin/env python3\nimport sys\nsys.stdout.buffer.write(bytes([255]) * 1000000)\nsys.exit(1)\n")
         result = cli("check", "--full", "--json", str(self.estate), cwd=self.tmp,
                      env={"VACUUM": str(tool), "OSSIE": "true", "CEDAR": "true"})
         self.assertEqual(result.returncode, 1, result.stderr)
@@ -665,10 +666,89 @@ class Estate(unittest.TestCase):
 
         # A mapping whose IRI the core rejects must never reach the validator.
         source.write_text(source.read_text().replace("./commerce.ontology.yaml", "./undeclared.yaml"))
-        result = self.make("check", "CEDAR=true", "VACUUM=true", "OSSIE=false")
+        tool = self.tmp / "ossie"
+        script(tool, '#!/bin/sh\nfor arg; do case "$arg" in *.mapping.yaml) exit 1;; esac; done\n')
+        result = self.make("check", "CEDAR=true", "VACUUM=true", f"OSSIE={tool}")
         self.assertEqual(result.returncode, 2)
         self.assertIn("SL-ONT-006", result.stderr)
         self.assertNotIn("SL-TOOL-", result.stderr)
+
+    def test_review_estate_pipeline_failure(self):
+        (self.estate / "estate.mk").write_text("ESTATE_CHECKS := validate-export\nvalidate-export:\n\t@false | cat\n")
+        result = self.make("check")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("validate-export", result.stderr)
+
+    def test_review_ossie_model_schema_override(self):
+        self.example()
+        schema = self.tmp / "schema.json"
+        schema.write_text('{"type":"object","required":["review_owner"]}')
+        result = self.make("check", "CEDAR=true", "VACUUM=true", env={"OSSIE_SCHEMA": str(schema)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("'review_owner' is a required property", result.stderr)
+
+    def test_review_independent_semantic_errors(self):
+        self.example()
+        model = self.estate / "semantic/commerce.ossie.yaml"
+        model.write_text(model.read_text().replace("net_minor", "net_cents"))
+        (model.parent / "billing.ontology.yaml").write_text("name: billing\nconcepts: []\n")
+        result = self.make("check", "CEDAR=true", "VACUUM=true")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SL-ONT-002", result.stderr)
+        self.assertIn("orders.net_minor", result.stderr)
+
+    def test_review_semantic_core_diagnostics_match(self):
+        self.example()
+        for kind in ("ossie", "mapping", "ontology"):
+            for entry in ("directory", "dangling"):
+                with self.subTest(kind=kind, entry=entry):
+                    path = self.estate / f"semantic/{entry}.{kind}.yaml"
+                    if entry == "directory":
+                        path.mkdir()
+                    else:
+                        path.symlink_to("missing")
+                    plain = self.check("--json")
+                    full = cli("check", "--full", "--json", str(self.estate), cwd=self.tmp,
+                               env={"VACUUM": "true", "OSSIE": "true", "CEDAR": "true"})
+                    if entry == "directory":
+                        path.rmdir()
+                    else:
+                        path.unlink()
+                    expected = json.loads(plain.stdout)
+                    self.assertIn(("SL-READ-004", str(path.relative_to(self.estate))),
+                                  {(d["code"], d["file"]) for d in expected})
+                    self.assertEqual(expected, json.loads(full.stdout))
+
+    def test_review_validator_overrides(self):
+        self.example()
+        with (self.estate / "CODEOWNERS").open("a") as owners:
+            owners.write("/estate.mk @acme/commerce\n")
+        commit(self.estate)
+        tool = self.tmp / "local validator"
+        script(tool, '#!/bin/sh\ntest "$1" = "argument with spaces"\n')
+        override = f'{shlex.quote(str(tool))} "argument with spaces"'
+        names = ["VACUUM", "OASDIFF", "DATACONTRACT", "OSSIE", "CEDAR"]
+        for command in (override, str(tool)):
+            with self.subTest(command=command):
+                if command == str(tool):
+                    script(tool, "#!/bin/sh\nexit 0\n")
+                (self.estate / "estate.mk").write_text("".join(f"{name} := {command}\n" for name in names))
+                result = self.make("check")
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_review_shared_skills(self):
+        shared = self.tmp / "shared-skills"
+        (self.estate / ".agents/skills").rename(shared)
+        shutil.rmtree(self.estate / ".claude/skills")
+        for family in (".agents", ".claude"):
+            (self.estate / family / "skills").symlink_to(shared, target_is_directory=True)
+        result = self.make("check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (shared / "stringline/SKILL.md").write_text("out of date")
+        result = self.make("check")
+        self.assertNotEqual(result.returncode, 0)
+        for family in (".agents", ".claude"):
+            self.assertIn(f"{family}/skills/stringline/SKILL.md differs", result.stderr)
 
     def test_contract_diff_uses_the_base_blob_and_disables_inline_references(self):
         self.example()
