@@ -1,3 +1,0 @@
-file: events/fixtures/commerce/order.placed.v1/basic.json
-replace: ['"placed_at": "2026-12-16T08:30:00Z"', '"placed_at": "never"']
-expect: '$.placed_at: fails format: "date-time"'

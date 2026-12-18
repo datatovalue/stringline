@@ -1,0 +1,13 @@
+description: A bare YAML number cannot declare a group under a different slug.
+base: minimal
+command: index
+files:
+  org/catalog-info.yaml: |
+    kind: Group
+    metadata: {namespace: default, name: 010}
+    spec: {type: team, children: []}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-REF-001, path: org/catalog-info.yaml, field: "doc[1].metadata.name"}
+  stdout_absent: ["group:default/8"]

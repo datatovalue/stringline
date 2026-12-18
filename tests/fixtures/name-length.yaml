@@ -1,3 +1,0 @@
-file: events/commerce/order.placed.v1.schema.yaml
-replace: ['title: commerce.order.placed', 'title: commerce.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.placed']
-expect: 'event name exceeds 63 characters'

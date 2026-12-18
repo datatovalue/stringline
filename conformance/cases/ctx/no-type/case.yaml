@@ -1,0 +1,12 @@
+description: A context page with frontmatter still needs an OKF type.
+base: commerce
+files:
+  context/commerce/order.md: |
+    ---
+    title: Order
+    ---
+    A confirmed purchase.
+expect:
+  exit: 1
+  diagnostics:
+  - {code: SL-CTX-002, path: context/commerce/order.md, field: type}

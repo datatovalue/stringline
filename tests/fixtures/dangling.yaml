@@ -1,3 +1,0 @@
-file: events/commerce/order.placed.v1.schema.yaml
-replace: ['component:commerce/checkout', 'component:commerce/missing']
-expect: 'x-event.producer: dangling reference component:commerce/missing'

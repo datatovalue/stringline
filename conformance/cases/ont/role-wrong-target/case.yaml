@@ -3,6 +3,7 @@ base: commerce
 files:
   context/other/order_number.md: |
     ---
+    type: Business Concept
     x-acme-owner: group:default/commerce
     ---
   semantic/shop.ontology.yaml: |

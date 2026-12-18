@@ -1,0 +1,20 @@
+description: A user membership references a group whose slug contains an inner hyphen.
+base: minimal
+command: index
+files:
+  org/catalog-info.yaml: |
+    kind: Group
+    metadata: {namespace: default, name: 2_data-platform}
+    spec: {type: team, children: []}
+    ---
+    kind: User
+    metadata: {namespace: default, name: jane-doe}
+    spec: {memberOf: [group:default/2_data-platform]}
+expect:
+  exit: 0
+  diagnostics: []
+  json_subset:
+    definitions:
+      group:default/2_data-platform:
+        definitions: [org/catalog-info.yaml]
+        referenced_by: ["org/catalog-info.yaml:doc[2].spec.memberOf[0]"]

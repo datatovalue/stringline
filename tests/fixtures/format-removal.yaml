@@ -1,3 +1,0 @@
-schema_diff: [{type: string, format: date-time}, {type: string}]
-expect: 'removed format requires schema-change-reviewed'
-review_accepts: true

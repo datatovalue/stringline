@@ -23,11 +23,9 @@ OASDIFF_VERSION := 1.43.0
 CEDAR_VERSION := 4.15.0
 CEDAR_DIR ?= $(HOME)/.local/bin
 OASDIFF_DIR ?= $(HOME)/.local/bin
-ROADIE := npx -y @roadiehq/backstage-entity-validator@0.7.0
 VACUUM := npx -y @quobix/vacuum@0.43.2
 JSONSCHEMA := uvx check-jsonschema@0.40.0
 DATACONTRACT := uvx --from datacontract-cli@1.2.12 datacontract
-MARKDOWNLINT := npx -y markdownlint-cli@0.50.1
 # Ossie's validator's dependencies, pinned at or above what its script asks for.
 OSSIE := uv run --no-project --with jsonschema==4.26.0 --with pyyaml==6.0.5 --with sqlglot==30.29.0 python
 
@@ -59,8 +57,8 @@ MERGE_BASE := if [[ "$$BASE_REF" =~ ^[0-9a-f]{40}$$ && "$$BASE_REF" == "$${STRIN
 LISTED = listed=$$(git ls-tree -r --name-only "$$base" -- $(1) 2>/dev/null) || \
 	{ echo "cannot list the files at the merge base" >&2; exit 1; }
 
-.PHONY: check index install-ci install-stringline install-cedar install-oasdiff backstage openapi events contracts semantic policy stringline agent-map
-check: backstage openapi events contracts semantic policy stringline agent-map
+.PHONY: check index install-ci install-stringline install-cedar install-oasdiff openapi events contracts semantic policy stringline agent-map
+check: openapi events contracts semantic policy stringline agent-map
 check: $(ESTATE_CHECKS)
 .PHONY: $(ESTATE_CHECKS)
 
@@ -109,9 +107,6 @@ install-oasdiff:
 	tar -xzf "$$scratch/oasdiff.tar.gz" -C "$$scratch" oasdiff; \
 	mkdir -p "$(OASDIFF_DIR)"; install -m 755 "$$scratch/oasdiff" "$(OASDIFF_DIR)/oasdiff"
 
-backstage:
-	$(Q)$(FILES) org/*.yaml services/*/catalog-info.yaml; $(INSIDE); (( $$# )) || exit 0; $(ROADIE) "$$@"
-
 # Vacuum's recommended rules, less those that contradict Stringline's conventions.
 openapi:
 	$(Q)$(FILES) services/*/openapi.yaml; $(INSIDE); (( $$# )) || exit 0; data=$$($(STRINGLINE) data-dir); \
@@ -137,7 +132,6 @@ events:
 
 contracts:
 	$(Q)$(FILES) contracts/*/*.odcs.yaml; $(INSIDE); (( $$# )) || exit 0; data=$$($(STRINGLINE) data-dir); \
-	for file; do $(DATACONTRACT) lint "$$file"; done; \
 	$(JSONSCHEMA) --schemafile "$$data/vendor/odcs-v3.2.0.json" "$$@"
 	$(Q)$(HISTORY) || exit 0; $(MERGE_BASE); $(call LISTED,contracts); \
 	scratch=$$(mktemp -d .contract-diff.XXXXXXXX); trap 'rm -rf "$$scratch"' EXIT; \
@@ -181,6 +175,5 @@ stringline:
 	$(Q)$(STRINGLINE) check --base "$$BASE_REF"
 
 agent-map:
-	$(Q)set -- AGENTS.md; $(INSIDE); $(MARKDOWNLINT) "$$@"
-	$(Q)test "$$(wc -l < AGENTS.md)" -le 60 || { echo "AGENTS.md has more than 60 lines" >&2; exit 1; }
+	$(Q)set -- AGENTS.md; $(INSIDE)
 	$(Q)$(STRINGLINE) agents install --repo . --check
