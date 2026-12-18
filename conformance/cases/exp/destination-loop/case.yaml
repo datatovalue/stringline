@@ -1,0 +1,9 @@
+description: A loop at the destination is reported at the typed path.
+base: commerce
+command: export --to out
+files:
+  out: {symlink: out}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-LOCK-007, path: out}

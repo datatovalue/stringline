@@ -100,6 +100,23 @@ stay in; a validator that rejects unknown keywords needs them registered.
 Do not read `stringline.lock.json` from code. Only Stringline reads it, and
 its layout may change in any release.
 
+## Test your producer
+
+Run the producer with a representative input, capture its emitted payload,
+and validate it against the JSON Schema for the event major it emits.
+Include this test in CI so a producer change, such as dropping a required
+field, fails even when the declarations still pass.
+
+When the producer and estate share a repository, run
+`stringline export --root ESTATE --to DIR` before the test to use the
+working-tree schemas. `SL-LINK-003` warns when Stringline recognizes a
+same-repository pin from local Git metadata. Such a pin can keep validating
+the older declarations after the working estate changes. For a producer in
+another repository, use the schemas from `sync`.
+
+The [producer example](../examples/producer/) runs an emitter and validates
+the JSON it prints. Run `make producer` from the Stringline checkout.
+
 ## Move the pin
 
 When the estate changes:

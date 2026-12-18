@@ -20,7 +20,7 @@ from .selftest import run as selftest
 TOKENS = {"@STRINGLINE_VERSION@": __version__, "@STRINGLINE_PIN@": PIN}
 # Variables that point Git at a repository; with one set, "not a git repository" means Git cannot read it.
 GIT_OVERRIDES = {"GIT_DIR", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_WORK_TREE"}
-COMMANDS = ("check", "index", "sync", "selftest", "init", "agents", "data-dir", "version")
+COMMANDS = ("check", "index", "sync", "export", "selftest", "init", "agents", "data-dir", "version")
 # The owner in a GitHub remote: scp-like git@github.com:OWNER/REPO, or an https or ssh URL, credentials and a port
 # allowed. A port is no owner, and an owner needs a repository after it.
 GITHUB_OWNER = re.compile(r"(?:[^/@:]+@(?ai:github\.com):|(?:https|ssh)://(?:[^/@]+@)?(?ai:github\.com)(?::[0-9]+)?/)"
@@ -240,6 +240,10 @@ def parse(argv):
                       help="change nothing; exit 1 if the lock or a schema file differs from what sync writes")
     sync.add_argument("--from", dest="clones", action="append", type=clone, default=[], metavar="ALIAS=CLONE",
                       help="read the pinned commit from a local clone's objects, never its working tree")
+    export = commands.add_parser("export", parents=[root], allow_abbrev=False,
+                                 help="write the working estate's event schemas with the same layout as sync")
+    export.add_argument("--to", type=Path, required=True, metavar="DIR", help="destination relative to the caller")
+    export.add_argument("--check", action="store_true", help="change nothing; exit 1 if the event schema files differ")
     commands.add_parser("selftest", parents=[root], allow_abbrev=False,
                         help="replay tests/fixtures against examples/commerce in a core checkout")
     init_ = commands.add_parser("init", allow_abbrev=False, help="initialize an estate or add missing files to an existing repository")
@@ -334,10 +338,13 @@ def run(argv):
         os.chdir(estate)
         selftest(check, git("rev-parse", "HEAD").strip(), tests)
         return 0
+    if args.command == "export":
+        destination = args.to.absolute()
     os.chdir(root)
     # One reading of stringline.yaml picks the mode: a linked repository sets estate, an estate org.
     settings, problem = read_manifest()
     linked = problem is None and "estate" in settings
+    pin_notes = federation.pin_warnings(settings) if linked and args.command != "export" else []
     if args.command == "sync":
         clones = dict(args.clones)
         if len(clones) < len(args.clones):
@@ -346,7 +353,7 @@ def run(argv):
             raise InputError("sync: stringline.yaml pins no estate; a linked repository sets estate: "
                              "<owner>/<repo>@<commit SHA>")
         diagnostics, lines = ([problem], []) if problem else federation.sync(settings, args.check, clones)
-        emit(None, diagnostics)
+        emit(None, pin_notes + diagnostics)
         if lines:
             print("\n".join(lines))
         return int(any(d.severity == "error" for d in diagnostics))
@@ -354,26 +361,33 @@ def run(argv):
     if problem:
         emit(output(argv), [problem])
         return 1
-    # A linked repository is checked offline, without Git, so --base does not apply there.
+    # A linked repository is checked offline, without comparing Git history, so --base does not apply there.
     if linked and args.command == "check":
         diagnostics, status, summary = federation.check(settings)
-        emit(output(argv), diagnostics)
+        emit(output(argv), pin_notes + diagnostics)
         if status == 0 and not args.json:
             print(summary)
         return status
+    if linked and args.command == "export":
+        emit(None, [Diagnostic("SL-LINK-001", "a linked repository has no working estate; run export in the estate",
+                               "stringline.yaml")])
+        return 2
     if linked and args.cedar:
-        emit(None, [Diagnostic("SL-LINK-001", "a linked repository has no Cedar entities; run index --cedar in the "
-                               "estate", "stringline.yaml")])
+        emit(None, pin_notes + [Diagnostic("SL-LINK-001", "a linked repository has no Cedar entities; run index --cedar "
+                                           "in the estate", "stringline.yaml")])
         return 2
     if linked:
         diagnostics, index = federation.index(settings)
-        emit(output(argv), diagnostics, index)
+        emit(output(argv), pin_notes + diagnostics, index)
         return int(any(d.severity == "error" for d in diagnostics))
-    base, notes = merge_base(args.base)
-    diagnostics, index, cedar, _ = check(base, reviewed=os.getenv("SCHEMA_CHANGE_REVIEWED") == "1",
-                                         parsed=(settings, problem))
+    base, notes = merge_base("HEAD" if args.command == "export" else args.base)
+    diagnostics, index, cedar, estate = check(base, reviewed=os.getenv("SCHEMA_CHANGE_REVIEWED") == "1",
+                                               parsed=(settings, problem))
     diagnostics = notes + diagnostics
     failed = any(d.severity == "error" for d in diagnostics)
+    if args.command == "export" and not failed:
+        diagnostics += federation.export_events(estate, destination, args.to, args.check)
+        failed = any(d.severity == "error" for d in diagnostics)
     emit(output(argv), diagnostics, index)
     if failed:
         return 1
