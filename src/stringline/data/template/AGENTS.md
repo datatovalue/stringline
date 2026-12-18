@@ -39,8 +39,8 @@ major that is `draft` at the merge base may change, or be removed, without
 a new major; once merged as `active` or `retired` it never returns to `draft`.
 A sink with `enabled: false` is checked in full; linked repositories do
 not see it. While it is off, `stringline check` reports what would fail it
-as warnings. An invalid profile or payload schema still fails, as does an
-error in a file an enabled sink or an event shares.
+as warnings, but `make events` still fails a profile the sink schema refuses,
+and an error in a file an enabled sink or an event shares stays an error.
 An event mapping may list `fields`, `[source, target]` pairs checked as
 copies in each fixture pair, and `lands_in`, a dataset whose columns and
 personal-data labels the targets must meet. A changed payload schema or
