@@ -16,7 +16,7 @@ VERBOSE ?=
 Q := $(if $(filter 1,$(VERBOSE)),,@)
 
 # Pinned tools.
-STRINGLINE_SOURCE ?= git+https://github.com/datatovalue/stringline@v0.1.0
+STRINGLINE_SOURCE ?= git+https://github.com/datatovalue/stringline@v0.2.0
 STRINGLINE ?= uvx --from $(STRINGLINE_SOURCE) stringline
 UV_VERSION := 0.13.10
 OASDIFF_VERSION := 1.43.0

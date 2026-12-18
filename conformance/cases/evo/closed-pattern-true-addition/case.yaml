@@ -1,0 +1,11 @@
+description: A property of true added to a closed object whose unchanged patternProperties admitted its name changes no payload and needs no review.
+base: commerce
+history:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: base.schema.yaml
+files:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: order.placed.v1.schema.yaml
+expect:
+  exit: 0
+  diagnostics: []
