@@ -1456,7 +1456,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
     def base_payload_schema(name, needs):
         """Read the comparison schema after validating the current one. Only a schema used exclusively by
         disabled sinks at the base can be repaired under review when that comparison is impossible."""
-        reviewed_repair = reviewed and base_payload_off.get(name, False)
+        reviewed_repair = reviewed and base_payload_off[name]
         try:
             old = merge_base_schema(Path(name), read_base_payload, merges=annotation)
             if old is None or not any(schema_errors(old)):
@@ -1472,11 +1472,11 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
         return None
 
     # Without the label, every change in a payload schema fails, breaking or not: a payload schema has no majors to
-    # move to. A schema a mapping names that the merge base has is compared with it once; a change the comparison
-    # does not report, such as a property a closed object gains, is reported once, unless only annotations changed.
+    # move to. Compare a file once if mappings name it in both revisions. A change the comparison does not report,
+    # such as a property a closed object gains, is reported once, unless only annotations changed.
     for name, off in sorted(compared.items()):
         sink_off = off
-        if name in sink_history and payload_schema(name) is not None:
+        if name in sink_history and payload_schema(name) is not None and name in base_payload_off:
             needs = "; a payload schema change requires schema-change-reviewed"
             with reading(name):
                 # Every annotation beside a $ref merges here, so that adding one is no change of form.
