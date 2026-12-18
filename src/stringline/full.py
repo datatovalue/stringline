@@ -8,13 +8,14 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import tempfile
 
 import yaml
 
-from . import agents
-from .checker import git, hidden
+from . import __version__, agents
+from .checker import WORKFLOW, git, hidden
 from .diagnostics import Diagnostic, Invalid, SchemaLoader, git_failure, reason
 from .federation import read_file
 from .tools import binary_command
@@ -262,8 +263,31 @@ def tool_command(root, override, default):
     return command
 
 
-def full_check(root, base, data, documents, *, reviewed):
-    diagnostics, summaries, missing = [], [], set()
+def template_drift(root, expected):
+    for path, content in expected.items():
+        file = os.path.relpath(path, root)
+        workflow = path.match(WORKFLOW)
+        try:
+            if not stat.S_ISREG(path.stat().st_mode):
+                state = "is not a regular file"
+            elif path.read_bytes().replace(b"\r\n", b"\n") == content.replace(b"\r\n", b"\n"):
+                continue
+            else:
+                state = f"differs from Stringline {__version__}"
+        except FileNotFoundError:
+            state = "is missing"
+        except OSError as error:
+            state = reason(error)
+        file_root = path.parents[2] if workflow else root
+        hint = ("update the symlink's source or replace the link" if agents.link_below(file_root, path.relative_to(file_root))
+                else "run `stringline init --update` and review the diff")
+        yield Diagnostic("SL-TPL-002" if workflow else "SL-TPL-001", f"{state}; {hint}", file,
+                         severity="warning" if workflow else "error")
+
+
+def full_check(root, base, data, documents, *, expected, reviewed):
+    drift = list(template_drift(root, expected))
+    diagnostics, summaries, missing = list(drift), [], set()
     datacontract = (data / "datacontract-requirements.in").read_text(encoding="utf-8").strip()
     uvx = ["uvx", "--isolated", "--python", ">=3.12"]
     for name, tool, default, calls in (
@@ -317,8 +341,9 @@ def full_check(root, base, data, documents, *, reviewed):
             calls.close()
     try:
         with contextlib.redirect_stdout(io.StringIO()):
-            agents.install(root, check=True, read_file=partial(read_agent_file, root), relative_to=root)
-        summaries.append("agents install: passed")
+            agents.install(root, check=True, skill_files=False, read_file=partial(read_agent_file, root), relative_to=root)
+        if not any(Path(d.file).name == agents.SKILL.name for d in drift):
+            summaries.append("agents install: passed")
     except Invalid as error:
         diagnostics.append(Diagnostic(error.code, str(error), error.file))
     except (SystemExit, ValueError, OSError) as error:

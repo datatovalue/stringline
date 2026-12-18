@@ -608,12 +608,15 @@ class Estate(unittest.TestCase):
         original = {path: path.read_text() for path in (skill, agents_md)}
         result = self.make("check", env={"HOME": str(self.tmp)})
         self.assertEqual(result.returncode, 0, result.stderr)
-        for path, before, after in ((skill, "estate", "state"), (agents_md, "then implement", "then build")):
+        for path, before, after, diagnostic in (
+            (skill, "estate", "state", f"SL-TPL-001 {skill.relative_to(self.estate)}:"),
+            (agents_md, "then implement", "then build", "SL-TOOL-001 agents: AGENTS.md"),
+        ):
             with self.subTest(path.name):
                 path.write_text(original[path].replace(before, after))
                 result = self.make("check", env={"HOME": str(self.tmp)})
                 self.assertEqual(result.returncode, 2)
-                self.assertIn(f"agents: {path.relative_to(self.estate)} differs from Stringline {stringline.__version__}", result.stderr)
+                self.assertIn(f"{diagnostic} differs from Stringline {stringline.__version__}", result.stderr)
                 path.write_text(original[path])
 
     def test_agent_map_accepts_long_or_unlinted_agent_instructions(self):
@@ -793,7 +796,8 @@ class Estate(unittest.TestCase):
         result = self.make("check")
         self.assertNotEqual(result.returncode, 0)
         for family in (".agents", ".claude"):
-            self.assertIn(f"{family}/skills/stringline/SKILL.md differs", result.stderr)
+            self.assertIn(f"SL-TPL-001 {family}/skills/stringline/SKILL.md: differs", result.stderr)
+        self.assertIn("update the symlink's source or replace the link", result.stderr)
 
     def test_contract_diff_uses_the_base_blob_and_disables_inline_references(self):
         self.example()
@@ -4632,6 +4636,91 @@ sys.exit(1)
         self.assertEqual(self.errors(self.check()), [
             'events/fixtures/commerce/order.placed.v1/basic.json: $.terms: fails const: "2026-01-01"'])
 
+    def test_update_refuses_a_manifest_without_a_repository_mode(self):
+        manifest = self.estate / "stringline.yaml"
+        manifest.write_text(f'stringline: "{PIN}"\nuses: [{{event: "event:shop/order.placed", major: 1}}]\n')
+        (self.estate / "Makefile").write_text("app:\n\t@echo build\n")
+        for name in ("stringline.yml", "stringline-check.yml", "stringline-sync.yml"):
+            (self.estate / ".github/workflows" / name).write_text(f"# local {name}\n")
+        before = snapshot(self.estate)
+        result = cli("init", "--update", cwd=self.estate)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("org: for an estate or estate: for a linked repository", result.stderr)
+        self.assertEqual(snapshot(self.estate), before)
+
+    def test_update_repairs_makefile_with_current_shared_skills(self):
+        shared = self.tmp / "shared-skills"
+        (self.estate / ".agents/skills").rename(shared)
+        (self.estate / ".agents/skills").symlink_to(shared, target_is_directory=True)
+        claude = self.estate / ".claude" / agents.SKILL
+        claude.unlink()
+        claude.symlink_to(shared / "stringline/SKILL.md")
+        shared_skill = shared / "stringline/SKILL.md"
+        shared_skill.write_bytes(agents.skill().replace(b"\n", b"\r\n"))
+        original = snapshot(shared)
+        makefile = self.estate / "Makefile"
+        generated = makefile.read_bytes()
+        makefile.write_bytes(b"# stale\n")
+        result = cli("init", "--update", cwd=self.estate)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(makefile.read_bytes(), generated)
+        self.assertEqual((self.estate / ".agents/skills").readlink(), shared)
+        self.assertEqual(claude.readlink(), shared_skill)
+        self.assertEqual(snapshot(shared), original)
+
+    def test_update_preserves_comments_and_indentation_before_a_next_line_pin(self):
+        manifest = self.estate / "stringline.yaml"
+        old = b"stringline: # release\r\n  # preserve this\r\n  '0.1' # also this\r\norg: acme\r\n"
+        manifest.write_bytes(old)
+        result = cli("init", "--update", cwd=self.estate)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(manifest.read_bytes(), old.replace(b"'0.1'", f'"{PIN}"'.encode()))
+        # YAML aliases resolve to the source scalar. That source must remain unchanged.
+        manifest.write_text('other: &previous "0.1"\nstringline:\n  *previous\norg: acme\n')
+        before = snapshot(self.estate)
+        result = cli("init", "--update", cwd=self.estate)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(snapshot(self.estate), before)
+
+    def test_update_refreshes_the_repository_workflow_for_a_nested_estate(self):
+        git(self.tmp, "init", "-q")
+        (self.tmp / "CODEOWNERS").write_text("* @acme/team\n")
+        workflow = self.tmp / ".github/workflows/stringline.yml"
+        workflow.parent.mkdir(parents=True)
+        workflow.write_text("# custom workflow\n")
+        manifest = self.estate / "stringline.yaml"
+        old = b"org: acme\r\nexternal: {}\r\n'stringline': '0.1' # keep this\r\n"
+        manifest.write_bytes(old)
+        result = cli("init", "--update", "estate", cwd=self.tmp)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(manifest.read_bytes(), old.replace(b"'0.1'", f'"{PIN}"'.encode()))
+        self.assertIn('working-directory: "estate"', workflow.read_text())
+        self.assertNotIn("# custom workflow", workflow.read_text())
+        self.assertEqual(cli("check", "--full", "--json", "estate", cwd=self.tmp).returncode, 0)
+        workflow.write_text("# local customization\n")
+        result = cli("check", "--full", "--json", "estate", cwd=self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual([(d["file"], d["severity"]) for d in json.loads(result.stdout)
+                          if d["code"] == "SL-TPL-002"], [("../.github/workflows/stringline.yml", "warning")])
+
+    def test_update_leaves_files_untouched_when_a_managed_destination_is_a_link(self):
+        self.pin('stringline: "0.1"')
+        before = (self.estate / "stringline.yaml").read_bytes()
+        makefile = self.estate / "Makefile"
+        makefile.write_bytes(b"old Makefile\n")
+        other = self.tmp / "elsewhere.md"
+        other.write_bytes(b"other file\n")
+        skill = self.estate / ".claude" / agents.SKILL
+        skill.unlink()
+        skill.symlink_to(other)
+        result = cli("init", "--update", cwd=self.estate)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("is a symlink", result.stderr)
+        self.assertTrue(skill.is_symlink())
+        self.assertEqual(other.read_bytes(), b"other file\n")
+        self.assertEqual(makefile.read_bytes(), b"old Makefile\n")
+        self.assertEqual((self.estate / "stringline.yaml").read_bytes(), before)
+
     def test_init_takes_org_from_the_flag_or_the_github_origin(self):
         # init never rewrites an existing stringline.yaml, so a rerun with --org would change nothing.
         unset = "next: set org in stringline.yaml, configure a reviewer in CODEOWNERS, then run make check in "
@@ -7140,10 +7229,9 @@ main(["agents", "install", "--repo", "."])
         for name, text in [*docs.items(), ("template AGENTS.md", template)]:
             for arguments in re.findall(r"`stringline agents install([^`]*)`", text):
                 self.assertRegex(arguments, r"^ --(global|repo)\b", name)
-        step = ("run `stringline agents install --repo .` with the new release; commit both skill copies and "
-                "`AGENTS.md`; refresh personal copies with `--global`.")
         for text in (template, docs[str(root / "docs/versioning.md")]):
-            self.assertIn(step, " ".join(text.split()).replace("Run `", "run `"))
+            self.assertIn("Run `stringline init --update` with the new release", text)
+            self.assertIn("`stringline agents install --global`", text)
         self.assertIn("refuses a symlinked destination: if another tool manages the skill directory with symlinks, put "
                       "the skill in that tool's source instead.", " ".join(docs[str(root / "docs/reference.md")].split()))
 

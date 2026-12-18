@@ -1,0 +1,32 @@
+description: Update upgrades the two link workflows and the release pin without installing estate files.
+base: empty
+command: init --update
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: acme/estate@1234567890abcdef1234567890abcdef12345678
+    uses: [{event: "event:shop/order.placed", major: 1}]
+  .github/workflows/stringline-check.yml: old check workflow
+  .github/workflows/stringline-sync.yml: old sync workflow
+  stringline.lock.json: "keep the synced lock\n"
+  Makefile: "keep this Makefile\n"
+  AGENTS.md: "keep this AGENTS.md\n"
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    stringline.yaml: |
+      stringline: "0.2"
+      estate: acme/estate@1234567890abcdef1234567890abcdef12345678
+      uses: [{event: "event:shop/order.placed", major: 1}]
+    .github/workflows/stringline-check.yml:
+      contains: ['STRINGLINE_SOURCE: stringline==0.2.0', 'pull_request:']
+      absent: [old check workflow]
+    .github/workflows/stringline-sync.yml:
+      contains: ['STRINGLINE_SOURCE: stringline==0.2.0', 'sync --check']
+      absent: [old sync workflow]
+    .github/workflows/stringline.yml: null
+    requirements-stringline.txt: null
+    stringline.lock.json: "keep the synced lock\n"
+    Makefile: "keep this Makefile\n"
+    AGENTS.md: "keep this AGENTS.md\n"

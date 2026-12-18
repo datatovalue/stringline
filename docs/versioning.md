@@ -31,23 +31,28 @@ estate, so an upgrade is always a deliberate pull request.
 In one pull request:
 
 1. Read the changelog entry for the new release.
-2. Run `stringline init .` from the new release in an empty directory, and
-   copy the changes in its `Makefile` and workflow into yours. With your own
-   settings in [`estate.mk`](reference.md#estatemk), copy the `Makefile`
-   whole.
-   Copy the new `requirements-stringline.txt` as well.
-3. Set the new major.minor in `stringline.yaml`, if it changed.
-4. Run `stringline agents install --repo .` with the new release; commit both
-   skill copies and `AGENTS.md`; refresh personal copies with `--global`.
-5. Run `make check`.
+2. Run `stringline init --update` with the new release from the estate directory.
+3. Review the diff and reapply any workflow customizations.
+4. Run `make check`.
+
+The update refreshes the Makefile, the workflow, both skill copies, the managed
+block in `AGENTS.md` and the exact pin in `requirements-stringline.txt`. It
+changes the `stringline:` pin when the major.minor changes. Keep your own
+settings in [`estate.mk`](reference.md#estatemk).
+
+Dependabot can bump the exact pin. Run `stringline init --update` with that
+release in the same pull request to bring the managed files up to date.
+Refresh personal skill copies with `stringline agents install --global`.
 
 ## Upgrading a linked repository
 
 In one pull request:
 
-1. Set the new release in `STRINGLINE_SOURCE` in both workflows. For a
-   committed wheel, replace the file and its `STRINGLINE_SHA256`.
-2. Set the new major.minor in `stringline.yaml`, if it changed.
+1. Run `stringline init --update` with the new release from the linked
+   repository root. It refreshes both workflows and the `stringline:` pin.
+2. Review the diff and reapply any workflow customizations. For a committed
+   wheel, replace the file and set its path in `STRINGLINE_SOURCE` and its
+   `STRINGLINE_SHA256` again.
 3. Run `stringline sync` and `stringline check` with the new release, and
    commit the result.
 

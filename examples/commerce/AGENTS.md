@@ -6,10 +6,9 @@ CODEOWNERS owners are `@<org>/<group>`, or `@<login>` for a user.
 Put this estate's own settings and extra checks in `estate.mk`, never in
 the Makefile; `make check` runs the targets it names in `ESTATE_CHECKS`.
 
-Upgrade in one PR. Apply Makefile and workflow changes. Update
-`stringline.yaml` for major.minor changes only. Run
-`stringline agents install --repo .` with the new release; commit both skill
-copies and `AGENTS.md`; refresh personal copies with `--global`.
+Upgrade in one PR. Run `stringline init --update` with the new release
+and review the diff. Refresh personal skill copies with
+`stringline agents install --global`.
 
 Use unversioned `kind:namespace/name`. Namespaces match `[a-z][a-z0-9]{0,30}`;
 groups and users use `default`. Names are dot-separated snake_case segments, up

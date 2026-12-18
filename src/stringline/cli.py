@@ -14,7 +14,7 @@ import sys
 import yaml
 
 from . import __version__, agents, federation
-from .checker import Estate, HANDLE, PIN, WORKFLOW, cedar_entities, check, git, read_manifest, visible
+from .checker import Estate, HANDLE, PIN, WORKFLOW, cedar_entities, check, git, manifest, read_manifest, visible
 from .full import estate_binaries, full_check, semantic_reader
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
 from .tools import install_tools
@@ -134,7 +134,7 @@ def git_at(target, *args):
     while not target.exists():
         target = target.parent
     try:
-        return subprocess.run(["git", "-C", str(target), *args], capture_output=True, text=True).stdout.strip()
+        return subprocess.run(["git", "-C", target, *args], cwd=target, capture_output=True, text=True).stdout.strip()
     except OSError:
         return ""
 
@@ -143,6 +143,109 @@ def origin_owner(target):
     """The lowercased owner of the origin remote if it is on GitHub, else ""; nothing of the URL is printed."""
     match = GITHUB_OWNER.match(git_at(target, "remote", "get-url", "origin"))
     return (match and handle(match[1].lower())) or ""
+
+
+def estate_workflow(target):
+    """The workflow's repository root and the estate path its jobs run in."""
+    top = git_at(target, "rev-parse", "--show-toplevel")
+    root = Path(top) if top and target.is_relative_to(top) else target
+    return root, target.relative_to(root)
+
+
+def estate_template_files(target, workflow_root, prefix):
+    """The files managed as a whole, at the same locations for update and drift checks."""
+    source = data_dir() / "template"
+    expected = {target / name: rendered(source / name).encode()
+                for name in ("Makefile", "requirements-stringline.txt")}
+    expected.update({target / name / agents.SKILL: agents.skill() for name in agents.SKILL_DIRS})
+    expected[workflow_root / WORKFLOW] = rendered(source / WORKFLOW, directory=prefix.as_posix()).encode()
+    return expected
+
+
+def updated_pin(text):
+    """Splice the top-level pin value, leaving every other byte in the manifest alone."""
+    node = yaml.compose(text)
+    key, value = next((key, value) for key, value in node.value if key.value == "stringline")
+    start, end = value.start_mark.index, value.end_mark.index
+    separator = text[key.end_mark.index:start]
+    # A YAML alias's node can point elsewhere in the document. Refuse shared or multiline values.
+    if (value.start_mark.line != value.end_mark.line
+            or not re.fullmatch(r"[ \t]*:(?:[ \t]*(?:#[^\r\n]*)?(?:\r\n|[\r\n]))*[ \t]*", separator)
+            or value.style not in ('"', "'") or text[start] != value.style):
+        raise InputError(f'init: use a quoted literal for the stringline pin, e.g. stringline: "{PIN}"')
+    return text[:start] + f'"{PIN}"' + text[end:]
+
+
+def update(typed):
+    target = typed.resolve()
+    if not target.is_dir():
+        raise InputError(f"init: {typed} is not a directory")
+    workflow_root, prefix = estate_workflow(target)
+
+    def shown(path):
+        return os.path.relpath(path, target)
+
+    def matches_template(current, expected):
+        return current is not None and current.replace(b"\r\n", b"\n") == expected.replace(b"\r\n", b"\n")
+
+    def existing(path, root, *, expected_skill=None):
+        if link := agents.link_below(root, path.relative_to(root)):
+            # Full checks accept shared skills. A current one needs no write.
+            if expected_skill is not None:
+                with contextlib.suppress(OSError):
+                    if path.is_file() and matches_template(path.read_bytes(), expected_skill):
+                        return expected_skill
+            raise InputError(f"init: {shown(link)} is a symlink; update its source or replace the link")
+        directory = next(part for part in path.parents if part.exists())
+        if not directory.is_dir():
+            raise InputError(f"init: {shown(directory)} is not a directory")
+        if path.exists() and not path.is_file():
+            raise InputError(f"init: {shown(path)} is not a regular file")
+        return path.read_bytes() if path.exists() else None
+
+    pin_path = target / "stringline.yaml"
+    current_pin = existing(pin_path, target)
+    if current_pin is None:
+        raise InputError("init: --update needs an existing stringline.yaml")
+    text = current_pin.decode("utf-8")
+    settings, problem = manifest(text, any_release=True)
+    if problem:
+        raise Invalid(problem.message, problem.file, problem.code)
+    if "org" not in settings and "estate" not in settings:
+        raise InputError("init: stringline.yaml must set org: for an estate or estate: for a linked repository")
+    new_pin = updated_pin(text).encode() if settings["stringline"] != PIN else current_pin
+    originals = {pin_path: current_pin}
+    skill_paths = set()
+    if "estate" in settings:
+        if prefix.parts:
+            raise InputError("init: linked workflows run at the repository root; update from the linked repository root")
+        source = data_dir() / "link"
+        expected = {workflow_root / ".github/workflows" / name: (source / name).read_bytes()
+                    for name in ("stringline-check.yml", "stringline-sync.yml")}
+    else:
+        expected = estate_template_files(target, workflow_root, prefix)
+        skill_paths = {target / name / agents.SKILL for name in agents.SKILL_DIRS}
+        agent_path = target / "AGENTS.md"
+        current_agents = existing(agent_path, target)
+        originals[agent_path] = current_agents
+        agent_text = "# Agents\n" if current_agents is None else current_agents.decode("utf-8")
+        expected[agent_path] = agents.with_block(agent_text, "AGENTS.md").encode()
+    changes = []
+    for path, new in (expected | {pin_path: new_pin}).items():
+        if path in originals:
+            current = originals[path]
+        else:
+            current = existing(path, target if path.is_relative_to(target) else workflow_root,
+                               expected_skill=new if path in skill_paths else None)
+            if matches_template(current, new):
+                continue
+        if current != new:
+            agents.check_writable(path, current, new, shown)
+            changes.append((path, new))
+    agents.write_files(changes, shown, command="init")
+    for path, _ in changes:
+        print(f"init: wrote {shown(path)}")
+    print(f"init: {'updated to' if changes else 'already current for'} Stringline {__version__}")
 
 
 def init(typed, org=None):
@@ -157,9 +260,9 @@ def init(typed, org=None):
         raise InputError(f"init: --org must be a GitHub organization handle, lowercase, matching {HANDLE}, e.g. acme")
     inferred = org is None
     org = origin_owner(target) if inferred else org
-    top = git_at(target, "rev-parse", "--show-toplevel")
     # The estate's directory in its repository, or None at the root or outside Git.
-    prefix = Path(os.path.relpath(target, top)) if top and target.is_relative_to(top) and target != Path(top) else None
+    top, prefix = estate_workflow(target)
+    prefix = prefix if prefix.parts else None
     # (destination, path in the estate, bytes or None for a directory), parents before children.
     entries = [(path, relative, None if item.is_dir() else
                 (agents.with_block(rendered(item), path) if relative == Path("AGENTS.md") else
@@ -249,7 +352,8 @@ def parse(argv):
     commands = parser.add_subparsers(dest="command", required=True)
     check_ = commands.add_parser("check", parents=[base], allow_abbrev=False,
                                  help="check references, naming, evolution, sinks and CODEOWNERS")
-    check_.add_argument("--full", action="store_true", help="also run the external estate validators and check the agent files")
+    check_.add_argument("--full", action="store_true",
+                        help="also run the external estate validators and check the template and agent files")
     check_.add_argument("--json", action="store_true", help="print the diagnostics as a JSON array on every exit")
     index = commands.add_parser("index", parents=[base], allow_abbrev=False,
                                 help="print definitions, references and diagnostics as JSON")
@@ -266,8 +370,10 @@ def parse(argv):
     export.add_argument("--to", type=Path, required=True, metavar="DIR", help="destination relative to the caller")
     export.add_argument("--check", action="store_true", help="change nothing; exit 1 if the exported files differ")
     init_ = commands.add_parser("init", allow_abbrev=False, help="initialize an estate or add missing files to an existing repository")
-    init_.add_argument("dir", type=Path)
-    init_.add_argument("--org", metavar="HANDLE",
+    init_.add_argument("dir", type=Path, nargs="?", help="directory (default: current directory with --update)")
+    mode = init_.add_mutually_exclusive_group()
+    mode.add_argument("--update", action="store_true", help="refresh the managed files in an estate or linked repository")
+    mode.add_argument("--org", metavar="HANDLE",
                        help="GitHub organization handle for a new stringline.yaml (default: the owner of a GitHub origin)")
     agents_ = commands.add_parser("agents", allow_abbrev=False, help="install the stringline skill for coding agents")
     install = agents_.add_subparsers(dest="action", required=True).add_parser(
@@ -290,6 +396,8 @@ def parse(argv):
     args = parser.parse_args(argv)
     if "root" in args and args.command in {"init", "agents", "install-tools", "data-dir", "version"}:
         parser.error(f"--root does not apply to {args.command}")
+    if args.command == "init" and args.dir is None and not args.update:
+        init_.error("the following arguments are required: dir")
     if args.command == "agents":
         for flag, given in (("--estate", args.estate is not None), ("--no-skill", not args.skill_files)):
             if given and args.global_:
@@ -354,7 +462,10 @@ def run(argv):
             install_tools()
         return 0
     if args.command == "init":
-        init(args.dir, args.org)
+        if args.update:
+            update(args.dir or Path())
+        else:
+            init(args.dir, args.org)
         return 0
     if args.command == "agents":
         agents.install(None if args.global_ else args.repo, check=args.check, estate=args.estate,
@@ -442,7 +553,8 @@ def run(argv):
                     or diagnostic.code == "SL-SEM-002"
                     or path.name.endswith(".mapping.yaml") and diagnostic.code == "SL-ONT-006"):
                 documents.pop(path.name, None)
-        extra, steps = full_check(root, base, data_dir(), documents, reviewed=reviewed)
+        expected = estate_template_files(root, *estate_workflow(root))
+        extra, steps = full_check(root, base, data_dir(), documents, expected=expected, reviewed=reviewed)
         diagnostics += extra
     emit(output(argv), diagnostics, index)
     if args.command == "index" and args.cedar and not failed:
