@@ -4159,6 +4159,37 @@ class Federation(unittest.TestCase):
             self.assertEqual([(d.code, d.file) for d in found], [("SL-LOCK-007", "out/stringline/contracts")])
             self.assertEqual(snapshot(root), before)
 
+    def test_export_attempts_each_restore_and_names_each_remaining_backup(self):
+        for fail_events in (False, True):
+            with self.subTest(fail_events=fail_events), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                events, contracts = root / federation.EVENTS, root / federation.CONTRACTS
+                for tree in (events, contracts):
+                    tree.mkdir(parents=True)
+                    (tree / "old").write_text(tree.name)
+                rename = os.rename
+                backups = {}
+
+                def refuse(source, destination):
+                    if destination == contracts and source.name == "next":
+                        raise OSError(errno.ENOSPC, "No space left on device")
+                    if source.name == "previous" and (destination == contracts or fail_events):
+                        backups[destination] = source
+                        raise PermissionError(errno.EACCES, "Permission denied")
+                    return rename(source, destination)
+
+                with mock.patch.object(federation.os, "rename", side_effect=refuse):
+                    found = federation.export_files({"definitions": {}}, {}, root, Path("out"), False)
+                if not fail_events:
+                    self.assertEqual((events / "old").read_text(), "events")
+                self.assertEqual(set(backups), {contracts, events} if fail_events else {contracts})
+                for tree, backup in backups.items():
+                    self.assertFalse(tree.exists())
+                    self.assertEqual((backup / "old").read_text(), tree.name)
+                    self.assertTrue(any(d.code == "SL-LOCK-007" and d.file == str(Path("out") / tree.relative_to(root))
+                                        and str(backup) in d.message for d in found), found)
+                self.assertTrue(any("No space left on device" in d.message for d in found), found)
+
     def test_export_reports_a_backup_cleanup_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

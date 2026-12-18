@@ -1072,8 +1072,11 @@ def publish_export(root, typed, changed, extra):
                         os.rename(backup, target)
                 except OSError as error:
                     keep_backup = True
-                    raise Invalid(f"cannot restore the previous export: {reason(error)}; staging is saved at {scratch}",
-                                  code="SL-LOCK-007") from error
+                    location = typed / target.relative_to(root) if target.is_relative_to(root) else typed
+                    recovery = (f"previous tree is saved at {backup}" if target in displaced else
+                                f"new tree remains in place; staging is saved at {scratch}")
+                    found.append(Diagnostic("SL-LOCK-007", f"cannot restore the previous export: {reason(error)}; "
+                                            f"{recovery}", str(location)))
             raise
     except (OSError, Invalid) as error:
         affected = Path(error.file) if isinstance(error, Invalid) and error.file else at
