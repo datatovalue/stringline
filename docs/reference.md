@@ -380,6 +380,10 @@ concept, and its optional owner must match. Without an ontology the page
 defines the concept and needs an owner. `stringline index` lists both files
 when a concept has a page and an ontology.
 
+Every context page needs a short, non-blank string `type` in its OKF
+frontmatter, such as `type: Business Concept`. Choose a type name that
+describes the concept.
+
 To use another namespace's concept, give a local stub the same PascalCase
 name and set its `annotations.x-<org>-concept` to the target ID. Match its
 type when the target is defined in an ontology.
@@ -690,6 +694,7 @@ A released code keeps its meaning.
 | `SL-CAT-004` | a substitution is not a relative path inside the estate |
 | `SL-CAT-005` | a substitution names a missing file |
 | `SL-CTX-001` | a context file lacks OKF frontmatter |
+| `SL-CTX-002` | OKF frontmatter type is missing or is not a non-blank string |
 | `SL-CON-001` | an ODCS domain, name or id does not match the path |
 | `SL-CON-002` | an ODCS contract does not have one schema object |
 | `SL-CON-003` | two datasets declare the same address |

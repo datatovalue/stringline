@@ -22,7 +22,7 @@ After editing `semantic/`, run `make semantic` to check mappings against fields.
 | Kind | Location |
 | --- | --- |
 | group, user, domain, system, resource | `org/catalog-info.yaml` |
-| concept | `semantic/<namespace>.ontology.yaml`, otherwise a `context/` page |
+| concept | `semantic/<namespace>.ontology.yaml`, else `context/` (OKF `type`) |
 | component, api | `services/<namespace>.<name>/catalog-info.yaml` |
 | API definition | `services/<namespace>.<name>/openapi.yaml` |
 | event | `events/<namespace>/<entity>.<action>.v<major>.schema.yaml` |

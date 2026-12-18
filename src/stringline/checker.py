@@ -828,6 +828,9 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             if has_frontmatter:
                 # The frontmatter keeps the newline after the opening ---, so its YAML lines are the file's lines.
                 meta = as_mapping(yaml.load(parts[1], Loader=SafeLoader), "the frontmatter")
+                page_type = meta.get("type")
+                require(isinstance(page_type, str) and page_type.strip(), "SL-CTX-002", path,
+                        "OKF frontmatter type must be a non-blank string", "type")
                 if (listed_semantic and ns not in ontologies) or owner_key in meta:
                     link(path, owner_key, meta.get(owner_key), OWNER)
                     if id_ in concept_owners and concept_owners[id_] is not None:
