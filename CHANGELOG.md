@@ -2,6 +2,8 @@
 
 ## 0.2.0 (unreleased)
 
+- Sink payload schema diagnostics preserve the detail of changes that do not
+  reference unsafe names, even when other changes in the same schema do.
 - **Patterns on closed objects.** A property added to an object with
   `additionalProperties: false` needs the `schema-change-reviewed` label
   (`SL-EVO-002`) when a `patternProperties` pattern at the merge base matched
@@ -14,8 +16,15 @@
   it, and every other change is still reported.
 - `stringline check` reports each change accepted by the
   `schema-change-reviewed` label as a note in text and JSON output.
-- Sink payload schema diagnostics preserve the detail of changes that do not
-  reference unsafe names, even when other changes in the same schema do.
+- **Producer tests.** Export working-tree event schemas with `stringline export`
+  and validate emitted payloads against them. Linked manifests warn when they
+  pin their own repository.
+- Accept hyphenated GitHub team slugs in group IDs and owner references.
+- Report malformed ODCS server entries at their field path. Set
+  `STRINGLINE_DEBUG=1` to get tracebacks for unexpected failures.
+- Require a non-empty string `type` in OKF context frontmatter (`SL-CTX-002`).
+  When upgrading, choose a short type name such as `Business Concept` for
+  pages that lack one.
 
 ## 0.1.0
 

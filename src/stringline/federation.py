@@ -9,13 +9,14 @@ import math
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import stat
 import subprocess
 import tempfile
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from .checker import LABELS, OWNER, OWNER_FILES, UNASSESSED, check as check_estate, dumps, from_disk, reference, unwritable
-from .diagnostics import Diagnostic, Invalid, git_failure, reason
+from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
 from .event_schema import cleaned, resolved
 
 LOCK = Path("stringline.lock.json")
@@ -352,6 +353,59 @@ def linked(settings):
     return pins, uses, found + problems
 
 
+def remote_identity(url):
+    """Compare Git transports by repository without using or printing credentials."""
+    if url.startswith("/"):
+        return "file", Path(url).resolve()
+    if "://" not in url:
+        scp = re.fullmatch(r"(?:[^@/:]+@)?([^/:]+):(.+)", url)
+        if not scp:
+            return None
+        url = f"ssh://{scp[1]}/{scp[2]}"
+    parts = urlsplit(url)
+    if parts.scheme == "file" and parts.hostname in (None, "localhost") and parts.path.startswith("/"):
+        return "file", Path(unquote(parts.path)).resolve()
+    if parts.scheme not in ("https", "http", "ssh") or not parts.hostname or parts.path in ("", "/"):
+        return None
+    path = parts.path.strip("/")
+    port = parts.port
+    if port == {"https": 443, "http": 80, "ssh": 22}[parts.scheme]:
+        port = None
+    if parts.hostname == "github.com":
+        path = path.lower()
+    path = path.removesuffix(".git")
+    if port is None and parts.scheme in ("https", "ssh"):
+        return parts.hostname, path
+    return parts.scheme, parts.hostname, port, path
+
+
+def pin_warnings(settings):
+    """Detect a same-repo pin when local Git metadata is available, without fetching or reading commits."""
+    here = Path.cwd()
+    if not any((path / ".git").exists() for path in (here, *here.parents)):
+        return []
+    try:
+        pin = parse_pin(settings["estate"])
+        url = pin["url"] if "url" in pin else f"https://github.com/{pin['repo']}.git"
+        identity = remote_identity(url)
+        if identity is None:
+            return []
+        same = False
+        if identity[0] == "file":
+            for flag in ("--show-toplevel", "--git-common-dir"):
+                directory = git(here, "rev-parse", "--path-format=absolute", flag).rstrip(b"\n")
+                if Path(os.fsdecode(directory)).resolve() == identity[1]:
+                    same = True
+                    break
+        if not same:
+            origin = git(here, "config", "--local", "--get", "remote.origin.url").decode().strip()
+            same = identity == remote_identity(origin)
+    except (Invalid, OSError, ValueError, RuntimeError, subprocess.CalledProcessError):
+        return []
+    return [Diagnostic("SL-LINK-003", "pins this repository; use `stringline export` in the estate to test against "
+                       "working-tree schemas", "stringline.yaml", "estate", "warning")] if same else []
+
+
 def used(use):
     return use.get("event") or use["dataset"]
 
@@ -380,64 +434,69 @@ def below(root):
             for path in (below(Path(item.path)) if item.is_dir(follow_symlinks=False) else [Path(item.path)])]
 
 
-def obstacles(files):
-    """A diagnostic for each link, each entry of the wrong type and each unreadable directory at the lock,
-    stringline/ or below stringline/events/, and for each name there that differs only in case from one sync
-    writes, which a case-insensitive file system would read as the other.
+def obstacles(files, destination=None):
+    """Find links, wrong entry types, unreadable directories and case variants of generated file names.
 
-    Each directory is checked with lstat before anything below it is read, so nothing below a link is reached.
-    sync writes nothing while one stands; check and sync --check read nothing through one.
+    Inspect the lock and event tree for sync and linked check, or only the event tree at the export destination.
+    Check each directory before reading below it, so nothing below a link is reached.
     """
-    found = lock_obstacle()
+    root = Path(".") if destination is None else destination
+    command = "sync" if destination is None else "export"
+    if destination is not None and not os.path.lexists(root):
+        return []
+    found = lock_obstacle() if destination is None else []
     directories = {path.parent for path in files}
     # Expected names by their case-folded spelling; a name sync writes is compared exactly.
-    spelled = {str(path).casefold(): path for path in {LOCK, FILES, EVENTS, *directories, *files}}
+    spelled = {str(path).casefold(): path for path in {FILES, EVENTS, *directories, *files}}
+    if destination is None:
+        spelled[str(LOCK).casefold()] = LOCK
 
     def report(code, message, path):
-        found.append(Diagnostic(code, message, shown(str(path), "path")))
+        location = "." if destination is not None and path == Path(".") else shown(str(path), "path")
+        found.append(Diagnostic(code, message, location))
 
     def named(path):
         """Whether path, as its directory lists it, is spelled as any path sync writes there; else it is reported."""
         expected = spelled.get(str(path).casefold())
         if expected is None or expected == path:
             return True
-        report("SL-LOCK-008", f"differs only in case from {expected}, which sync writes; rename it to {expected.name}"
-               " and run `stringline sync`", path)
+        report("SL-LOCK-008", f"differs only in case from {expected}, which {command} writes; rename it to {expected.name}"
+               f" and run `stringline {command}`", path)
         return False
 
     def listing(directory):
         """The entries of directory by name, each spelled as sync writes it; a case variant or a directory that
         cannot be listed is reported."""
         try:
-            with os.scandir(directory) as entries:
+            with os.scandir(root / directory) as entries:
                 return {e.name: e for e in sorted(entries, key=lambda e: e.name) if named(directory / e.name)}
         except OSError as error:
-            report("SL-LOCK-007", f"cannot be listed: {reason(error)}; fix it and run `stringline sync`", directory)
+            report("SL-LOCK-007", f"cannot be listed: {reason(error)}; fix it and run `stringline {command}`", directory)
             return {}
 
     def directory(path, entries):
         """Whether path is a directory sync may read below; a link or another entry there is reported."""
         entry = entries.get(path.name)
         if entry is not None and entry.is_symlink():
-            report("SL-LOCK-007", LINKED, path)
+            report("SL-LOCK-007", LINKED.replace("sync", command), path)
         elif entry is not None and not entry.is_dir(follow_symlinks=False):
-            report("SL-LOCK-007", "is not a directory; move it away and run `stringline sync`", path)
+            report("SL-LOCK-007", f"is not a directory; move it away and run `stringline {command}`", path)
         return entry is not None and not entry.is_symlink() and entry.is_dir(follow_symlinks=False)
 
-    def walk(root):
-        for name, entry in listing(root).items():
-            path = root / name
+    def walk(directory):
+        for name, entry in listing(directory).items():
+            path = directory / name
             if entry.is_symlink():
-                report("SL-LOCK-007", LINKED, path)
+                report("SL-LOCK-007", LINKED.replace("sync", command), path)
             elif entry.is_dir(follow_symlinks=False):
                 if path in files:
-                    report("SL-LOCK-007", NOT_REGULAR, path)
+                    report("SL-LOCK-007", NOT_REGULAR.replace("sync", command), path)
                 else:
                     walk(path)
             elif path in directories:
-                report("SL-LOCK-007", "is not a directory; move it away and run `stringline sync`", path)
+                report("SL-LOCK-007", f"is not a directory; move it away and run `stringline {command}`", path)
             elif not entry.is_file(follow_symlinks=False):
-                report("SL-LOCK-007", NOT_REGULAR, path)
+                report("SL-LOCK-007", NOT_REGULAR.replace("sync", command), path)
 
     # Listing the repository root also reports a case variant of the lock or of stringline/.
     if directory(FILES, listing(Path("."))) and directory(EVENTS, listing(FILES)):
@@ -668,13 +727,13 @@ def derive(alias, pin, clone=None, majors=frozenset()):
 
 
 def schema_file(schema):
-    """The bytes sync writes for an event major: its resolved schema, cleaned, in the export's JSON form."""
+    """The bytes sync and export write for an event major: its resolved schema, cleaned, in the export's JSON form."""
     output = cleaned(schema)
     # Why it has none would repeat the value, such as a set or bytes that hold a URL.
     if unwritable(output):
-        raise Invalid("has no JSON form")
+        raise Invalid("has no JSON form", code="SL-EVT-002")
     if output.get("$schema", DIALECT) not in (DIALECT, f"{DIALECT}#"):
-        raise Invalid(f"declares a $schema other than {DIALECT}")
+        raise Invalid(f"declares a $schema other than {DIALECT}", code="SL-EVT-002")
     return dumps(output).encode()
 
 
@@ -798,7 +857,7 @@ def contents(path):
         return None
 
 
-def guarded(path, make=False):
+def guarded(path, make=False, command="sync"):
     """Check with lstat, right before sync writes or removes path, that each directory above it is a directory and no
     link, making a missing one if make; Invalid (SL-LOCK-007) names the first that is not."""
     at = Path()
@@ -808,10 +867,171 @@ def guarded(path, make=False):
             os.mkdir(at)
         mode = os.lstat(at).st_mode
         if stat.S_ISLNK(mode):
-            raise Invalid(LINKED, shown(str(at), "path"), "SL-LOCK-007")
+            raise Invalid(LINKED.replace("sync", command), shown(str(at), "path"), "SL-LOCK-007")
         if not stat.S_ISDIR(mode):
-            raise Invalid("is not a directory; move it away and run `stringline sync`", shown(str(at), "path"),
+            raise Invalid(f"is not a directory; move it away and run `stringline {command}`", shown(str(at), "path"),
                           "SL-LOCK-007")
+
+
+def export_events(estate, destination, typed, check_only):
+    """Compare or publish the complete set of event schemas."""
+    try:
+        # Resolve the closest existing ancestor strictly. In particular a dangling link is an
+        # obstacle, even though its target could be created by an ordinary mkdir with parents.
+        existing = next(p for p in (destination, *destination.parents) if os.path.lexists(p))
+        root = Path(os.path.normpath(existing.resolve(strict=True) / destination.relative_to(existing)))
+        if not existing.is_dir():
+            return [Diagnostic("SL-LOCK-007", "is not a directory", str(typed))]
+    except (OSError, RuntimeError) as error:
+        message = reason(error) if isinstance(error, OSError) else "symbolic link loop"
+        return [Diagnostic("SL-LOCK-007", f"cannot resolve destination: {message}", str(typed))]
+
+    files, found = {}, []
+    for id_, definition in estate["definitions"].items():
+        for major, fact in definition.get("majors", {}).items():
+            path = Path(fact["file"])
+            try:
+                files[event_file(id_, major)] = schema_file(resolved(path, from_disk))
+            except Invalid as error:
+                found.append(Diagnostic(error.code, str(error), error.file or str(path), error.path))
+    if found:
+        return found
+
+    if problems := obstacles(files, root):
+        return [Diagnostic(problem.code, problem.message, str(typed / problem.file))
+                for problem in problems]
+    try:
+        extra = [path.relative_to(root) for path in below(root / EVENTS) if path.relative_to(root) not in files]
+    except OSError as error:
+        return [Diagnostic("SL-LOCK-007", f"cannot be listed: {reason(error)}", str(typed / EVENTS))]
+    if check_only:
+        for path, data in files.items():
+            try:
+                current = read_file(root / path)
+            except FileNotFoundError:
+                found.append(Diagnostic("SL-EXP-001", "is missing", str(typed / path)))
+            except OSError as error:
+                found.append(Diagnostic("SL-LOCK-007", f"cannot be read: {reason(error)}", str(typed / path)))
+            else:
+                if current != data:
+                    found.append(Diagnostic("SL-EXP-001", "differs from what export writes", str(typed / path)))
+        return found + [
+            Diagnostic("SL-EXP-001", "export removes this file", str(typed / shown(str(path), "file")))
+            for path in extra
+        ]
+    changed = {path: data for path, data in files.items() if contents(root / path) != data}
+    return publish_export(root, typed, changed, extra) if changed or extra else []
+
+
+def check_removable_flags(tree):
+    """A published backup must be removable, including files whose staged placeholders are removable."""
+    if not hasattr(os.stat_result, "st_flags"):
+        return
+    flags = sum(getattr(stat, name, 0) for name in (
+        "UF_IMMUTABLE", "SF_IMMUTABLE", "UF_APPEND", "SF_APPEND", "UF_NOUNLINK", "SF_NOUNLINK"))
+
+    def failed(error):
+        raise error
+
+    for directory, _, filenames in tree.walk(on_error=failed):
+        for path in (directory, *(directory / name for name in filenames)):
+            if path.lstat().st_flags & flags:
+                raise Invalid("cannot be removed: file flags prevent removal", str(path), "SL-LOCK-007")
+
+
+def publish_export(root, typed, changed, extra):
+    """Stage the event tree, or the whole missing branch, next to its eventual destination."""
+    target = root / EVENTS
+    while not os.path.lexists(target.parent):
+        target = target.parent
+    at, action = target, "written"
+    scratch, keep_backup = None, False
+    found = []
+    extra = set(extra)
+
+    def copy_schema(source, destination):
+        path = Path(source).relative_to(root)
+        if path in extra:
+            # Only the directory permissions matter for unlinking. An obsolete file may be unreadable.
+            Path(destination).touch()
+        elif path not in changed:
+            shutil.copy2(source, destination, follow_symlinks=False)
+
+    try:
+        guarded(target, command="export")
+        previous = target.lstat() if os.path.lexists(target) else None
+        if previous is not None and (target != root / EVENTS or not stat.S_ISDIR(previous.st_mode)):
+            raise Invalid("destination changed during export", code="SL-LOCK-007")
+        if previous is not None:
+            check_removable_flags(target)
+        scratch = Path(tempfile.mkdtemp(prefix=".stringline-export-", dir=target.parent))
+        stage, backup = scratch / "next", scratch / "previous"
+        if previous is not None:
+            shutil.copytree(target, stage, symlinks=True, copy_function=copy_schema)
+        else:
+            stage.mkdir(mode=0o777)
+        for path, data in changed.items():
+            at = root / path
+            staged = stage / at.relative_to(target)
+            guarded(staged, make=True, command="export")
+            replace(staged, data)
+        action = "removed"
+        for path in sorted(extra):
+            at = root / path
+            staged = stage / at.relative_to(target)
+            guarded(staged, command="export")
+            staged.unlink()
+        # A link added to the old tree after preflight may have been copied to staging.
+        for staged in below(stage):
+            at = target / staged.relative_to(stage)
+            if not stat.S_ISREG(staged.lstat().st_mode):
+                raise Invalid("destination changed during export", code="SL-LOCK-007")
+        at, action = target, "published"
+        guarded(target, command="export")
+        current = target.lstat() if os.path.lexists(target) else None
+        # Listing the old tree can update atime. An inode change or directory modification
+        # means another writer touched the destination while this export was staging.
+        if previous is None and current is not None or previous is not None and (
+            current is None or (current.st_dev, current.st_ino, current.st_mtime_ns) !=
+            (previous.st_dev, previous.st_ino, previous.st_mtime_ns)
+        ):
+            raise Invalid("destination changed during export", code="SL-LOCK-007")
+        if previous is not None:
+            check_removable_flags(target)
+        try:
+            if previous is not None:
+                os.rename(target, backup)
+            os.rename(stage, target)
+        except BaseException:
+            if os.path.lexists(backup):
+                try:
+                    os.rename(backup, target)
+                except OSError as error:
+                    keep_backup = True
+                    raise Invalid(f"cannot restore the previous export: {reason(error)}; it is saved at {backup}",
+                                  code="SL-LOCK-007") from error
+            raise
+    except (OSError, Invalid) as error:
+        affected = Path(error.file) if isinstance(error, Invalid) and error.file else at
+        if not affected.is_relative_to(root):
+            affected = at
+        relative = affected.relative_to(root) if affected.is_relative_to(root) else Path()
+        location = typed / shown(str(relative), "path") if relative != Path() else typed
+        message = str(error) if isinstance(error, Invalid) else f"cannot be {action}: {reason(error)}"
+        found.append(Diagnostic("SL-LOCK-007", message, str(location)))
+    finally:
+        if scratch is not None and not keep_backup:
+            # Only directories need write permission for cleanup. A file in the old tree can
+            # have another hard link outside the managed subtree.
+            for directory, _, _ in scratch.walk():
+                with contextlib.suppress(OSError):
+                    directory.chmod(0o700)
+            try:
+                shutil.rmtree(scratch)
+            except OSError as error:
+                found.append(Diagnostic("SL-LOCK-007", f"cannot clean up staging directory {scratch}: {reason(error)}",
+                                        str(typed)))
+    return found
 
 
 def sync(settings, check_only=False, clones=None):
@@ -828,7 +1048,7 @@ def sync(settings, check_only=False, clones=None):
         return found, []
     unknown = sorted(clones.keys() - pins.keys())
     if unknown:
-        raise ValueError(f"sync: --from names {', '.join(unknown)}; stringline.yaml pins {', '.join(pins)}")
+        raise InputError(f"sync: --from names {', '.join(unknown)}; stringline.yaml pins {', '.join(pins)}")
     found = obstacles(schema_files(uses))
     if found:
         return found, []

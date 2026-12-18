@@ -1,0 +1,15 @@
+description: An obsolete file that cannot be removed leaves the previous export intact.
+base: commerce
+command: export --to out
+files:
+  out/stringline/events/commerce/order.placed.v1.schema.json: "{}\n"
+  out/stringline/events/obsolete/schema.json: "keep\n"
+modes:
+  out/stringline/events/obsolete: "555"
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-LOCK-007, path: out/stringline/events/obsolete/schema.json, contains: cannot be removed}
+  files:
+    out/stringline/events/commerce/order.placed.v1.schema.json: "{}\n"
+    out/stringline/events/obsolete/schema.json: "keep\n"
