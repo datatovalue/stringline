@@ -1,0 +1,19 @@
+description: A property key YAML reads as no string, added to a closed object with patternProperties, leaves the other schema changes reported.
+base: commerce
+history:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: base.schema.yaml
+files:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: order.placed.v1.schema.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVT-007
+    path: events/commerce/order.placed.v1.schema.yaml
+    field: /properties
+  - code: SL-EVO-001
+    path: events/commerce/order.placed.v1.schema.yaml
+    field: /properties/placed_at
+    contains: tightened maxLength
+  absent: [SL-READ-005]
