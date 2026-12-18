@@ -11,4 +11,4 @@ expect:
   diagnostics:
   - code: SL-EVO-002
     path: events/commerce/order.placed.v1.schema.yaml
-    contains: 'property promo_id added to a closed object whose patternProperties "^promo_" admitted it'
+    contains: 'property promo_id added to a closed object whose patternProperties admitted it'

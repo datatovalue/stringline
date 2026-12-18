@@ -5,9 +5,12 @@
 - **Patterns on closed objects.** A property added to an object with
   `additionalProperties: false` needs the `schema-change-reviewed` label
   (`SL-EVO-002`) when a `patternProperties` pattern at the merge base matched
-  its name, unless that pattern was `false` or the property's schema shows no
-  change from it. Such a property could reject payloads that were valid
-  before, and `check` passed it.
+  its name, unless that pattern was `false` or the property's schema adds no
+  constraint to the pattern's. Such a property could reject payloads that
+  were valid before, and `check` passed it.
+- **Property names that are no strings.** An unquoted key such as `on` under
+  `properties` no longer stops the schema comparison; `SL-EVT-007` reports
+  it, and every other change is still reported.
 
 ## 0.1.0
 

@@ -225,6 +225,13 @@ class Codes(unittest.TestCase):
         self.assertEqual([(code, re.sub(r"[\\`]", "", meaning)) for code, meaning in rows], list(CODES.items()))
 
 
+def reported(old, new, reviewed=False):
+    """What compatibility() reports from old to new, each as (where, message, review)."""
+    changes = []
+    compatibility(old, new, "", lambda where, message, review=False: changes.append((where, message, review)), reviewed)
+    return changes
+
+
 class Evolution(unittest.TestCase):
     def test_loosening_needs_review_and_breaking_stays_a_failure(self):
         review, incompatible = "requires schema-change-reviewed", "incompatible"
@@ -289,65 +296,105 @@ class Evolution(unittest.TestCase):
 
     def test_a_closed_object_takes_the_keys_its_patterns_match(self):
         def closed(patterns, **properties):
-            return {"type": "object", "additionalProperties": False, "patternProperties": patterns,
-                    "properties": properties}
+            schema = {"type": "object", "additionalProperties": False, "properties": properties}
+            return schema | ({"patternProperties": patterns} if patterns is not None else {})
 
-        def added(name, *patterns):
-            return (f"property {name} added to a closed object whose patternProperties "
-                    f"{', '.join(json.dumps(p) for p in patterns)} admitted it requires schema-change-reviewed")
+        def added(name, where=""):
+            # No pattern is quoted, so a sink diagnostic cannot print one.
+            return (where, f"property {name} added to a closed object whose patternProperties admitted it requires "
+                    "schema-change-reviewed", True)
 
+        promo, string = {"^promo_": {}}, {"type": "string"}
         cases = [
             # The pattern admitted any value of promo_id; a string schema rejects 1.
-            (closed({"^promo_": {}}), closed({"^promo_": {}}, promo_id={"type": "string"}), "",
-             added("promo_id", "^promo_")),
-            (closed({"^promo_": True}), closed({"^promo_": True}, promo_id={"type": "string"}), "",
-             added("promo_id", "^promo_")),
+            (closed(promo), closed(promo, promo_id=string), [added("promo_id")]),
+            (closed({"^promo_": True}), closed({"^promo_": True}, promo_id=string), [added("promo_id")]),
             # Keys match as jsonschema matches them, with re.search: unanchored, anywhere in the name.
-            (closed({"promo": {}}), closed({"promo": {}}, last_promo_id={"type": "string"}), "",
-             added("last_promo_id", "promo")),
-            # A tightening of the pattern's own schema may reject a value too.
-            (closed({"^promo_": {"type": "string"}}), closed({"^promo_": {"type": "string"}},
-                                                             promo_id={"type": "string", "maxLength": 8}), "",
-             added("promo_id", "^promo_")),
-            # So does a lowered personal-data label.
-            (closed({"^promo_": {"x-personal-data": "direct"}}), closed({"^promo_": {"x-personal-data": "direct"}},
-                                                                        promo_id={}), "",
-             added("promo_id", "^promo_")),
-            # Every pattern that matched applied; one that shows no change is enough, else each is named.
+            (closed({"promo": {}}), closed({"promo": {}}, last_promo_id=string), [added("last_promo_id")]),
+            # A tightening of the pattern's own schema may reject a value; so does a certain narrowing, as on an open
+            # object.
+            (closed({"^promo_": string}), closed({"^promo_": string}, promo_id=string | {"maxLength": 8}),
+             [added("promo_id")]),
+            (closed({"^promo_": {"type": "integer"}}), closed({"^promo_": {"type": "integer"}}, promo_id=string),
+             [added("promo_id")]),
+            # A property added to an open object inside the property's schema may reject a value too.
+            (closed({"^promo_": {"type": "object"}}),
+             closed({"^promo_": {"type": "object"}}, promo_id={"type": "object", "properties": {"a": string}}),
+             [added("promo_id")]),
+            # Every pattern that matched applied; one that the property takes nothing from is enough.
             (closed({"^promo_": {"minLength": 1}, "_id$": {}}),
-             closed({"^promo_": {"minLength": 1}, "_id$": {}}, promo_id={"type": "string"}), "",
-             added("promo_id", "^promo_", "_id$")),
+             closed({"^promo_": {"minLength": 1}, "_id$": {}}, promo_id=string), [added("promo_id")]),
             # Nested objects are compared alike, at their own pointer.
-            ({"properties": {"cart": closed({"^promo_": {}})}},
-             {"properties": {"cart": closed({"^promo_": {}}, promo_id={"type": "string"})}}, "/properties/cart",
-             added("promo_id", "^promo_")),
-            ({"items": closed({"^promo_": {}})}, {"items": closed({"^promo_": {}}, promo_id={"type": "string"})},
-             "/items", added("promo_id", "^promo_")),
+            ({"properties": {"cart": closed(promo)}}, {"properties": {"cart": closed(promo, promo_id=string)}},
+             [added("promo_id", "/properties/cart")]),
+            ({"items": closed(promo)}, {"items": closed(promo, promo_id=string)}, [added("promo_id", "/items")]),
+            # A pattern edited or removed beside the property is a change of its own, and the property is compared
+            # with the pattern as it was, loosening included.
+            (closed({"^promo_": {"type": "integer"}}), closed({"^promo_": {"type": "number"}}, promo_id=True),
+             [added("promo_id"), ("", "changed patternProperties; compatibility is not established", False)]),
+            (closed({"^promo_": {"type": "integer"}}), closed(None, promo_id=True),
+             [added("promo_id"), ("", "removed patternProperties; compatibility is not established", False)]),
             # No pattern matched, so no payload held the key.
-            (closed({"^promo_": {}}), closed({"^promo_": {}}, note={"type": "string"}), "", None),
+            (closed(promo), closed(promo, note=string), []),
             # A false pattern forbade the key.
-            (closed({"^promo_": False}), closed({"^promo_": False}, promo_id={"type": "string"}), "", None),
-            (closed({"^promo_": False, "_id$": {}}),
-             closed({"^promo_": False, "_id$": {}}, promo_id={"type": "string"}), "", None),
-            # The property's schema shows no change from the pattern's, annotations aside, or from one of them.
-            (closed({"^promo_": {"type": "string"}}), closed({"^promo_": {"type": "string"}},
-                                                             promo_id={"type": "string", "description": "A code."}),
-             "", None),
-            (closed({"^promo_": {"type": "string"}, "_id$": {}}),
-             closed({"^promo_": {"type": "string"}, "_id$": {}}, promo_id={"type": "string"}), "", None),
+            (closed({"^promo_": False}), closed({"^promo_": False}, promo_id=string), []),
+            (closed({"^promo_": False, "_id$": {}}), closed({"^promo_": False, "_id$": {}}, promo_id=string), []),
+            # The property's schema shows no change from the pattern's, or from one of them.
+            (closed({"^promo_": string}), closed({"^promo_": string}, promo_id=string), []),
+            (closed({"^promo_": string, "_id$": {}}), closed({"^promo_": string, "_id$": {}}, promo_id=string), []),
+            # A pattern the change keeps still applies beside the property, so a property that accepts more than it,
+            # or only describes or labels the key, takes nothing away.
+            (closed({"^promo_": {"type": "integer"}}), closed({"^promo_": {"type": "integer"}}, promo_id=True), []),
+            (closed({"^promo_": {"type": "integer"}}), closed({"^promo_": {"type": "integer"}}, promo_id={}), []),
+            (closed({"^promo_": string}), closed({"^promo_": string}, promo_id={"description": "A code."}), []),
+            (closed({"^promo_": string | {"maxLength": 8}}),
+             closed({"^promo_": string | {"maxLength": 8}}, promo_id=string | {"maxLength": 16}), []),
+            (closed({"^promo_": {"type": "integer"}}),
+             closed({"^promo_": {"type": "integer"}}, promo_id={"type": ["integer", "string"]}), []),
+            (closed({"^promo_": {"enum": ["a"]}}), closed({"^promo_": {"enum": ["a"]}}, promo_id={"enum": ["a", "b"]}),
+             []),
+            (closed({"^promo_": {"x-personal-data": "direct"}}),
+             closed({"^promo_": {"x-personal-data": "direct"}}, promo_id={"x-personal-data": "none"}), []),
         ]
-        for old, new, where, change in cases:
+        for old, new, changes in cases:
             with self.subTest(old=old, new=new):
-                errors, reviewed = [], []
-                compatibility(old, new, "", lambda *found: errors.append(found), False)
-                compatibility(old, new, "", lambda *found: reviewed.append(found), True)
-                self.assertEqual(errors, [(where, change, True)] if change else [])
-                self.assertEqual(reviewed, [])
+                self.assertEqual(reported(old, new), changes)
+                self.assertEqual(reported(old, new, reviewed=True), [change for change in changes if not change[2]])
         # The first case as payloads: what the merge base accepted, the change rejects.
-        old, new, *_ = cases[0]
+        old, new, _ = cases[0]
         payload = {"promo_id": 1}
         self.assertTrue(Draft202012Validator(old).is_valid(payload))
         self.assertFalse(Draft202012Validator(new).is_valid(payload))
+        # And a kept pattern with a property of true: both accept and reject the same payloads.
+        old, new = closed({"^promo_": {"type": "integer"}}), closed({"^promo_": {"type": "integer"}}, promo_id=True)
+        for payload in ({"promo_id": 1}, {"promo_id": "a"}):
+            self.assertEqual(Draft202012Validator(old).is_valid(payload), Draft202012Validator(new).is_valid(payload))
+
+    def test_property_names_that_are_no_strings_do_not_stop_the_comparison(self):
+        # YAML reads an unquoted key such as on as True; SL-EVT-007 reports it, and every other change still shows.
+        closed = {"type": "object", "additionalProperties": False, "patternProperties": {"^promo_": {}}}
+        string, tightened = {"type": "string"}, ("/properties/a", "tightened maxLength (9 -> 5)", False)
+        cases = [
+            # No pattern matches a key that is no string, as no payload key is one.
+            ({**closed, "properties": {"a": {"maxLength": 9}}},
+             {**closed, "properties": {"a": {"maxLength": 5}, True: string}}, [tightened]),
+            ({**closed, "properties": {}}, {**closed, "properties": {True: string, "promo_id": string}},
+             [("", "property promo_id added to a closed object whose patternProperties admitted it requires "
+                   "schema-change-reviewed", True)]),
+            # Names are sorted strings first, also on an open object and where both revisions name them.
+            ({"properties": {}}, {"properties": {True: {}, "a": {}}},
+             [("", f"property {name} added to an open object requires schema-change-reviewed", True)
+              for name in ("a", "True")]),
+            ({"properties": {True: {}, "a": {"maxLength": 9}}}, {"properties": {True: {}, "a": {"maxLength": 5}}},
+             [tightened]),
+            ({"properties": {True: {}, "a": {}}}, {"properties": {}},
+             [("", "removed property a", False), ("", "removed property True", False)]),
+            ({"properties": {"a": {"maxLength": 9, True: 1}}}, {"properties": {"a": {"maxLength": 5}}},
+             [tightened, ("/properties/a", "removed True requires schema-change-reviewed", True)]),
+        ]
+        for old, new, changes in cases:
+            with self.subTest(old=old, new=new):
+                self.assertEqual(reported(old, new), changes)
 
 
 # How check refuses a schema reference or keyword outside Stringline's JSON Schema subset.
