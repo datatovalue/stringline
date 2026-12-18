@@ -4602,6 +4602,52 @@ sys.exit(1)
         self.assertEqual(self.errors(self.check()), [
             'events/fixtures/commerce/order.placed.v1/basic.json: $.terms: fails const: "2026-01-01"'])
 
+    def test_update_refuses_a_manifest_without_a_repository_mode(self):
+        manifest = self.estate / "stringline.yaml"
+        manifest.write_text(f'stringline: "{PIN}"\nuses: [{{event: "event:shop/order.placed", major: 1}}]\n')
+        (self.estate / "Makefile").write_text("app:\n\t@echo build\n")
+        for name in ("stringline.yml", "stringline-check.yml", "stringline-sync.yml"):
+            (self.estate / ".github/workflows" / name).write_text(f"# local {name}\n")
+        before = snapshot(self.estate)
+        result = cli("init", "--update", cwd=self.estate)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("org: for an estate or estate: for a linked repository", result.stderr)
+        self.assertEqual(snapshot(self.estate), before)
+
+    def test_update_repairs_makefile_with_current_shared_skills(self):
+        shared = self.tmp / "shared-skills"
+        (self.estate / ".agents/skills").rename(shared)
+        (self.estate / ".agents/skills").symlink_to(shared, target_is_directory=True)
+        claude = self.estate / ".claude" / agents.SKILL
+        claude.unlink()
+        claude.symlink_to(shared / "stringline/SKILL.md")
+        shared_skill = shared / "stringline/SKILL.md"
+        shared_skill.write_bytes(agents.skill().replace(b"\n", b"\r\n"))
+        original = snapshot(shared)
+        makefile = self.estate / "Makefile"
+        generated = makefile.read_bytes()
+        makefile.write_bytes(b"# stale\n")
+        result = cli("init", "--update", cwd=self.estate)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(makefile.read_bytes(), generated)
+        self.assertEqual((self.estate / ".agents/skills").readlink(), shared)
+        self.assertEqual(claude.readlink(), shared_skill)
+        self.assertEqual(snapshot(shared), original)
+
+    def test_update_preserves_comments_and_indentation_before_a_next_line_pin(self):
+        manifest = self.estate / "stringline.yaml"
+        old = b"stringline: # release\r\n  # preserve this\r\n  '0.1' # also this\r\norg: acme\r\n"
+        manifest.write_bytes(old)
+        result = cli("init", "--update", cwd=self.estate)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(manifest.read_bytes(), old.replace(b"'0.1'", f'"{PIN}"'.encode()))
+        # YAML aliases resolve to the source scalar. That source must remain unchanged.
+        manifest.write_text('other: &previous "0.1"\nstringline:\n  *previous\norg: acme\n')
+        before = snapshot(self.estate)
+        result = cli("init", "--update", cwd=self.estate)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(snapshot(self.estate), before)
+
     def test_update_refreshes_the_repository_workflow_for_a_nested_estate(self):
         git(self.tmp, "init", "-q")
         (self.tmp / "CODEOWNERS").write_text("* @acme/team\n")

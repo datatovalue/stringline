@@ -36,4 +36,6 @@ expect:
   diagnostics:
     - {code: SL-EVO-012, path: contracts/commerce/legacy.odcs.yaml, severity: error, contains: schema-change-reviewed}
   stderr_contains: [simulated-DATACONTRACT-output, '"1.0.0" -> "2.0.0"']
-  stdout_contains: ["agents install: passed"]
+  stdout_contains:
+    - "check: 17 definitions; typed references, event compatibility, sink fixtures and CODEOWNERS passed"
+    - "agents install: passed"

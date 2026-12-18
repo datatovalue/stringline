@@ -164,11 +164,12 @@ def updated_pin(text):
     node = yaml.compose(text)
     key, value = next((key, value) for key, value in node.value if key.value == "stringline")
     start, end = value.start_mark.index, value.end_mark.index
+    separator = text[key.end_mark.index:start]
     # A YAML alias's node can point elsewhere in the document. Refuse shared or multiline values.
-    if (key.end_mark.line != value.start_mark.line or value.start_mark.line != value.end_mark.line
-            or not re.fullmatch(r"[ \t]*:[ \t]*", text[key.end_mark.index:start])
+    if (value.start_mark.line != value.end_mark.line
+            or not re.fullmatch(r"[ \t]*:(?:[ \t]*(?:#[^\r\n]*)?(?:\r\n|[\r\n]))*[ \t]*", separator)
             or value.style not in ('"', "'") or text[start] != value.style):
-        raise InputError(f'init: put the stringline pin on its own line, e.g. stringline: "{PIN}"')
+        raise InputError(f'init: use a quoted literal for the stringline pin, e.g. stringline: "{PIN}"')
     return text[:start] + f'"{PIN}"' + text[end:]
 
 
@@ -181,8 +182,16 @@ def update(typed):
     def shown(path):
         return os.path.relpath(path, target)
 
-    def existing(path, root):
+    def matches_template(current, expected):
+        return current is not None and current.replace(b"\r\n", b"\n") == expected.replace(b"\r\n", b"\n")
+
+    def existing(path, root, *, expected_skill=None):
         if link := agents.link_below(root, path.relative_to(root)):
+            # Full checks accept shared skills. A current one needs no write.
+            if expected_skill is not None:
+                with contextlib.suppress(OSError):
+                    if path.is_file() and matches_template(path.read_bytes(), expected_skill):
+                        return expected_skill
             raise InputError(f"init: {shown(link)} is a symlink; update its source or replace the link")
         directory = next(part for part in path.parents if part.exists())
         if not directory.is_dir():
@@ -199,8 +208,11 @@ def update(typed):
     settings, problem = manifest(text, any_release=True)
     if problem:
         raise Invalid(problem.message, problem.file, problem.code)
+    if "org" not in settings and "estate" not in settings:
+        raise InputError("init: stringline.yaml must set org: for an estate or estate: for a linked repository")
     new_pin = updated_pin(text).encode() if settings["stringline"] != PIN else current_pin
     originals = {pin_path: current_pin}
+    skill_paths = set()
     if "estate" in settings:
         if prefix.parts:
             raise InputError("init: linked workflows run at the repository root; update from the linked repository root")
@@ -209,6 +221,7 @@ def update(typed):
                     for name in ("stringline-check.yml", "stringline-sync.yml")}
     else:
         expected = estate_template_files(target, workflow_root, prefix)
+        skill_paths = {target / name / agents.SKILL for name in agents.SKILL_DIRS}
         agent_path = target / "AGENTS.md"
         current_agents = existing(agent_path, target)
         originals[agent_path] = current_agents
@@ -219,8 +232,9 @@ def update(typed):
         if path in originals:
             current = originals[path]
         else:
-            current = existing(path, target if path.is_relative_to(target) else workflow_root)
-            if current is not None and current.replace(b"\r\n", b"\n") == new.replace(b"\r\n", b"\n"):
+            current = existing(path, target if path.is_relative_to(target) else workflow_root,
+                               expected_skill=new if path in skill_paths else None)
+            if matches_template(current, new):
                 continue
         if current != new:
             agents.check_writable(path, current, new, shown)
@@ -527,7 +541,6 @@ def run(argv):
         expected = estate_template_files(root, *estate_workflow(root))
         extra, steps = full_check(base, data_dir(), documents, expected=expected, reviewed=reviewed)
         diagnostics += extra
-        failed = any(d.severity == "error" for d in diagnostics)
     emit(output(argv), diagnostics, index)
     if args.command == "index" and args.cedar and not failed:
         print(json.dumps(list(cedar_entities(*cedar)), indent=2))
