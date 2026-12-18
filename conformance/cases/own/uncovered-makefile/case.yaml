@@ -1,0 +1,17 @@
+description: Estate control files need owners just as the declaration files do.
+base: minimal
+files:
+  CODEOWNERS: /org/ @acme/ops
+  Makefile: ""
+  estate.mk: ""
+  AGENTS.md: ""
+  requirements-stringline.txt: ""
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-OWN-004, path: Makefile}
+    - {code: SL-OWN-004, path: estate.mk}
+    - {code: SL-OWN-004, path: stringline.yaml}
+    - {code: SL-OWN-004, path: CODEOWNERS}
+    - {code: SL-OWN-004, path: AGENTS.md}
+    - {code: SL-OWN-004, path: requirements-stringline.txt}

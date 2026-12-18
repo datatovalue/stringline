@@ -1,0 +1,13 @@
+description: One fallback rule covers declarations and controls, and hidden files are skipped.
+base: commerce
+files:
+  CODEOWNERS: |
+    * @acme/commerce # Default reviewers.
+    /events/.internal/
+  events/.internal/notes.txt: ""
+  .github/workflows/stringline.yml: ""
+  estate.mk: ""
+expect:
+  exit: 0
+  diagnostics: []
+  absent: [SL-OWN-005]

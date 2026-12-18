@@ -1,0 +1,11 @@
+description: An invalid reviewer fails coverage without a second routing warning.
+base: commerce
+files:
+  CODEOWNERS: |
+    * @acme/commerce
+    /events/commerce/order.placed.v1.schema.yaml not-an-owner
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-OWN-004, path: events/commerce/order.placed.v1.schema.yaml}
+  absent: [SL-OWN-005]

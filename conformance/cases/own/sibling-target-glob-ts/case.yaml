@@ -1,0 +1,24 @@
+description: A nested estate ignores a sibling glob that cannot match its linked contract.
+base: empty
+command: check data
+files:
+  CODEOWNERS: |
+    * @acme/platform
+    /shared/**/*.ts @acme/web
+  data/stringline.yaml: |
+    stringline: "0.2"
+    org: acme
+    external: {}
+  shared/orders.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    status: active
+    domain: shop
+    name: orders
+    id: dataset:shop/orders
+    schema: [{name: orders, properties: [{name: id, logicalType: string}]}]
+  data/contracts/shop/orders.odcs.yaml: {symlink: ../../../shared/orders.odcs.yaml}
+expect:
+  exit: 0
+  diagnostics: []

@@ -1,9 +1,10 @@
 description: Sync normalizes the pinned subdirectory and exports paths relative to that estate.
 base: empty
 estate:
+  CODEOWNERS: "* @acme/ops"
   hubs/database/unrelated: {symlink: ../data/stringline.yaml}
   hubs/data/stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     org: acme
     external: {}
   hubs/data/contracts/shop/orders.odcs.yaml: &contract |
@@ -50,7 +51,7 @@ files:
           "repo": "acme/estate",
           "rev": "@ESTATE_REV@",
           "sinks": [],
-          "stringline": "0.1"
+          "stringline": "0.2"
         }
       },
       "format": 3

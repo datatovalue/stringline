@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+import posixpath
 import re
 import subprocess
 
@@ -27,6 +28,12 @@ HANDLE = r"[a-z0-9](?:-?[a-z0-9])*"
 TEAM_SLUG = r"(?=[_-]*[a-z0-9])[a-z0-9_]+(?:-+[a-z0-9_]+)*"
 # The CODEOWNERS files GitHub looks for, in its order, in a repository's root.
 OWNER_FILES = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
+WORKFLOW = ".github/workflows/stringline.yml"
+CONTROL_FILES = ("Makefile", "estate.mk", "stringline.yaml", WORKFLOW, "AGENTS.md", "requirements-stringline.txt")
+OWNER_FILE_LIMIT = 3_000_000
+CODEOWNER = re.compile(
+    rf"@(?=[a-z0-9_-]{{1,39}}(?:/|$))(?:{HANDLE}/{TEAM_SLUG}|{HANDLE}(?:_[a-z0-9]{{3,8}})?)"
+    r"|[^@\s]+@[^@\s]+\.[^@\s]+", re.ASCII | re.IGNORECASE)
 # A user is a GitHub account; its name is the handle.
 REF = re.compile(rf"({KINDS}):({NS})/({SEG}(?:\.{SEG})*)|(user):(default)/({HANDLE})|(group):(default)/({TEAM_SLUG})")
 OWNER = ("group", "user")
@@ -255,6 +262,42 @@ def visible(pattern):
     return sorted(path for path in Path().glob(pattern) if not hidden(path))
 
 
+def visible_layer_files(layer, repository):
+    """Include files through directory links without following a cycle or leaving the repository."""
+    if not Path(os.path.realpath(layer)).is_relative_to(repository):
+        return []
+    files = []
+    for folder, dirs, names in os.walk(layer, followlinks=True):
+        parent = Path(folder)
+        dirs[:] = [name for name in dirs if not name.startswith(".")]
+        for name in dirs[:]:
+            path = parent / name
+            if path.is_symlink():
+                target = Path(os.path.realpath(path))
+                if not target.is_relative_to(repository) or any(target == Path(os.path.realpath(p)) for p in path.parents):
+                    dirs.remove(name)
+        files.extend(path for name in names if not name.startswith(".") and (path := parent / name).is_file())
+    return sorted(files)
+
+
+def symlink_entries(paths, repository):
+    """Find repository link entries used by paths, including links in other links' targets."""
+    entries = set()
+    pending = list(paths)
+    while pending:
+        path = pending.pop()
+        for component in (path, *path.parents):
+            if not component.is_symlink():
+                continue
+            entry = Path(os.path.realpath(component.parent)) / component.name
+            if entry in entries or not entry.is_relative_to(repository):
+                continue
+            entries.add(entry)
+            with contextlib.suppress(OSError):
+                pending.append(entry.parent / entry.readlink())
+    return entries
+
+
 def substitutions(node, where):
     """Yield the Backstage $text, $json and $yaml substitutions in node with their field paths."""
     if isinstance(node, dict):
@@ -338,7 +381,10 @@ def reaches(pattern, here):
     """Whether an anchored CODEOWNERS pattern could apply to the directory here, such as /hubs/data/, or below it: each
     of its segments matches here's as far as both go. A ** segment may stand for any depth, and fnmatch reads [ and \\
     otherwise than Git, so those segments may match; within a segment, ** matches like *, around its literal parts."""
-    for part, name in zip(pattern.strip("/").split("/"), [name for name in here.split("/") if name]):
+    # Normalize for scope only. The rule is still validated as written.
+    if unnormalized(pattern):
+        pattern = posixpath.normpath(f"/{pattern.lstrip('/')}")
+    for part, name in zip(filter(None, pattern.split("/")), filter(None, here.split("/"))):
         if part == "**" or "[" in part or "\\" in part:
             return True
         if not fnmatch.fnmatchcase(name, part):
@@ -346,9 +392,37 @@ def reaches(pattern, here):
     return True
 
 
+def reaches_file(pattern, path):
+    """Whether an anchored glob matches a concrete file or any directory above it."""
+    if "[" in pattern or "\\" in pattern:
+        # Keep the conservative check for syntax this matcher does not model.
+        return reaches(pattern, path)
+    parts = posixpath.normpath(f"/{pattern.lstrip('/')}").strip("/").split("/")
+    names = os.fsencode(path.strip("/")).split(b"/")
+    if pattern.endswith("/"):
+        names = names[:-1]
+    offsets = {0}
+    for index, part in enumerate(parts):
+        if part == "**":
+            # A terminal /** matches descendants, not the directory itself.
+            first = min(offsets) + int(index > 0 and index == len(parts) - 1)
+            offsets = range(first, len(names) + 1)
+        else:
+            segment = os.fsencode(part)
+            offsets = {offset + 1 for offset in offsets
+                       if offset < len(names) and fnmatch.fnmatchcase(names[offset], segment)}
+        if not offsets:
+            return False
+    return True
+
+
 def covers(pattern, path):
     """Whether a CODEOWNERS pattern Stringline reads, * or /-rooted, covers path: everything, path, or a directory above it."""
     return pattern == "*" or path == pattern or path.startswith(pattern if pattern.endswith("/") else f"{pattern}/")
+
+
+def unnormalized(pattern):
+    return any(part in ("", ".", "..") for part in pattern[1:].removesuffix("/").split("/"))
 
 
 def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, prefix=None,
@@ -438,10 +512,23 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     if "estate" in settings:
         return [Diagnostic("SL-LINK-001", "this repository links to an estate (estate:) and declares nothing",
                            "stringline.yaml")], {}, None, None
+    if prefix is None:
+        try:
+            # The estate's directory in its repository, as data/; "" at its root or outside Git.
+            prefix = git("rev-parse", "--show-prefix").strip()
+        except (OSError, subprocess.CalledProcessError):
+            prefix = ""
+    up = "../" * prefix.count("/")
+    root = Path.cwd()
+    repository = Path(os.path.realpath(root / up))
     org = settings.get("org")
     # init writes org: "", which must be set before the first file in any layer.
-    declared = org == "" and any(p.is_file() and not hidden(p) for layer in LAYERS for p in Path(layer).rglob("*"))
-    if declared or (org != "" and not (isinstance(org, str) and len(org) <= 39 and re.fullmatch(HANDLE, org))):
+    layer_files = [path for layer in LAYERS for path in visible_layer_files(layer, repository)]
+    # Sinks already reject every link, so their targets cannot serve as estate declarations.
+    link_targets = {path: relative for path in layer_files
+                    if path.parts[0] != "sinks" and (target := Path(os.path.realpath(path))).is_relative_to(repository)
+                    and (relative := Path(os.path.relpath(target, root))) != path}
+    if (org == "" and layer_files) or (org != "" and not (isinstance(org, str) and len(org) <= 39 and re.fullmatch(HANDLE, org))):
         return [Diagnostic("SL-MAN-003", f"org must be the GitHub organization handle, lowercase, matching {HANDLE} "
                            f"and at most 39 characters, e.g. org: acme (got {org!r})", "stringline.yaml")], {}, None, None
     identifier = token(org)
@@ -508,6 +595,12 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             report("SL-REF-003", path, f"expected {' or '.join(kinds)}, got {parts[0]} ({target})", field)
         else:
             edges.append((target, str(path), field, sink_off))
+            if kinds == OWNER and path not in catalogs:
+                reviewer = owner_handle(parts[0], parts[2])
+                for file in (path, link_targets.get(path)):
+                    if (reviewers := codeowners.get(file)) and reviewer.casefold() not in reviewers:
+                        report("SL-OWN-005", file, f"declared owner {reviewer} is not among the code owners", field,
+                               severity="warning")
 
     def payload(schema, data, path, code):
         """Report each way data at path fails schema. A schema that cannot validate payloads is None here; it is
@@ -564,32 +657,62 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         report("SL-MAN-010", "stringline.yaml", "property_names must be snake or any")
         property_names = "snake"
     require(settings.get("external") == {}, "SL-MAN-005", "stringline.yaml", "keep external: {}; an estate cannot reference another estate")
-    if prefix is None:
-        try:
-            # The estate's directory in its repository, as data/; "" at its root or outside Git.
-            prefix = git("rev-parse", "--show-prefix").strip()
-        except (OSError, subprocess.CalledProcessError):
-            prefix = ""
-    # GitHub reads the first of the repository's CODEOWNERS files, and none in a subdirectory. Without one, an estate in
-    # a subdirectory reads its own, as if it stood alone. No file means no rules.
-    up = "../" * prefix.count("/")
-    owners_file, anchor = next(((path, at) for path, at in [
-        *((Path(f"{up}{name}"), prefix) for name in OWNER_FILES),
-        (Path("CODEOWNERS"), "")] if path.is_file()), (None, ""))
+    # Only the repository's first CODEOWNERS file governs review. A nested estate's fallback is for catalog comparison.
+    repository_owners = next((path for name in OWNER_FILES if (path := Path(f"{up}{name}")).is_file()), None)
+    local_owners = Path("CODEOWNERS")
+    owners_file = repository_owners or (local_owners if local_owners.is_file() else None)
+    anchor = prefix if repository_owners else ""
+    controls = {path: f"/{anchor}{path}" for name in CONTROL_FILES if (path := Path(name)).is_file()}
+    if owners_file:
+        controls[owners_file] = f"/{owners_file.as_posix().removeprefix(up)}"
+    root_workflow = Path(f"{up}{WORKFLOW}")
+    if prefix and root_workflow.is_file():
+        controls[root_workflow] = f"/{WORKFLOW}"
+    declarations = {path: posixpath.normpath(f"/{prefix}{path.as_posix()}") for path in [*layer_files, *link_targets.values()]}
+    coverage = declarations | controls
+    control_sources = [root / path for path in controls]
+    control_entries = symlink_entries(control_sources, repository) | {Path(os.path.realpath(path)) for path in control_sources}
+    links = symlink_entries((root / path for path in declarations), repository)
+    for path in sorted(links | control_entries):
+        if path.is_relative_to(repository):
+            coverage.setdefault(Path(os.path.relpath(path, root)), f"/{path.relative_to(repository).as_posix()}")
+    control_paths = controls.keys() | {Path(os.path.relpath(path, root)) for path in control_entries}
+    outside_controls = [name for path, name in coverage.items() if path.parts[0] == ".." and path in control_paths]
+    outside_declarations = [name for path, name in coverage.items() if path.parts[0] == ".." and path not in control_paths]
     rules = []
     if owners_file:
         with reading(owners_file.as_posix()):
-            rules = [line.split() for line in (read_owners or read)(owners_file).splitlines()
-                     if line.strip() and not line.lstrip().startswith("#")]
-            # Rules for the rest of the repository are not the estate's; those that could apply to it, to a directory
-            # above it or to files in it are.
-            rules = [rule for rule in rules if not rule[0].startswith("/") or reaches(rule[0], f"/{anchor}")]
+            if owners_file.stat().st_size < OWNER_FILE_LIMIT:
+                rules = [re.split(r"\s+#", line.strip(), maxsplit=1)[0].split()
+                         for line in (read_owners or read)(owners_file).splitlines()
+                         if line.strip() and not line.lstrip().startswith("#")]
+                # Keep rules that could reach the estate or a covered path elsewhere in the repository.
+                rules = [rule for rule in rules if not rule[0].startswith("/") or reaches(rule[0], f"/{anchor}")
+                         or any(reaches(rule[0], name) for name in outside_controls)
+                         or any(reaches_file(rule[0], name) for name in outside_declarations)]
     for pattern, *_ in rules:
-        require(pattern == "*" or re.fullmatch(r"/[a-zA-Z0-9._/-]+", pattern), "SL-OWN-001", owners_file.as_posix(),
-                f"unsupported pattern {pattern}")
+        require(pattern == "*" or (re.fullmatch(r"/[a-zA-Z0-9._/-]+", pattern) and not unnormalized(pattern)),
+                "SL-OWN-001", owners_file.as_posix(), f"unsupported pattern {pattern}")
+
+    def effective_owners(name):
+        return next((owners for pattern, *owners in reversed(rules) if covers(pattern, name)), [])
+
+    def owner_handle(kind, name):
+        return f"@{org}/{name}" if kind == "group" else f"@{name}"
+
+    # An unconfigured scaffold has no declarations and init cannot choose a reviewer on the user's behalf.
+    codeowners = {}
+    for path, name in coverage.items():
+        owners = effective_owners(name) if repository_owners else []
+        if owners and all(CODEOWNER.fullmatch(owner) for owner in owners):
+            codeowners[path] = {owner.casefold() for owner in owners}
+        elif org:
+            report("SL-OWN-004", path, "no code owner on the effective CODEOWNERS rule")
+
     catalog = Path("org/catalog-info.yaml")
     # A new estate has no org catalog yet.
-    for path in [*([catalog] if catalog.is_file() else []), *visible("services/*/catalog-info.yaml")]:
+    catalogs = [*([catalog] if catalog.is_file() else []), *visible("services/*/catalog-info.yaml")]
+    for path in catalogs:
         owners = set()
         with reading(path):
             for i, doc in enumerate(yaml.load_all(read(path), Loader=SafeLoader), 1):
@@ -622,7 +745,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                         # CODEOWNERS names a team as @<org>/<group> and a person by login.
                         if isinstance(owner, str) and owner.startswith(("group:default/", "user:default/")):
                             handle = owner.split("/", 1)[1]
-                            owners.add(f"@{org}/{handle}" if owner.startswith("group:") else f"@{handle}")
+                            owners.add(owner_handle(owner.split(":", 1)[0], handle))
                     if kind in {"component", "api"}:
                         require(path.parent.name == f"{ns}.{name}", "SL-CAT-001", path, "directory must match namespace.name")
                         link(path, f"doc[{i}].spec.system", spec.get("system"), "system")
@@ -646,10 +769,10 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                             report("SL-CAT-004", path, f"{target!r} is not a relative path inside the estate", field)
                         else:
                             require(file.is_file(), "SL-CAT-005", path, f"no file at {target}", field)
-            effective = next((r[1:] for r in reversed(rules) if covers(r[0], f"/{anchor}{path}")), [])
-            # A file that declares only groups and users owns nothing, so any CODEOWNERS rule for it stands.
+            # A file that declares only groups and users has no catalog owner to compare.
             if owners:
-                require(set(effective) == owners, "SL-OWN-002", path, f"CODEOWNERS expected {' '.join(sorted(owners))}")
+                require(set(effective_owners(f"/{anchor}{path}")) == owners,
+                        "SL-OWN-002", path, f"CODEOWNERS expected {' '.join(sorted(owners))}")
 
     owner_key, stub_key = f"x-{org}-owner", f"x-{org}-concept"
     # glob() silently skips an unreadable directory. An unreadable ontology must not turn its pages back into

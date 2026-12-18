@@ -1,0 +1,25 @@
+description: Malformed patterns normalizing to the repository root still reach a nested estate.
+base: empty
+command: check data
+files:
+  CODEOWNERS: |
+    * @acme/ops
+    / @acme/other
+    /. @acme/other
+    /./ @acme/other
+    /.. @acme/other
+    /data/.. @acme/other
+    /**/.. @acme/other
+  data/stringline.yaml: |
+    stringline: "0.2"
+    org: acme
+    external: {}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-OWN-001, path: ../CODEOWNERS, contains: "unsupported pattern /"}
+    - {code: SL-OWN-001, path: ../CODEOWNERS, contains: "unsupported pattern /."}
+    - {code: SL-OWN-001, path: ../CODEOWNERS, contains: "unsupported pattern /./"}
+    - {code: SL-OWN-001, path: ../CODEOWNERS, contains: "unsupported pattern /.."}
+    - {code: SL-OWN-001, path: ../CODEOWNERS, contains: "unsupported pattern /data/.."}
+    - {code: SL-OWN-001, path: ../CODEOWNERS, contains: "unsupported pattern /**/.."}

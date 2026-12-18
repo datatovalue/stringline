@@ -1,0 +1,15 @@
+description: A nested estate also checks ownership of the repository's workflow and owner file.
+base: empty
+command: check data
+files:
+  .github/CODEOWNERS: /data/ @acme/ops
+  .github/workflows/stringline.yml: ""
+  data/stringline.yaml: |
+    stringline: "0.2"
+    org: acme
+    external: {}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-OWN-004, path: ../.github/CODEOWNERS}
+    - {code: SL-OWN-004, path: ../.github/workflows/stringline.yml}

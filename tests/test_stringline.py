@@ -2268,6 +2268,7 @@ class Estate(unittest.TestCase):
         contract.parent.mkdir(parents=True, exist_ok=True)
         manifest = self.estate / "stringline.yaml"
         manifest.write_text(manifest.read_text().replace('org: ""', "org: acme"))
+        (self.estate / "CODEOWNERS").write_text("* @acme/core\n")
 
         def write(columns):
             contract.write_text(yaml.safe_dump({"domain": "shop", "name": "orders", "id": "dataset:shop/orders",
@@ -2324,6 +2325,7 @@ class Estate(unittest.TestCase):
         contract.parent.mkdir(parents=True, exist_ok=True)
         manifest = self.estate / "stringline.yaml"
         manifest.write_text(manifest.read_text().replace('org: ""', "org: acme"))
+        (self.estate / "CODEOWNERS").write_text("* @acme/core\n")
         fixed = yaml.safe_dump({
             "domain": "shop", "name": "orders", "id": "dataset:shop/orders",
             "schema": [{"name": "orders", "properties": [
@@ -3223,14 +3225,14 @@ class Estate(unittest.TestCase):
                 self.assertNotIn("SL-CLI-002", result.stderr)
                 self.assertIn(dangling, result.stderr)
 
-    def test_codeowners_skip_files_that_own_nothing(self):
-        # An org catalog of groups owns nothing, so the rule CODEOWNERS gives it stands as written.
+    def test_codeowners_allow_any_reviewer_for_a_catalog_of_groups(self):
+        # An org catalog of groups needs coverage and has no spec.owner to compare.
         manifest = self.estate / "stringline.yaml"
         manifest.write_text(manifest.read_text().replace('org: ""', "org: acme"))
         (self.estate / "org/catalog-info.yaml").write_text(
             "apiVersion: backstage.io/v1alpha1\nkind: Group\nmetadata: {namespace: default, name: core}\n"
             "spec: {type: team, children: []}\n")
-        (self.estate / "CODEOWNERS").write_text("/org/catalog-info.yaml @acme/core\n")
+        (self.estate / "CODEOWNERS").write_text("* @acme/core\n")
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -3659,8 +3661,24 @@ class Estate(unittest.TestCase):
         result = subprocess.run(["make", "-n", "-C", str(ROOT), "example",
                                  "BASE_REF=https://user:EXAMPLE_ONLY@example.invalid/test"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("examples/commerce check", result.stdout)
+        self.assertIn(' -C "$tmp/commerce" check', result.stdout)
         self.assertNotIn("EXAMPLE_ONLY", result.stdout + result.stderr)
+
+    def test_the_core_example_step_refuses_unreadable_history(self):
+        root = self.tmp / "core"
+        shutil.copytree(EXAMPLE, root / "examples/commerce")
+        shutil.copyfile(ROOT / "Makefile", root / "Makefile")
+        command = ["make", "example", "BASE_REF=HEAD", "MAKE_COMMAND=true", f"CORE_PYTHON={shlex.quote(sys.executable)}"]
+        result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (root / ".git").mkdir()
+        result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot read Git history", result.stderr)
+        (root / ".git").rename(self.tmp / "unreadable-git")
+        git(root, "init", "-q")
+        result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_a_base_that_is_no_revision_is_refused_unprinted(self):
         commit(self.estate)
@@ -4141,12 +4159,16 @@ class Estate(unittest.TestCase):
 
     def test_init_takes_org_from_the_flag_or_the_github_origin(self):
         # init never rewrites an existing stringline.yaml, so a rerun with --org would change nothing.
-        unset = "next: set org in stringline.yaml, then run make check"
-        self.assertEqual(cli("init", str(self.tmp / "plain"), cwd=self.tmp).stdout.splitlines()[-1], unset)
+        unset = "next: set org in stringline.yaml, configure a reviewer in CODEOWNERS, then run make check in "
+        self.assertEqual(cli("init", str(self.tmp / "plain"), cwd=self.tmp).stdout.splitlines()[-1], unset + str(self.tmp / "plain"))
         result = cli("init", "flagged", "--org", "acme-labs", cwd=self.tmp)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('\norg: "acme-labs"\n', (self.tmp / "flagged/stringline.yaml").read_text())
-        self.assertEqual(result.stdout.splitlines()[-1], "next: run make check in flagged")
+        self.assertEqual(result.stdout.splitlines()[-1], "next: configure a reviewer in CODEOWNERS, then run make check in flagged")
+        result = cli("check", "flagged", cwd=self.tmp)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("SL-OWN-004 Makefile:", result.stderr)
+        (self.tmp / "flagged/CODEOWNERS").write_text("* @acme-labs/platform\n")
         self.assertEqual(cli("check", "flagged", cwd=self.tmp).returncode, 0)
         result = cli("init", "bad", "--org", "Acme_Labs", cwd=self.tmp)
         self.assertEqual((result.returncode, (self.tmp / "bad").exists()), (1, False))
@@ -4172,7 +4194,10 @@ class Estate(unittest.TestCase):
                 # The handle init took is printed for review; a personal owner's login is no organization.
                 inferred = f"init: org {org}, the owner of the GitHub origin remote; check it in stringline.yaml"
                 self.assertEqual(inferred in result.stdout.splitlines(), bool(org))
-                self.assertIn(f"next: run make check in {clone / 'estate'}" if org else unset, result.stdout.splitlines())
+                guidance = ("configure a reviewer in the repository's CODEOWNERS for /estate/, CODEOWNERS itself, "
+                            "and /.github/workflows/stringline.yml (or use a * rule)")
+                set_org = "" if org else "set org in stringline.yaml, "
+                self.assertIn(f"next: {set_org}{guidance}, then run make check in {clone / 'estate'}", result.stdout.splitlines())
 
     def test_check_and_index_take_the_estate_as_an_argument(self):
         for args in (["check", "estate"], ["check", "estate", "--json"], ["index", "estate"], ["check", "--root", "estate"]):
@@ -4196,6 +4221,19 @@ class Estate(unittest.TestCase):
             "services/commerce.checkout/catalog-info.yaml: CODEOWNERS expected @acme/commerce"])
         codeowners.write_text("* @acme/commerce\n*.yaml @acme/commerce\n")
         self.assertEqual(self.errors(self.check()), ["CODEOWNERS: unsupported pattern *.yaml"])
+
+    def test_codeowners_must_be_under_three_megabytes(self):
+        self.example()
+        owners = self.estate / ".github/CODEOWNERS"
+        owners.parent.mkdir()
+        rule = b"* @acme/commerce\n"
+        owners.write_bytes(rule + b"#" * (2_999_999 - len(rule)))
+        self.assertEqual(self.check().returncode, 0)
+        with owners.open("ab") as file:
+            file.write(b"#")
+        result = self.check("--json")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(("SL-OWN-004", "Makefile"), {(d["code"], d["file"]) for d in json.loads(result.stdout)})
 
     def test_an_estate_in_a_subdirectory(self):
         repo = self.tmp / "repo"
@@ -4222,7 +4260,9 @@ class Estate(unittest.TestCase):
         shutil.rmtree(repo / odd)
         (repo / ".github/workflows/stringline.yml").unlink()
         self.assertEqual(cli("init", "repo/data", "--org", "acme", cwd=self.tmp).returncode, 0)
-        self.assertEqual(lines[-2:], ["next: put the estate's owner rules in the repository's CODEOWNERS, as /data/<path>",
+        self.assertEqual(lines[-2:], ["next: configure a reviewer in the repository's CODEOWNERS for /data/, "
+                                      "CODEOWNERS itself, and /.github/workflows/stringline.yml (or use a * rule), "
+                                      "then run make check in repo/data",
                                       "next: run `stringline agents install --repo repo` so agents at the repository root "
                                       "find the skill"])
         # The estate's .gitignore takes back vendor/, which holds a vendored core.
@@ -4234,10 +4274,11 @@ class Estate(unittest.TestCase):
         shutil.copytree(EXAMPLE, repo / "data", dirs_exist_ok=True)
         rules = (repo / "data/CODEOWNERS").read_text().replace("\n/", "\n/data/").replace("/org/", "/data/org/", 1)
         (repo / "data/CODEOWNERS").unlink()
-        (repo / ".github/CODEOWNERS").write_text("/src/**/*.ts @acme/web\n" + rules)
+        (repo / ".github/CODEOWNERS").write_text("/src/**/*.ts @acme/web\n/.github/ @acme/commerce\n" + rules)
         result = cli("check", "repo/data", cwd=self.tmp)
         self.assertEqual(result.returncode, 0, result.stderr)
-        (repo / ".github/CODEOWNERS").write_text(rules.replace("/data/services/", "/services/"))
+        (repo / ".github/CODEOWNERS").write_text("/.github/ @acme/commerce\n/data/services/ @acme/other\n"
+                                                 + rules.replace("/data/services/", "/services/"))
         self.assertEqual(self.errors(cli("check", "repo/data", cwd=self.tmp)), [
             "services/commerce.checkout/catalog-info.yaml: CODEOWNERS expected @acme/commerce"])
 
@@ -4246,9 +4287,11 @@ class Estate(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         shutil.copytree(EXAMPLE, repo / "hubs/data")
         own = repo / "hubs/data/CODEOWNERS"
-        # Standalone, with no repository CODEOWNERS, the estate's own file stands, anchored at the estate.
+        # A local fallback can pass the catalog comparison without providing GitHub coverage.
         result = cli("check", "repo/hubs/data", cwd=self.tmp)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("SL-OWN-004 Makefile:", result.stderr)
+        self.assertNotIn("SL-OWN-002", result.stderr)
         # A repository file is the one GitHub reads; the estate's own file cannot mask it.
         (repo / ".github").mkdir()
         (repo / ".github/CODEOWNERS").write_text("* @acme/analytics\n")
@@ -4282,6 +4325,7 @@ class Federation(unittest.TestCase):
     def test_export_leaves_the_entire_destination_when_an_obsolete_file_is_immutable(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            shutil.copytree(EXAMPLE, root / "estate")
             destination = root / "out"
             events = destination / federation.EVENTS
             obsolete = events / "obsolete/old.json"
@@ -4297,7 +4341,7 @@ class Federation(unittest.TestCase):
                 raise
             try:
                 before = snapshot(destination)
-                result = cli("export", "--root", str(EXAMPLE), "--to", "out", cwd=root)
+                result = cli("export", "--root", "estate", "--to", "out", cwd=root)
                 self.assertEqual(snapshot(destination), before)
                 self.assertTrue(obsolete.stat().st_flags & stat.UF_IMMUTABLE)
                 self.assertEqual(result.returncode, 1)
@@ -4404,6 +4448,29 @@ class Link(unittest.TestCase):
 
     EVENT, V1 = "event:commerce/order.placed", "stringline/events/commerce/order.placed.v1.schema.json"
     USES = [{"dataset": "dataset:commerce/orders"}, {"event": "event:commerce/order.placed", "major": 1}]
+
+    def test_sync_refuses_an_oversized_codeowners(self):
+        owners = self.source / "CODEOWNERS"
+        with owners.open("ab") as file:
+            file.write(b"#" * 3_000_000)
+        self.link(commit(self.source, "oversized owner file"))
+        result = self.sync()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("SL-OWN-004 in Makefile", result.stderr)
+        self.assertFalse(self.lock.exists())
+
+    def test_sync_reports_one_routing_warning_per_file(self):
+        ontology = self.source / "semantic/commerce.ontology.yaml"
+        ontology.write_text(ontology.read_text().replace(
+            "  - name: Order\n", "  - name: Order\n    annotations: {x-acme-owner: group:default/commerce}\n", 1))
+        with (self.source / "CODEOWNERS").open("a") as owners:
+            owners.write("/semantic/commerce.ontology.yaml @acme/platform\n")
+        self.link(commit(self.source, "route ontology review to platform"))
+        for args in ((), ("--check",)):
+            result = self.sync(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr.count("warning: SL-OWN-005"), 1, result.stderr)
+            self.assertIn("in semantic/commerce.ontology.yaml", result.stderr)
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -4915,6 +4982,7 @@ class Link(unittest.TestCase):
     def test_an_estate_in_a_subdirectory(self):
         mono = self.tmp / "mono"
         shutil.copytree(EXAMPLE, mono / "estate")
+        (mono / "CODEOWNERS").write_text("* @acme/commerce\n")
         (mono / "src").mkdir()
         (mono / "src/app.py").write_text("print('app')\n")
         # Links outside the estate directory are never read.
@@ -4947,13 +5015,13 @@ class Link(unittest.TestCase):
         rules = (mono / "hubs/data/CODEOWNERS").read_text().replace("/", "/hubs/data/", 1).replace("\n/", "\n/hubs/data/")
         (mono / "hubs/data/CODEOWNERS").unlink()
         (mono / ".github").mkdir()
-        (mono / ".github/CODEOWNERS").write_text("/src/ @acme/web\n" + rules)
+        (mono / ".github/CODEOWNERS").write_text("/src/ @acme/web\n/.github/CODEOWNERS @acme/commerce\n" + rules)
         self.link(estate={"url": mono.as_uri(), "rev": commit(mono), "path": "hubs/data"})
         result = self.sync()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.kept = self.state()
         # The rules GitHub reads decide, a rule for a directory above the estate included.
-        (mono / ".github/CODEOWNERS").write_text(rules + "/hubs/ @acme/other\n")
+        (mono / ".github/CODEOWNERS").write_text("/.github/CODEOWNERS @acme/commerce\n" + rules + "/hubs/ @acme/other\n")
         self.link(estate={"url": mono.as_uri(), "rev": commit(mono, "other"), "path": "hubs/data"})
         self.assertKeeps(self.sync(), "SL-SYNC-003", "does not check clean, so it has no export: SL-OWN-002 in "
                          "org/catalog-info.yaml")

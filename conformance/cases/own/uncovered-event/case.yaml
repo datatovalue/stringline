@@ -1,0 +1,10 @@
+description: An ownerless last rule leaves a visible event file uncovered.
+base: commerce
+files:
+  CODEOWNERS: |
+    * @acme/commerce
+    /events/commerce/order.placed.v1.schema.yaml # No review is routed.
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-OWN-004, path: events/commerce/order.placed.v1.schema.yaml}
