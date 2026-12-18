@@ -225,4 +225,4 @@ each repository that produces or consumes data. See the
   its fields and the dataset they land in.
 - **Cedar needs its CLI.** `stringline check` checks policy IDs and
   references. Validating and formatting policies needs the Cedar CLI, which
-  `make install-cedar` installs.
+  `make install-ci` installs.
