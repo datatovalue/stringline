@@ -10,7 +10,7 @@ history:
     {"order_id": "ord_1", "customer_id": "cus_1", "currency": "EUR", "net_minor": 100, "tax_minor": 0, "shipping_minor": 0, "placed_at": "2026-01-01T00:00:00Z", "items": [{"sku": "s", "name": "n", "quantity": 1, "unit_net_minor": 100}]}
   sinks/fixtures/off/basic/expected.json: '{"order_id": "ord_1"}'
   sinks/off.yaml: |
-    sink: off
+    sink: "off"
     enabled: false
     name_transform: explicit
     events: [event:commerce/order.placed]
@@ -32,4 +32,7 @@ expect:
   - code: SL-EVO-007
     severity: note
     path: sinks/schemas/off.order.schema.yaml
-    contains: accepted by schema-change-reviewed
+    contains: >-
+      property extra added to an open object; a payload schema change requires schema-change-reviewed;
+      accepted by schema-change-reviewed
+  absent: [SL-SNK-001]

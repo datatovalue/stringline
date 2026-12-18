@@ -1,0 +1,45 @@
+description: A reviewed repair can enable a sink whose old payload schema could not resolve a reference.
+base: commerce
+reviewed: true
+history:
+  sinks/log.yaml: |
+    sink: log
+    enabled: false
+    name_transform: identity
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: order
+        payload_schema: sinks/schemas/log.schema.yaml
+        fixtures: [sinks/fixtures/bigquery/order.basic]
+  sinks/schemas/log.schema.yaml: |
+    $ref: '#/$defs/missing'
+files:
+  sinks/log.yaml: |
+    sink: log
+    enabled: true
+    name_transform: identity
+    mappings:
+      - event: event:commerce/order.placed
+        major: 1
+        name: order
+        payload_schema: sinks/schemas/log.schema.yaml
+        fixtures: [sinks/fixtures/bigquery/order.basic]
+  sinks/schemas/log.schema.yaml: |
+    type: object
+expect:
+  exit: 0
+  diagnostics:
+  - code: SL-EVO-007
+    severity: note
+    path: sinks/schemas/log.schema.yaml
+    contains: >-
+      cannot compare the repaired payload schema with its invalid merge-base schema;
+      a payload schema change requires schema-change-reviewed; accepted by schema-change-reviewed
+  - code: SL-EVO-008
+    severity: note
+    path: sinks/log.yaml
+    field: enabled
+    contains: >-
+      was off at the merge base (enabled: false); turning a sink on requires schema-change-reviewed;
+      accepted by schema-change-reviewed

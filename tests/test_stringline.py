@@ -2273,6 +2273,33 @@ class Estate(unittest.TestCase):
         self.assertEqual(self.reviewed(False)[0], [f"SL-EVO-007 sinks/schemas/crm.order.schema.yaml: /properties/amount: removed minimum{needs}"])
         self.assertEqual(self.reviewed(True)[0], [])
 
+    def test_a_reviewed_sink_repair_requires_readable_git_blobs(self):
+        self.example()
+        name = "sinks/schemas/bigquery.order.schema.yaml"
+        shared = "events/_shared/old.schema.yaml"
+        sink, schema = self.estate / "sinks/bigquery.yaml", self.estate / name
+        enabled, current = sink.read_text(), schema.read_text()
+        sink.write_text(enabled.replace("enabled: true", "enabled: false"))
+        (self.estate / shared).parent.mkdir(exist_ok=True)
+        (self.estate / shared).write_text("type: object\n")
+        schema.write_text("$ref: ../../events/_shared/old.schema.yaml\n")
+        base = commit(self.estate)
+        schema.write_text(current)
+        sink.write_text(enabled)
+        real = checker.git
+        for missing in (name, shared):
+            with self.subTest(missing=missing):
+                def fail_blob(*args, **kwargs):
+                    if args == ("show", f"{base}:./{missing}"):
+                        raise subprocess.CalledProcessError(128, ["git", *args], stderr="unreadable blob")
+                    return real(*args, **kwargs)
+
+                with contextlib.chdir(self.estate), mock.patch.object(checker, "git", fail_blob):
+                    found = check(base, reviewed=True)[0]
+                self.assertEqual([(d.code, d.file) for d in found if d.severity == "error"],
+                                 [("SL-READ-004", f"{missing} (merge-base)")])
+                self.assertFalse(any(d.code == "SL-EVO-007" for d in found))
+
     def test_turning_a_sink_on_needs_the_review_label(self):
         self.example()
         name = "sinks/schemas/bigquery.order.schema.yaml"

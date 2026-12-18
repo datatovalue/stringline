@@ -18,4 +18,6 @@ expect:
     severity: note
     path: sinks/log.yaml
     field: enabled
-    contains: accepted by schema-change-reviewed
+    contains: >-
+      was off at the merge base (enabled: false); turning a sink on requires schema-change-reviewed;
+      accepted by schema-change-reviewed

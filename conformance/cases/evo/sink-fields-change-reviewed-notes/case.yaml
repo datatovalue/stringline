@@ -29,4 +29,6 @@ expect:
     severity: note
     path: sinks/bigquery.yaml
     field: mappings[0].fields
-    contains: accepted by schema-change-reviewed
+    contains: >-
+      lists other pairs than at the merge base; a change in what a sink copies requires schema-change-reviewed;
+      accepted by schema-change-reviewed

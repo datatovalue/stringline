@@ -28,4 +28,6 @@ expect:
     severity: note
     path: contracts/commerce/customers.odcs.yaml
     field: schema[0].properties[0]
-    contains: accepted by schema-change-reviewed
+    contains: >-
+      lowered personalData (direct -> indirect) requires schema-change-reviewed;
+      accepted by schema-change-reviewed

@@ -37,5 +37,7 @@ expect:
     severity: note
     path: events/commerce/order.placed.v2.schema.yaml
     field: /properties/value
-    contains: accepted by schema-change-reviewed
+    contains: >-
+      added enum values require schema-change-reviewed;
+      accepted by schema-change-reviewed
   stdout_absent: ["check:"]
