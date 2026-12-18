@@ -10,7 +10,7 @@ estate:
     kind: Group
     metadata: {namespace: default, name: data-platform}
     spec: {type: team, children: []}
-  hub/contracts/shop/orders.odcs.yaml: |
+  hub/contracts/shop/orders.odcs.yaml: &contract |
     apiVersion: v3.2.0
     kind: DataContract
     version: 1.0.0
@@ -32,8 +32,10 @@ expect:
   files:
     stringline.lock.json:
       json_subset:
+        format: 3
         external:
           estate:
             definitions:
               dataset:shop/orders:
                 owner: group:default/data-platform
+    stringline/contracts/shop/orders.odcs.yaml: *contract

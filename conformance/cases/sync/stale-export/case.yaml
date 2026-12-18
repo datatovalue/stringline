@@ -21,10 +21,13 @@ files:
           "stringline": "0.1"
         }
       },
-      "format": 2
+      "format": 3
     }
 expect:
   exit: 1
   diagnostics:
   - code: SL-SYNC-004
     path: stringline.lock.json
+  - code: SL-SYNC-004
+    path: stringline/contracts/commerce/orders.odcs.yaml
+    contains: is missing

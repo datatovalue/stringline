@@ -22,6 +22,9 @@
 - Require code owners for estate declarations and control files. Warn when a
   declaration's owner is absent from its review rule. Sync checks both against
   the pinned estate commit.
+- **Dataset contracts.** Sync copies each used dataset's ODCS file to
+  `stringline/contracts/` and reports version changes. Run `stringline sync`
+  to upgrade a format-2 lock. Working-tree export also writes contracts.
 - Accept hyphenated GitHub team slugs in group IDs and owner references.
 - Report malformed ODCS server entries at their field path. Set
   `STRINGLINE_DEBUG=1` to get tracebacks for unexpected failures.

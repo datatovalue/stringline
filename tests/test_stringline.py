@@ -4353,22 +4353,57 @@ class Federation(unittest.TestCase):
             events = root / federation.EVENTS
             events.mkdir(parents=True)
             (events / "obsolete.json").write_text("old\n")
+            contracts = root / federation.CONTRACTS
+            contracts.mkdir()
+            (contracts / "obsolete.yaml").write_text("old contract\n")
             before, rename = snapshot(root), os.rename
             failed = []
 
             def refuse(source, destination):
-                if Path(source).name == "next" and destination == events:
-                    self.assertFalse(events.exists())
-                    self.assertEqual((Path(source).with_name("previous") / "obsolete.json").read_text(), "old\n")
+                if Path(source).name == "next" and destination == contracts:
+                    self.assertFalse(contracts.exists())
+                    self.assertFalse((events / "obsolete.json").exists())
+                    self.assertEqual((Path(source).with_name("previous") / "obsolete.yaml").read_text(), "old contract\n")
                     failed.append(True)
                     raise PermissionError(errno.EACCES, "Permission denied")
                 return rename(source, destination)
 
             with mock.patch.object(federation.os, "rename", side_effect=refuse):
-                found = federation.export_events({"definitions": {}}, root, Path("out"), False)
+                found = federation.export_files({"definitions": {}}, {}, root, Path("out"), False)
             self.assertEqual(failed, [True])
-            self.assertEqual([(d.code, d.file) for d in found], [("SL-LOCK-007", "out/stringline/events")])
+            self.assertEqual([(d.code, d.file) for d in found], [("SL-LOCK-007", "out/stringline/contracts")])
             self.assertEqual(snapshot(root), before)
+
+    def test_export_attempts_each_restore_and_names_each_remaining_backup(self):
+        for fail_events in (False, True):
+            with self.subTest(fail_events=fail_events), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                events, contracts = root / federation.EVENTS, root / federation.CONTRACTS
+                for tree in (events, contracts):
+                    tree.mkdir(parents=True)
+                    (tree / "old").write_text(tree.name)
+                rename = os.rename
+                backups = {}
+
+                def refuse(source, destination):
+                    if destination == contracts and source.name == "next":
+                        raise OSError(errno.ENOSPC, "No space left on device")
+                    if source.name == "previous" and (destination == contracts or fail_events):
+                        backups[destination] = source
+                        raise PermissionError(errno.EACCES, "Permission denied")
+                    return rename(source, destination)
+
+                with mock.patch.object(federation.os, "rename", side_effect=refuse):
+                    found = federation.export_files({"definitions": {}}, {}, root, Path("out"), False)
+                if not fail_events:
+                    self.assertEqual((events / "old").read_text(), "events")
+                self.assertEqual(set(backups), {contracts, events} if fail_events else {contracts})
+                for tree, backup in backups.items():
+                    self.assertFalse(tree.exists())
+                    self.assertEqual((backup / "old").read_text(), tree.name)
+                    self.assertTrue(any(d.code == "SL-LOCK-007" and d.file == str(Path("out") / tree.relative_to(root))
+                                        and str(backup) in d.message for d in found), found)
+                self.assertTrue(any("No space left on device" in d.message for d in found), found)
 
     def test_export_reports_a_backup_cleanup_error(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -4380,14 +4415,14 @@ class Federation(unittest.TestCase):
 
             def refuse(path, *args, **kwargs):
                 if Path(path).name.startswith(".stringline-export-"):
-                    self.assertEqual((Path(path) / "previous/obsolete.json").read_text(), "old\n")
+                    self.assertEqual((Path(path) / "0/previous/obsolete.json").read_text(), "old\n")
                     if not kwargs.get("ignore_errors"):
                         raise PermissionError(errno.EACCES, "Permission denied")
                     return
                 return rmtree(path, *args, **kwargs)
 
             with mock.patch.object(federation.shutil, "rmtree", side_effect=refuse):
-                found = federation.export_events({"definitions": {}}, root, Path("out"), False)
+                found = federation.export_files({"definitions": {}}, {}, root, Path("out"), False)
             self.assertEqual([(d.code, d.file) for d in found], [("SL-LOCK-007", "out")])
             self.assertIn("cannot clean up staging directory", found[0].message)
 
@@ -4486,9 +4521,13 @@ class Link(unittest.TestCase):
         self.assertEqual([d for d in found if d.severity == "error"], [])
         committed = git(self.source, "show", "-s", "--format=%cI", self.rev)
         digest = hashlib.sha256((self.app / self.V1).read_bytes()).hexdigest()
-        definitions = {"dataset:commerce/orders": exported["definitions"]["dataset:commerce/orders"],
+        contract = Path("contracts/commerce/orders.odcs.yaml")
+        data = (self.source / contract).read_bytes()
+        self.assertEqual((self.app / "stringline" / contract).read_bytes(), data)
+        definitions = {"dataset:commerce/orders": exported["definitions"]["dataset:commerce/orders"] |
+                       {"sha256": hashlib.sha256(data).hexdigest()},
                        self.EVENT: {"majors": {"1": exported["definitions"][self.EVENT]["majors"]["1"] | {"sha256": digest}}}}
-        expected = {"format": 2, "external": {"estate": {"url": self.source.as_uri(), "rev": self.rev, "path": ".",
+        expected = {"format": 3, "external": {"estate": {"url": self.source.as_uri(), "rev": self.rev, "path": ".",
                                                          "committed": committed, **exported, "definitions": definitions}}}
         written = self.lock.read_bytes()
         self.assertEqual(written, dumps(expected).encode())
@@ -4555,7 +4594,7 @@ class Link(unittest.TestCase):
         self.assertEqual(self.sync().returncode, 0)
         self.assertEqual(self.lock.read_text(), original)
         # --check passes only where sync writes nothing: not a boolean as a number, nor other key order or spacing.
-        reordered = {"format": 2, "external": json.loads(original)["external"]}
+        reordered = {"format": 3, "external": json.loads(original)["external"]}
         for text, summary in ((original.replace('"required": true', '"required": 1', 1),
                                "  dataset:commerce/orders: column currency changed\n"),
                               (json.dumps(reordered, indent=2) + "\n", ", unchanged\n"),
@@ -4622,11 +4661,11 @@ class Link(unittest.TestCase):
 
         url = "https://user:hunter2@example.invalid/estate"
         cases = [
-            (dumps(lock | {"format": 3}), "SL-LOCK-002", "has a format this release does not read (format 2)"),
-            (dumps(lock | {"format": True}), "SL-LOCK-002", "has a format this release does not read (format 2)"),
+            (dumps(lock | {"format": 4}), "SL-LOCK-002", "has a format this release does not read (format 3)"),
+            (dumps(lock | {"format": True}), "SL-LOCK-002", "has a format this release does not read (format 3)"),
             # An earlier release wrote format 1, where a column without a label read as none: sync rewrites it.
             (dumps(lock | {"format": 1}), "SL-LOCK-002",
-             "was written in format 1 by an earlier release; sync rewrites it in format 2; run `stringline sync`"),
+             "was written in format 1 by an earlier release; sync rewrites it in format 3; run `stringline sync`"),
             (original.replace(f'"rev": "{self.rev}"', f'"rev": "{self.rev}",\n      "rev": "{self.rev}"'),
              "SL-LOCK-003", "has a key twice in one object"),
             (original.replace('"name": "currency",', '"name": "currency",\n "name": "currency",'),
@@ -4822,7 +4861,7 @@ class Link(unittest.TestCase):
         for source in ({"url": urls[0]}, {"url": urls[-3]}, {"url": urls[-2]},
                        {"repo": f"https://x-access-token:{secret}@github.com/acme/estate"}):
             entry = {key: value for key, value in lock["external"]["estate"].items() if key not in ("repo", "url")}
-            self.lock.write_text(dumps({"format": 2, "external": {"estate": entry | source}}))
+            self.lock.write_text(dumps({"format": 3, "external": {"estate": entry | source}}))
             for command in (("index",), ("sync", "--check"), ("check",)):
                 with self.subTest(source=source, command=command):
                     result = self.run_cli(*command)
@@ -5046,7 +5085,7 @@ class Link(unittest.TestCase):
         self.assertEqual([(row["sink"], row["dataset"]) for row in entry["sinks"]], [("crm", "dataset:commerce/orders")])
         self.assertNotIn("refund", self.lock.read_text())
         self.assertEqual(sorted(str(path.relative_to(self.app)) for path in (self.app / "stringline").rglob("*")
-                                if path.is_file()), [self.V1])
+                                if path.is_file()), ["stringline/contracts/commerce/orders.odcs.yaml", self.V1])
         kept = self.state()
         for result in (self.sync(), self.sync("--check"), self.offline("check")):
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -5275,6 +5314,7 @@ class Link(unittest.TestCase):
         for old, new in (("stringline/events/commerce", "stringline/events/COMMERCE"),
                          (self.V1, self.V1.replace("order.placed", "Order.placed")),
                          ("stringline/events", "stringline/Events"),
+                         ("stringline/contracts", "stringline/Contracts"),
                          ("stringline.lock.json", "Stringline.lock.json")):
             with self.subTest(new=new, insensitive=insensitive):
                 (self.app / old).rename(self.app / new)
@@ -5342,7 +5382,7 @@ class Link(unittest.TestCase):
         result = self.offline("check")
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_sync_touches_nothing_outside_stringline_events(self):
+    def test_sync_touches_nothing_outside_the_lock_and_managed_trees(self):
         self.sync()
         sentinels = {self.app / "sentinel.txt": b"keep\n", self.app / "stringline/README.md": b"keep too\n",
                      self.tmp / "outside.txt": b"outside\n"}
@@ -5709,7 +5749,7 @@ class Link(unittest.TestCase):
         major = entry["definitions"][self.EVENT]["majors"]["1"]
 
         def lock(definitions=None, sinks=None):
-            return dumps({"format": 2, "external": {"estate": entry | {
+            return dumps({"format": 3, "external": {"estate": entry | {
                 "definitions": entry["definitions"] | (definitions or {}), "sinks": entry["sinks"] if sinks is None else sinks}}})
 
         row = entry["sinks"][0]
@@ -5726,6 +5766,8 @@ class Link(unittest.TestCase):
                 "owner": major["producer"], "producer": major["owner"]}}}}),
             "major key of 4,301 digits": lock({self.EVENT: {"majors": {"1" * 4301: major}}}),
             "file-only dataset": lock({"dataset:commerce/orders": {"file": orders["file"]}}),
+            "non-text contract version": lock({"dataset:commerce/orders": orders | {"version": 1}}),
+            "invalid contract digest": lock({"dataset:commerce/orders": orders | {"sha256": "abc"}}),
             "unnamed column": lock({"dataset:commerce/orders": orders | {"columns": {"x": {}}}}),
             # A personal-data label is one of the three, or unassessed.
             **{f"personalData {label!r}": lock({"dataset:commerce/orders": orders | {"columns": orders["columns"] | {

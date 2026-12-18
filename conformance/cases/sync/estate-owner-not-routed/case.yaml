@@ -17,3 +17,4 @@ expect:
   files:
     stringline.lock.json:
       contains: ['"event:commerce/order.placed"']
+      json_subset: {format: 3}
