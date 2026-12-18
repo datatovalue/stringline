@@ -17,6 +17,8 @@ class RunnerValidation(unittest.TestCase):
             ("expect:\n  exit: 0\n  stderr_absent: bad\n  diagnostics: []\n", "{}", "expect.stderr_absent"),
             ("expect:\n  exit: 0\n  stdout_contains: ok\n  diagnostics: []\n", "{}", "expect.stdout_contains"),
             ("expect:\n  exit: 0\n  stdout_absent: bad\n  diagnostics: []\n", "{}", "expect.stdout_absent"),
+            ("env: {CLAUDE_CONFIG_DIR: replacement}\nexpect: {exit: 0, diagnostics: []}\n", "{}", "unsupported env keys"),
+            ("env: {HOME: replacement, PATH: replacement}\nexpect: {exit: 0, diagnostics: []}\n", "{}", "unsupported env keys"),
             ("unborn: true\nbranches:\n  main: {}\nexpect:\n  exit: 0\n  diagnostics: []\n", "{}", "branches cannot be used with unborn"),
             ("branches:\n  work: {}\nexpect:\n  exit: 0\n  diagnostics: []\n", "{}", "invalid branch name"),
             ("expect:\n  exit: 0\n  files: []\n  diagnostics: []\n", "{}", "expect.files"),

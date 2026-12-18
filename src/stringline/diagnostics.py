@@ -161,6 +161,10 @@ class Diagnostic:
         return {"file": self.file, "path": self.path, "code": self.code, "severity": self.severity, "message": self.message}
 
 
+class InputError(ValueError):
+    """An expected input error reported by the CLI."""
+
+
 class Invalid(Exception):
     """A file that cannot be checked further; file names it when it is not the file being checked, path the place."""
 

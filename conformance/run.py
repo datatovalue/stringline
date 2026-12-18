@@ -26,6 +26,7 @@ EXPECT_KEYS = {"exit", "diagnostics", "json_subset", "json_exact", "files", "tra
 FILE_KEYS = {"contains", "absent", "json_subset", "json_exact"}
 DIAG_KEYS = {"code", "path", "field", "severity", "contains"}
 BRANCH_NAME = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
+FEATURE_ENV = {"STRINGLINE_DEBUG"}
 
 
 def git(repo, env, *args):
@@ -193,8 +194,7 @@ def execute(case, source, tmp, cli):
     if json_check:
         command.append("--json")
 
-    env.pop("STRINGLINE_DEBUG", None)
-    cli_env = env | case.get("env", {})
+    cli_env = {k: v for k, v in env.items() if k not in FEATURE_ENV} | case.get("env", {})
 
     def invoke():
         result = subprocess.run([cli, *command], cwd=repo, env=cli_env, text=True, capture_output=True, timeout=60)
@@ -319,9 +319,10 @@ def validate_case(name, case, parser):
     need(isinstance(case.get("description"), str) and len(case["description"].splitlines()) == 1, "description must be one line")
     need(not (bad := set(case.get("layers", [])) - LAYERS), f"unknown layers {sorted(bad)}")
     env = case.get("env", {})
-    need(isinstance(env, dict) and all(isinstance(k, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k)
-                                      and isinstance(v, str) and "\0" not in v for k, v in env.items()),
+    need(isinstance(env, dict) and all(isinstance(k, str) and isinstance(v, str) and "\0" not in v
+                                      for k, v in env.items()),
          "env must map environment variable names to strings")
+    need(not (unsupported := env.keys() - FEATURE_ENV), f"unsupported env keys: {sorted(unsupported)}")
     if "branches" in case:
         branches = case["branches"]
         need(not case.get("unborn"), "branches cannot be used with unborn")

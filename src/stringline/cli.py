@@ -14,7 +14,7 @@ import yaml
 
 from . import __version__, agents, federation
 from .checker import HANDLE, PIN, cedar_entities, check, git, read_manifest, visible
-from .diagnostics import Diagnostic, Invalid, git_failure, reason
+from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
 from .selftest import run as selftest
 
 TOKENS = {"@STRINGLINE_VERSION@": __version__, "@STRINGLINE_PIN@": PIN}
@@ -85,7 +85,7 @@ def merge_base(ref):
 def data_dir():
     path = files("stringline") / "data"
     if not isinstance(path, Path):
-        raise ValueError("packaged data is not on the filesystem; install Stringline as a wheel or from source")
+        raise InputError("packaged data is not on the filesystem; install Stringline as a wheel or from source")
     return path
 
 
@@ -133,9 +133,9 @@ def init(typed, org=None):
     """
     target = typed.resolve()
     if target.exists() and not target.is_dir():
-        raise ValueError(f"init: {typed} is not a directory")
+        raise InputError(f"init: {typed} is not a directory")
     if org is not None and not handle(org):
-        raise ValueError(f"init: --org must be a GitHub organization handle, lowercase, matching {HANDLE}, e.g. acme")
+        raise InputError(f"init: --org must be a GitHub organization handle, lowercase, matching {HANDLE}, e.g. acme")
     inferred = org is None
     org = origin_owner(target) if inferred else org
     top = git_at(target, "rev-parse", "--show-toplevel")
@@ -162,7 +162,7 @@ def init(typed, org=None):
     conflicts = [str(relative) for path, relative, content in entries
                  if os.path.lexists(path) and (content is None) != (path.is_dir() and not path.is_symlink())]
     if conflicts:
-        raise ValueError(f"init: nothing written; {typed} has a file where the estate needs a directory, "
+        raise InputError(f"init: nothing written; {typed} has a file where the estate needs a directory, "
                          f"or the reverse: {', '.join(conflicts)}")
     created, added, kept = [], [], []
     try:
@@ -326,11 +326,11 @@ def run(argv):
     typed = getattr(args, "root", Path())
     root = typed.resolve()
     if not root.is_dir():
-        raise ValueError(f"{typed} is not a directory" if getattr(args, "dir", None) else f"--root {typed} is not a directory")
+        raise InputError(f"{typed} is not a directory" if getattr(args, "dir", None) else f"--root {typed} is not a directory")
     if args.command == "selftest":
         tests, estate = root / "tests/fixtures", root / "examples/commerce"
         if not (tests.is_dir() and estate.is_dir()):
-            raise ValueError(f"selftest runs in a Stringline core checkout; {typed} lacks tests/fixtures or examples/commerce")
+            raise InputError(f"selftest runs in a Stringline core checkout; {typed} lacks tests/fixtures or examples/commerce")
         os.chdir(estate)
         selftest(check, git("rev-parse", "HEAD").strip(), tests)
         return 0
@@ -341,9 +341,9 @@ def run(argv):
     if args.command == "sync":
         clones = dict(args.clones)
         if len(clones) < len(args.clones):
-            raise ValueError("sync: --from names one alias twice")
+            raise InputError("sync: --from names one alias twice")
         if problem is None and not linked:
-            raise ValueError("sync: stringline.yaml pins no estate; a linked repository sets estate: "
+            raise InputError("sync: stringline.yaml pins no estate; a linked repository sets estate: "
                              "<owner>/<repo>@<commit SHA>")
         diagnostics, lines = ([problem], []) if problem else federation.sync(settings, args.check, clones)
         emit(None, diagnostics)
@@ -399,7 +399,8 @@ def main(argv=None):
         sys.exit(2)
     except (Invalid, KeyError, AttributeError, OSError, TypeError, ValueError, yaml.YAMLError,
             subprocess.CalledProcessError) as error:
-        if os.getenv("STRINGLINE_DEBUG") == "1" and isinstance(error, (KeyError, AttributeError, TypeError, ValueError)):
+        if (os.getenv("STRINGLINE_DEBUG") == "1" and not isinstance(error, InputError)
+                and isinstance(error, (KeyError, AttributeError, TypeError, ValueError))):
             raise
         code = (error.code if isinstance(error, Invalid) else
                 "SL-GIT-003" if isinstance(error, subprocess.CalledProcessError) else

@@ -380,9 +380,9 @@ concept, and its optional owner must match. Without an ontology the page
 defines the concept and needs an owner. `stringline index` lists both files
 when a concept has a page and an ontology.
 
-Every context page needs a short, non-blank string `type` in its OKF
-frontmatter, such as `type: Business Concept`. Choose a type name that
-describes the concept.
+Every context page needs a non-empty string `type` in its OKF frontmatter.
+Whitespace alone is empty. Choose a short name that describes the concept,
+such as `type: Business Concept`.
 
 To use another namespace's concept, give a local stub the same PascalCase
 name and set its `annotations.x-<org>-concept` to the target ID. Match its

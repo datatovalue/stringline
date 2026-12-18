@@ -55,7 +55,9 @@ def reference(target):
     """The (kind, namespace, name) of a typed ID, or None."""
     match = REF.fullmatch(target) if isinstance(target, str) else None
     parts = match and tuple(part for part in match.groups() if part is not None)
-    return parts if parts and (parts[0] != "user" or len(parts[2]) <= 39) else None
+    if parts and parts[0] in OWNER and len(parts[2]) > (39 if parts[0] == "user" else 63):
+        return None
+    return parts
 
 
 def token(handle):
@@ -595,6 +597,10 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                     kind = doc["kind"].lower()
                     metadata = as_mapping(doc["metadata"], "metadata")
                     ns, name = (metadata[key] for key in ("namespace", "name"))
+                    if kind == "group" and not isinstance(name, str):
+                        report("SL-REF-001", path, "group name must be a string; quote numeric team slugs",
+                               f"doc[{i}].metadata.name")
+                        continue
                     define(path, f"{kind}:{ns}/{name}")
                     spec = as_mapping(doc["spec"], "spec")
                     if kind in EXPORTED:

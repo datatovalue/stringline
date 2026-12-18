@@ -5,8 +5,8 @@
 - Accept hyphenated GitHub team slugs in group IDs and owner references.
 - Report malformed ODCS server entries at their field path. Set
   `STRINGLINE_DEBUG=1` to get tracebacks for unexpected failures.
-- Require a short string `type` in OKF context frontmatter (`SL-CTX-002`).
-  When upgrading, add a type such as `type: Business Concept` to existing
+- Require a non-empty string `type` in OKF context frontmatter (`SL-CTX-002`).
+  When upgrading, choose a short type name such as `Business Concept` for
   pages that lack one.
 
 ## 0.1.0
