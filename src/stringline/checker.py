@@ -843,6 +843,11 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         report("SL-READ-004", path, "resolves outside the estate")
         return False
 
+    def schema_path_allowed(path):
+        # Ownership checks permit declarations linked elsewhere in the repository. The Makefile's schema
+        # gates have always required their inputs to stay within the estate.
+        return (schema_failures is None and path in link_targets) or inside_estate(path)
+
     with reading(semantic):
         if not (semantic.exists() or semantic.is_symlink()) or inside_estate(semantic):
             try:
@@ -1148,7 +1153,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         id_ = f"dataset:{ns}/{name}"
         define(path, id_)
         with reading(path):
-            if not inside_estate(path):
+            if not schema_path_allowed(path):
                 continue
             doc = load(path, SchemaLoader)
             tables = doc.get("schema") if isinstance(doc, dict) else None
@@ -1331,7 +1336,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         # What the history checks below need, in case this schema cannot be read or checked.
         schema, errors, usable, state = None, False, None, None
         with reading(path):
-            if not Path(os.path.realpath(path)).is_relative_to(Path.cwd()):
+            if not (schema_failures is None and path in link_targets) and not Path(os.path.realpath(path)).is_relative_to(root):
                 raise Invalid("resolves outside the estate", code="SL-READ-004")
             raw = written(path, read)
             problems = written_errors(path, raw)

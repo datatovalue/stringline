@@ -21,7 +21,7 @@ properties:
   tax_minor: {$ref: ../_shared.schema.yaml#/$defs/money_minor}
   shipping_minor: {$ref: ../_shared.schema.yaml#/$defs/money_minor}
   placed_at: {type: string, format: date-time, maxLength: 40}
-  on: {type: string}
+  true: {type: string}
   items:
     type: array
     minItems: 1

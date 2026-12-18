@@ -16,7 +16,7 @@
   the property imposes no constraint beyond the matching patterns. Such a
   property could reject payloads that were valid before, and `check` passed
   it.
-- **Property names that are no strings.** An unquoted key such as `on` under
+- **Property names that are no strings.** An unquoted key such as `true` under
   `properties` no longer stops the schema comparison; `SL-EVT-007` reports
   it, and every other change is still reported.
 - `stringline check` reports each change accepted by the
