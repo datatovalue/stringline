@@ -658,8 +658,10 @@ linked repositories do not see it. While it is off, what would fail it is a
 warning with the same code; it is an error once the sink is on. Some findings
 stay errors: one in a shared schema under `events/`, one in a payload schema
 that a sink that is not off also names, and a path that leaves the estate
-when a linked repository syncs (`SL-SYNC-002`). `make check` still fails a
-profile that the sink schema refuses, such as a mapping with `major: 0`.
+when a linked repository syncs (`SL-SYNC-002`). `stringline check` also
+reports structural failures that the packaged profile schema finds.
+`make check` uses `--strict-schemas` so an authored schema violation such as
+`major: 0` fails the gate even when its diagnostic is a warning.
 
 Without `events`, a sink selects every event, unless it maps only datasets.
 One that is off can then warn about each event, so list the ones it will send.
