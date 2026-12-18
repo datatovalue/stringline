@@ -45,4 +45,14 @@ files:
 reviewed: true
 expect:
   exit: 0
-  diagnostics: []
+  diagnostics:
+  - code: SL-EVO-010
+    severity: note
+    path: contracts/commerce/customers.odcs.yaml
+    field: schema[0].properties[0]
+    contains: accepted by schema-change-reviewed
+  - code: SL-EVO-002
+    severity: note
+    path: events/commerce/order.placed.v2.schema.yaml
+    field: /properties/customer_id
+    contains: accepted by schema-change-reviewed

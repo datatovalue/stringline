@@ -263,14 +263,13 @@ def enum_key(value):
     return value
 
 
-def compatibility(old, new, where, report, reviewed):
+def compatibility(old, new, where, report):
     """Report what breaks payloads valid under old; consumer-visible loosening needs the review label.
 
     where is the schema pointer, "" at the root; report(where, message, review=False) gets each change.
     """
     def review(change):
-        if not reviewed:
-            report(where, f"{change} requires schema-change-reviewed", True)
+        report(where, f"{change} requires schema-change-reviewed", True)
 
     before = old.get("x-personal-data", "none") if isinstance(old, dict) else "none"
     after = new.get("x-personal-data", "none") if isinstance(new, dict) else "none"
@@ -314,7 +313,7 @@ def compatibility(old, new, where, report, reviewed):
         a, b = [{enum_key(v) for v in values or []} for values in (before, after)]
         if before is None or a - b:
             report(where, "removed enum values or introduced enum")
-        if before is not None and b - a and not reviewed:
+        if before is not None and b - a:
             report(where, "added enum values require schema-change-reviewed", True)
     elif before is not None:
         review("removed enum")
@@ -329,16 +328,16 @@ def compatibility(old, new, where, report, reviewed):
             review(f"removed {key}" if key not in new else f"loosened {key} ({before} -> {after})")
     for name in sorted(prior.keys() - current.keys()):
         report(where, f"removed property {name}")
-    if not reviewed and old.get("additionalProperties", True) is not False:
+    if old.get("additionalProperties", True) is not False:
         for name in sorted(current.keys() - prior.keys()):
             report(where, f"property {name} added to an open object requires schema-change-reviewed", True)
     for name in sorted(prior.keys() & current.keys()):
-        compatibility(prior[name], current[name], f"{where}/properties/{escaped(name)}", report, reviewed)
+        compatibility(prior[name], current[name], f"{where}/properties/{escaped(name)}", report)
     for key in ("items", "additionalProperties"):
         if key in old and key not in new and narrows(key, new):
             report(where, f"removed {key}; compatibility is not established")
         elif key in old or key in new:
-            compatibility(old.get(key, True), new.get(key, True), f"{where}/{key}", report, reviewed)
+            compatibility(old.get(key, True), new.get(key, True), f"{where}/{key}", report)
     checked = set(MINIMUMS + MAXIMUMS) | {"type", "required", "enum", "properties", "items", "additionalProperties"}
     for keyword in sorted((old.keys() | new.keys()) - checked - ANNOTATIONS):
         if keyword.startswith("x-"):

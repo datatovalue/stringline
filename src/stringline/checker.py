@@ -374,7 +374,9 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
     sink_off = False
 
     def report(code, file, message, path=None, severity="error", off=None):
-        if severity == "error" and code != "SL-SYNC-002" and (sink_off if off is None else off):
+        if reviewed and code in {"SL-EVO-002", "SL-EVO-007", "SL-EVO-008", "SL-EVO-009", "SL-EVO-010"}:
+            severity, message = "note", f"{message}; accepted by schema-change-reviewed"
+        elif severity == "error" and code != "SL-SYNC-002" and (sink_off if off is None else off):
             severity, message = "warning", f"{message} (a warning while the sink is off, enabled: false)"
         found.append(Diagnostic(code, message, str(file), path, severity))
 
@@ -441,11 +443,10 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
     cedar = identifier.capitalize()
     history = {p for p in git("ls-tree", "-r", "--name-only", base, "--", "events").splitlines()
                if not hidden(p) and Path(p).parent != SHARED_DIR} if base else set()
-    # The files under sinks/ at the merge base, read only where the label has not accepted every change to what a sink
-    # sends. A symbolic link there is set apart: Git holds the link, not what it led to, so it is never read.
+    # Set symbolic links apart: Git holds the link, not what it led to, so it is never read.
     sink_history, base_links = set(), set()
     contract_history = set()
-    if base and not reviewed:
+    if base:
         contract_history.update(git("ls-tree", "-r", "--name-only", base, "--", "contracts").splitlines())
         for line in git("ls-tree", "-r", base, "--", "sinks").splitlines():
             entry, _, p = line.partition("\t")
@@ -1111,7 +1112,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             with reading(path):
                 old = merge_base_schema(path)
                 if old is not None and schema is not None and not errors and not any(schema_errors(old)):
-                    compatibility(old, schema, "", change, reviewed)
+                    compatibility(old, schema, "", change)
             # A 0.1 base kept a major's fixtures at events/fixtures/<entity>.<action>.v<major>/ and checked them
             # against that major in every namespace; each namespace keeps them as its own history.
             legacy = f"events/fixtures/{name}.v{major}/"
@@ -1449,7 +1450,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                 if old is None or any(schema_errors(old)):
                     continue
                 changes = []
-                compatibility(old, new, "", lambda where, message, review=False: changes.append((where, message)), False)
+                compatibility(old, new, "", lambda where, message, review=False: changes.append((where, message)))
                 # A change quotes property names and keywords, at the merge base too: one that is no plain name is
                 # not printed, and the change it stands in is told in fixed words.
                 unsafe = {text for schema in (old, new) for text in names_in(schema) if not plain(text)}

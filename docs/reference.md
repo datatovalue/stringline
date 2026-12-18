@@ -69,6 +69,8 @@ names the mapping and the pair.
 
 Set `SCHEMA_CHANGE_REVIEWED=1` to accept the changes that need review, in
 [event schemas](#schema-changes), [datasets](#datasets) and [sinks](#sink-changes).
+In text and JSON output, each accepted change keeps its diagnostic code at
+severity `note`, with a message ending in “accepted by schema-change-reviewed”.
 The generated workflow sets it when the pull request has the `schema-change-reviewed`
 label. A successful estate check in text mode also points to `make semantic`
 when it finds an ontology or mapping file.
@@ -500,6 +502,7 @@ Some removals widen a sibling keyword and fail instead: `prefixItems` beside
 label, for each removed assertion without a rule of its own, such as
 `pattern`, `format` or `const`.
 
+Accepted changes appear as notes even when the same check finds a breaking change.
 For a breaking change, add a new major file and keep the old ones.
 
 A major that is `draft` at the merge base is exempt. It is not compared, its

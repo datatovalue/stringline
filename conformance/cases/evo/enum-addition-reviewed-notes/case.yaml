@@ -1,0 +1,41 @@
+description: Replacing an enum value prints the accepted addition alongside the incompatible removal.
+reviewed: true
+base: commerce
+history:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      value:
+        enum:
+        - a
+commit: true
+command: check --base HEAD^
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    x-event:
+      owner: group:default/commerce
+      producer: component:commerce/checkout
+      concept: concept:commerce/order
+      status: active
+    properties:
+      value:
+        enum:
+        - b
+expect:
+  exit: 1
+  diagnostics:
+  - code: SL-EVO-001
+    path: events/commerce/order.placed.v2.schema.yaml
+    field: /properties/value
+  - code: SL-EVO-002
+    severity: note
+    path: events/commerce/order.placed.v2.schema.yaml
+    field: /properties/value
+    contains: accepted by schema-change-reviewed
+  stdout_absent: ["check:"]

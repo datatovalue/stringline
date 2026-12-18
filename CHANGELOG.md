@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `stringline check` reports each change accepted by the
+  `schema-change-reviewed` label as a note in text and JSON output.
+
 ## 0.1.0
 
 The first public release.

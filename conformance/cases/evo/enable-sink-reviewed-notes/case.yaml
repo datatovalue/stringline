@@ -1,0 +1,21 @@
+description: The review label records which sink was turned on.
+reviewed: true
+base: commerce
+history:
+  sinks/log.yaml: |
+    sink: log
+    enabled: false
+    name_transform: identity
+files:
+  sinks/log.yaml: |
+    sink: log
+    enabled: true
+    name_transform: identity
+expect:
+  exit: 0
+  diagnostics:
+  - code: SL-EVO-008
+    severity: note
+    path: sinks/log.yaml
+    field: enabled
+    contains: accepted by schema-change-reviewed
