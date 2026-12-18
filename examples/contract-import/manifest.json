@@ -1,0 +1,27 @@
+{
+  "metadata": {
+    "dbt_version": "1.10.0",
+    "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v12.json",
+    "adapter_type": "postgres",
+    "project_name": "shop"
+  },
+  "nodes": {
+    "model.shop.dbt_items": {
+      "unique_id": "model.shop.dbt_items",
+      "resource_type": "model",
+      "name": "dbt_items",
+      "alias": "warehouse_items",
+      "config": {"materialized": "table"},
+      "columns": {"quantity": {"name": "quantity", "data_type": "integer"}}
+    },
+    "model.shop.empty_items": {
+      "unique_id": "model.shop.empty_items",
+      "resource_type": "model",
+      "name": "empty_items",
+      "alias": "warehouse_empty_items",
+      "config": {"materialized": "table"},
+      "compiled_code": "select 1 as quantity",
+      "columns": {}
+    }
+  }
+}
