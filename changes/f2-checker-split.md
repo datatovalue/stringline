@@ -1,0 +1,1 @@
+- Split estate validation into one module per declaration layer, preserving diagnostic order and export output.
