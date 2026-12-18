@@ -4,6 +4,8 @@
 
 - `stringline check` reports each change accepted by the
   `schema-change-reviewed` label as a note in text and JSON output.
+- Sink payload schema diagnostics preserve the detail of changes that do not
+  reference unsafe names, even when other changes in the same schema do.
 
 ## 0.1.0
 
