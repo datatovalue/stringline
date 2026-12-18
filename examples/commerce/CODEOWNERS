@@ -1,6 +1,6 @@
 /org/catalog-info.yaml @acme/commerce
 /services/commerce.checkout/ @acme/commerce
-/context/commerce/ @acme/commerce
+/context/ @acme/commerce
 /events/ @acme/commerce
 /contracts/commerce/ @acme/commerce
 /semantic/ @acme/commerce
