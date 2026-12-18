@@ -11,7 +11,7 @@ files:
     /data/.. @acme/other
     /**/.. @acme/other
   data/stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     org: acme
     external: {}
 expect:

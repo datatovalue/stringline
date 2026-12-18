@@ -11,8 +11,8 @@ CORE_PYTHON := uv run --python 3.12 --locked python
 ESTATE_STRINGLINE := uv run --python 3.12 --project $(CURDIR) --locked stringline
 META := src/stringline/data/meta
 
-.PHONY: check install-ci unit selftest example init conformance
-check: unit selftest example init conformance
+.PHONY: check install-ci unit selftest example init conformance producer
+check: unit selftest example init conformance producer
 
 install-ci:
 	$(MAKE) -C examples/commerce install-ci
@@ -33,14 +33,14 @@ selftest:
 	@status=0; output=$$($(JSONSCHEMA) --schemafile $(META)/sink.meta.schema.yaml tests/fixtures/meta/sink.invalid.yaml 2>&1) || status=$$?; \
 		test "$$status" -eq 1 && grep -F '$$.name_transform' <<< "$$output";
 
-# Check the example as a standalone estate against the snapshot from the original merge base.
-example:
+# Copy the example as a standalone estate and use the selected snapshot as its HEAD.
+define standalone_example
 	history=$$($(CORE_PYTHON) -c 'from stringline.cli import has_history; print(int(has_history()))' 2>/dev/null) || \
 		{ echo "SL-GIT-003 cannot read Git history" >&2; exit 1; }; \
 	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	cp -R examples/commerce "$$tmp/commerce"; \
 	if [[ "$$history" == 1 ]]; then \
-		base=$$(git merge-base -- HEAD "$$BASE_REF" 2>/dev/null) || \
+		base=$$(git merge-base -- HEAD "$(1)" 2>/dev/null) || \
 			{ echo "cannot find the merge base of HEAD and BASE_REF" >&2; exit 1; }; \
 		mkdir "$$tmp/base"; \
 		if git cat-file -e "$$base:examples/commerce" 2>/dev/null; then \
@@ -52,10 +52,19 @@ example:
 		git -C "$$tmp/base" -c user.name=Example -c user.email=example@example.invalid -c commit.gpgsign=false \
 			commit -q --allow-empty -m "Example at the merge base"; \
 		mv "$$tmp/base/.git" "$$tmp/commerce/.git"; \
-	elif [[ "$$BASE_REF" != HEAD ]]; then \
+	elif [[ "$(1)" != HEAD ]]; then \
 		echo "BASE_REF needs Git history" >&2; exit 1; \
-	fi; \
+	fi
+endef
+
+example:
+	$(call standalone_example,$$BASE_REF); \
 	$(MAKE_COMMAND) -C "$$tmp/commerce" check BASE_REF=HEAD STRINGLINE="$(ESTATE_STRINGLINE)"
+
+producer:
+	$(call standalone_example,HEAD); \
+	$(STRINGLINE) export --root "$$tmp/commerce" --to "$$tmp/schemas"; \
+	$(CORE_PYTHON) examples/producer/test_emitter.py "$$tmp/schemas"
 
 # A fresh estate must pass its own `make check`; it has no Git history yet.
 init:

@@ -2,8 +2,8 @@
 
 ## CLI
 
-`check`, `index`, `sync` and `selftest` work on the current directory. `--root DIR` names
-another.
+`check`, `index`, `sync`, `export` and `selftest` work on the current directory.
+`--root DIR` names another.
 
 ### init
 
@@ -73,6 +73,8 @@ names the mapping and the pair.
 
 Set `SCHEMA_CHANGE_REVIEWED=1` to accept the changes that need review, in
 [event schemas](#schema-changes), [datasets](#datasets) and [sinks](#sink-changes).
+In text and JSON output, each accepted change keeps its diagnostic code at
+severity `note`, with a message ending in “accepted by schema-change-reviewed”.
 The generated workflow sets it when the pull request has the `schema-change-reviewed`
 label. A successful estate check in text mode also points to `make semantic`
 when it finds an ontology or mapping file.
@@ -119,6 +121,26 @@ In a linked repository, fetches the pinned estate commit and writes
 
 `--check` changes nothing and exits 1 if `sync` would change anything.
 `--from estate=CLONE` reads the commit from a local clone.
+
+### export
+
+```sh
+stringline export [--root ESTATE] --to DIR [--check]
+```
+
+Checks the working estate against `HEAD` and exports every declared event
+major. Uncommitted schema changes are included. `DIR` is relative to the
+directory where you run the command.
+
+The schema files have the same bytes and layout as `sync`, under
+`DIR/stringline/events/`. Export removes extra files in that subtree. If
+the estate has errors or a schema cannot be exported, nothing is written.
+`--check` writes nothing and exits 1 with `SL-EXP-001` when a schema file is
+missing, changed or extra.
+Export stages the complete event tree before publishing it and restores the
+previous tree if publication fails. Destination obstacles report their
+structural diagnostic in both modes. An unreadable schema reports
+`SL-LOCK-007` in check mode.
 
 ### agents install
 
@@ -526,6 +548,11 @@ and `check` prints a note.
 - a loosened or removed bound;
 - a property no longer required.
 
+A closed object counts as open for a new property whose name a
+`patternProperties` pattern matched, unless that pattern was `false` or the
+checker can establish that the property imposes no constraint beyond the
+matching patterns.
+
 Some removals widen a sibling keyword and fail instead: `prefixItems` beside
 `items`, `patternProperties` beside `additionalProperties`, and `items` or
 `additionalProperties` where the schema has `unevaluated*`. Beside
@@ -533,6 +560,7 @@ Some removals widen a sibling keyword and fail instead: `prefixItems` beside
 label, for each removed assertion without a rule of its own, such as
 `pattern`, `format` or `const`.
 
+Accepted changes appear as notes even when the same check finds a breaking change.
 For a breaking change, add a new major file and keep the old ones.
 
 A major that is `draft` at the merge base is exempt. It is not compared, its
@@ -756,10 +784,10 @@ A released code keeps its meaning.
 | `SL-EVO-004` | a fixture from the merge base was removed |
 | `SL-EVO-005` | a fixture from the merge base fails the current schema |
 | `SL-EVO-006` | an event major that was active or retired at the merge base became draft |
-| `SL-EVO-007` | a sink payload schema changed, was replaced or was removed without the schema-change-reviewed label |
-| `SL-EVO-008` | a sink that was off at the merge base is turned on without the schema-change-reviewed label |
-| `SL-EVO-009` | the fields a sink mapping lists changed without the schema-change-reviewed label |
-| `SL-EVO-010` | a column's personalData label was lowered without the schema-change-reviewed label |
+| `SL-EVO-007` | a sink payload schema changed, was replaced or was removed |
+| `SL-EVO-008` | a sink that was off at the merge base is turned on |
+| `SL-EVO-009` | the fields a sink mapping lists changed |
+| `SL-EVO-010` | a column's personalData label was lowered |
 | `SL-SNK-001` | a sink profile does not match its file name |
 | `SL-SNK-002` | a sink mapping lacks its event major |
 | `SL-SNK-003` | a sink mapping names an event major no file declares |
@@ -784,8 +812,10 @@ A released code keeps its meaning.
 | `SL-GIT-001` | there is no Git history, so breaking-change checks are skipped |
 | `SL-GIT-002` | the base has no stringline.yaml, so breaking-change checks compare nothing |
 | `SL-GIT-003` | Git history cannot be read |
+| `SL-EXP-001` | an event schema file differs from what export writes for the working estate |
 | `SL-LINK-001` | a linked repository lists nothing under uses, or the command does not apply there |
 | `SL-LINK-002` | component, a used ID or a used event major is not defined by the estate at the pinned commit |
+| `SL-LINK-003` | a linked manifest pins its own repository |
 | `SL-LOCK-001` | stringline.lock.json is missing, unreadable or not in the shape sync writes |
 | `SL-LOCK-002` | stringline.lock.json has a format this release does not read |
 | `SL-LOCK-003` | stringline.lock.json repeats a key |

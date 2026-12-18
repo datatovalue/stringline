@@ -1,0 +1,14 @@
+description: A write failure reports a structured diagnostic at the output path.
+base: commerce
+command: export --to out
+files:
+  out/keep.txt: "keep\n"
+modes:
+  out: "555"
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-LOCK-007, path: out/stringline}
+  files:
+    out/stringline: null
+    out/keep.txt: "keep\n"

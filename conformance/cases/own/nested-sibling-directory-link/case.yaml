@@ -8,7 +8,7 @@ files:
     /data/ @acme/ops
     /data/contracts/
   data/stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     org: acme
     external: {}
   shared/shop/orders.odcs.yaml: |

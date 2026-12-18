@@ -4,7 +4,7 @@ command: check data
 files:
   data/CODEOWNERS: "* @acme/platform"
   data/stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     org: acme
     external: {}
   data/org/catalog-info.yaml: |

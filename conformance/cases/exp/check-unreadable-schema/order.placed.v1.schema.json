@@ -1,0 +1,87 @@
+{
+  "$id": "https://schemas.acme.example/events/commerce/order.placed/v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": true,
+  "description": "A customer order was confirmed and accepted for fulfilment.",
+  "properties": {
+    "currency": {
+      "pattern": "^[A-Z]{3}$",
+      "type": "string"
+    },
+    "customer_id": {
+      "minLength": 1,
+      "type": "string",
+      "x-personal-data": "indirect"
+    },
+    "items": {
+      "items": {
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "quantity": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sku": {
+            "minLength": 1,
+            "type": "string",
+            "x-personal-data": "none"
+          },
+          "unit_net_minor": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "quantity",
+          "unit_net_minor"
+        ],
+        "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "net_minor": {
+      "allOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        }
+      ],
+      "description": "Sum of item net prices x quantity",
+      "excl. VAT and shipping.": null
+    },
+    "order_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "placed_at": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "shipping_minor": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "tax_minor": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "order_id",
+    "customer_id",
+    "currency",
+    "net_minor",
+    "tax_minor",
+    "shipping_minor",
+    "placed_at",
+    "items"
+  ],
+  "title": "commerce.order.placed",
+  "type": "object"
+}
