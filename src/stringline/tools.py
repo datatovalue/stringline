@@ -50,15 +50,16 @@ RELEASES = {
 }
 
 
-def bin_path(name):
+def bin_path(root, name):
     directory = os.getenv(f"{name.upper()}_DIR")
-    return (Path(directory).expanduser() if directory else Path.home() / ".local/bin") / name
+    directory = Path(directory).expanduser() if directory else Path.home() / ".local/bin"
+    return root / directory / name
 
 
-def binary_command(name):
-    path = bin_path(name)
+def binary_command(root, name):
+    path = bin_path(root, name)
     if os.getenv(f"{name.upper()}_DIR") or path.is_file():
-        return [path.absolute()]
+        return [path]
     # Existing estates may provide the tools on PATH.
     return [name]
 
@@ -84,6 +85,8 @@ def install_tools(names=tuple(RELEASES)):
         return
     name = names[0]
     try:
+        # install-tools accepts paths relative to its caller, including with --estate.
+        root = Path.cwd()
         system = (platform.system(), platform.machine())
         with TemporaryDirectory(prefix="stringline-tools-") as directory, ExitStack() as staging:
             scratch = Path(directory)
@@ -99,7 +102,7 @@ def install_tools(names=tuple(RELEASES)):
             # is performed on the destination filesystem so readers see a whole binary.
             installs = {}
             for name in names:
-                dest = bin_path(name)
+                dest = bin_path(root, name)
                 if dest.is_dir():
                     raise Invalid(f"{name}: install destination is a directory", code="SL-TOOL-002")
                 dest.parent.mkdir(parents=True, exist_ok=True)

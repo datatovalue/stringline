@@ -2,6 +2,7 @@
 from collections import defaultdict
 import contextlib
 from copy import deepcopy
+from dataclasses import dataclass
 import fnmatch
 from functools import cache
 from importlib.resources import files
@@ -124,9 +125,10 @@ def identifying_roles(concept, names):
     return roles if names == roles.keys() else None
 
 
-def git(*args, text=True):
+def git(*args, root, text=True):
     # The C locale keeps Git's messages in English for has_history().
-    return subprocess.check_output(["git", *args], text=text, stderr=subprocess.PIPE, env=os.environ | {"LC_ALL": "C"})
+    return subprocess.check_output(["git", "-C", root, *args], cwd=root, text=text, stderr=subprocess.PIPE,
+                                   env=os.environ | {"LC_ALL": "C"})
 
 
 def mappings(node):
@@ -350,12 +352,17 @@ def manifest(text, any_release=False):
     return data, None
 
 
-def from_disk(path):
-    return path.read_text()
+@dataclass(frozen=True)
+class Estate:
+    """The resolved estate directory. Readers receive estate-relative names."""
+    root: Path
+
+    def read(self, path):
+        return (self.root / path).read_text()
 
 
-def read_manifest(read=from_disk, any_release=False):
-    """stringline.yaml in the current directory, as manifest() returns it."""
+def read_manifest(read, any_release=False):
+    """stringline.yaml in the estate, as manifest() returns it."""
     try:
         return manifest(read(Path("stringline.yaml")), any_release)
     except (OSError, UnicodeError) as error:
@@ -367,25 +374,26 @@ def hidden(path):
     return any(part.startswith(".") for part in Path(path).parts)
 
 
-def visible(pattern):
-    return sorted(path for path in Path().glob(pattern) if not hidden(path))
+def visible(root, pattern):
+    paths = (entry.relative_to(root) for entry in root.glob(pattern))
+    return sorted(path for path in paths if not hidden(path))
 
 
-def visible_layer_files(layer, repository):
+def visible_layer_files(root, layer, repository):
     """Include files through directory links without following a cycle or leaving the repository."""
-    if not Path(os.path.realpath(layer)).is_relative_to(repository):
+    if not Path(os.path.realpath(root / layer)).is_relative_to(repository):
         return []
     files = []
-    for folder, dirs, names in os.walk(layer, followlinks=True):
-        parent = Path(folder)
+    for folder, dirs, names in os.walk(root / layer, followlinks=True):
+        parent = Path(folder).relative_to(root)
         dirs[:] = [name for name in dirs if not name.startswith(".")]
         for name in dirs[:]:
             path = parent / name
-            if path.is_symlink():
-                target = Path(os.path.realpath(path))
-                if not target.is_relative_to(repository) or any(target == Path(os.path.realpath(p)) for p in path.parents):
+            if (root / path).is_symlink():
+                target = Path(os.path.realpath(root / path))
+                if not target.is_relative_to(repository) or any(target == Path(os.path.realpath(root / p)) for p in path.parents):
                     dirs.remove(name)
-        files.extend(path for name in names if not name.startswith(".") and (path := parent / name).is_file())
+        files.extend(parent / name for name in names if not name.startswith(".") and (root / parent / name).is_file())
     return sorted(files)
 
 
@@ -534,9 +542,9 @@ def unnormalized(pattern):
     return any(part in ("", ".", "..") for part in pattern[1:].removesuffix("/").split("/"))
 
 
-def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, prefix=None,
+def check(estate, base, read=None, reviewed=False, any_release=False, parsed=None, prefix=None,
           read_owners=None):
-    """Check the estate in the current directory; base None means no Git history to diff.
+    """Check the estate at its root; base None means no Git history to diff.
 
     parsed is read_manifest()'s result when the caller has read stringline.yaml already; else check reads it.
     prefix is the estate's directory in its repository, as data/; None asks Git.
@@ -544,6 +552,9 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
 
     Returns the diagnostics, the reverse index, the arguments for cedar_entities and the export.
     """
+    root = estate.root
+    if read is None:
+        read = estate.read
     definitions, found, edges = defaultdict(list), [], []
     # events maps an event ID to its readable majors, each as (title, the resolved schema or None if it cannot validate
     # payloads).
@@ -638,32 +649,31 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     if prefix is None:
         try:
             # The estate's directory in its repository, as data/; "" at its root or outside Git.
-            prefix = git("rev-parse", "--show-prefix").strip()
+            prefix = git("rev-parse", "--show-prefix", root=root).strip()
         except (OSError, subprocess.CalledProcessError):
             prefix = ""
     up = "../" * prefix.count("/")
-    root = Path.cwd()
     repository = Path(os.path.realpath(root / up))
     org = settings.get("org")
     # init writes org: "", which must be set before the first file in any layer.
-    layer_files = [path for layer in LAYERS for path in visible_layer_files(layer, repository)]
+    layer_files = [path for layer in LAYERS for path in visible_layer_files(root, layer, repository)]
     # Sinks already reject every link, so their targets cannot serve as estate declarations.
     link_targets = {path: relative for path in layer_files
-                    if path.parts[0] != "sinks" and (target := Path(os.path.realpath(path))).is_relative_to(repository)
+                    if path.parts[0] != "sinks" and (target := Path(os.path.realpath(root / path))).is_relative_to(repository)
                     and (relative := Path(os.path.relpath(target, root))) != path}
     if (org == "" and layer_files) or (org != "" and not (isinstance(org, str) and len(org) <= 39 and re.fullmatch(HANDLE, org))):
         return [Diagnostic("SL-MAN-003", f"org must be the GitHub organization handle, lowercase, matching {HANDLE} "
                            f"and at most 39 characters, e.g. org: acme (got {org!r})", "stringline.yaml")], {}, None, None
     identifier = token(org)
     cedar = identifier.capitalize()
-    history = {p for p in git("ls-tree", "-r", "--name-only", base, "--", "events").splitlines()
+    history = {p for p in git("ls-tree", "-r", "--name-only", base, "--", "events", root=root).splitlines()
                if not hidden(p) and Path(p).parent != SHARED_DIR} if base else set()
     # Set symbolic links apart: Git holds the link, not what it led to, so it is never read.
     sink_history, base_links = set(), set()
     contract_history = set()
     if base:
-        contract_history.update(git("ls-tree", "-r", "--name-only", base, "--", "contracts").splitlines())
-        for line in git("ls-tree", "-r", base, "--", "sinks").splitlines():
+        contract_history.update(git("ls-tree", "-r", "--name-only", base, "--", "contracts", root=root).splitlines())
+        for line in git("ls-tree", "-r", base, "--", "sinks", root=root).splitlines():
             entry, _, p = line.partition("\t")
             if not hidden(p):
                 (base_links if entry.startswith("120000 ") else sink_history).add(p)
@@ -676,7 +686,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         """A file at the merge base, read from Git once; a file Git cannot read there reads as missing."""
         if str(path) not in at_base_read:
             try:
-                at_base_read[str(path)] = git("show", f"{base}:./{path}")
+                at_base_read[str(path)] = git("show", f"{base}:./{path}", root=root)
             except subprocess.CalledProcessError:
                 raise FileNotFoundError(2, "no file at the merge base", str(path)) from None
         return at_base_read[str(path)]
@@ -694,7 +704,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         """The schema at path as the merge base resolves it; None, with a note, if it is written outside the JSON
         Schema subset there, so that it can be converted in one change."""
         try:
-            return resolved(path, read, " (merge-base)", on_disk=False, **how)
+            return resolved(path, read, root, " (merge-base)", on_disk=False, **how)
         except Invalid as error:
             if error.code != "SL-EVT-012":
                 raise
@@ -772,13 +782,13 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             off, sink_off = sink_off, not payload_live[name]
             try:
                 path, raw = Path(name), ABSENT
-                with reading(name, schema_file=path.is_file()):
-                    if inside_estate(path):
+                with reading(name, schema_file=(root / path).is_file()):
+                    if inside_estate(root, path):
                         raw = schema_document(path)
                 if raw is not ABSENT and not written_errors(path, raw):
                     with reading(name):
                         reached = []
-                        schema = resolved(path, read, documents=schema_documents, visit=lambda *node: reached.append(node))
+                        schema = resolved(path, read, root, documents=schema_documents, visit=lambda *node: reached.append(node))
                         if not unusable(path, schema, raw, reached):
                             payload_schemas[name] = schema
             finally:
@@ -797,15 +807,16 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         property_names = "snake"
     require(settings.get("external") == {}, "SL-MAN-005", "stringline.yaml", "keep external: {}; an estate cannot reference another estate")
     # Only the repository's first CODEOWNERS file governs review. A nested estate's fallback is for catalog comparison.
-    repository_owners = next((path for name in OWNER_FILES if (path := Path(f"{up}{name}")).is_file()), None)
+    owner_paths = (Path(f"{up}{name}") for name in OWNER_FILES)
+    repository_owners = next((path for path in owner_paths if (root / path).is_file()), None)
     local_owners = Path("CODEOWNERS")
-    owners_file = repository_owners or (local_owners if local_owners.is_file() else None)
+    owners_file = repository_owners or (local_owners if (root / local_owners).is_file() else None)
     anchor = prefix if repository_owners else ""
-    controls = {path: f"/{anchor}{path}" for name in CONTROL_FILES if (path := Path(name)).is_file()}
+    controls = {Path(name): f"/{anchor}{name}" for name in CONTROL_FILES if (root / name).is_file()}
     if owners_file:
         controls[owners_file] = f"/{owners_file.as_posix().removeprefix(up)}"
     root_workflow = Path(f"{up}{WORKFLOW}")
-    if prefix and root_workflow.is_file():
+    if prefix and (root / root_workflow).is_file():
         controls[root_workflow] = f"/{WORKFLOW}"
     declarations = {path: posixpath.normpath(f"/{prefix}{path.as_posix()}") for path in [*layer_files, *link_targets.values()]}
     coverage = declarations | controls
@@ -821,7 +832,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     rules = []
     if owners_file:
         with reading(owners_file.as_posix()):
-            if owners_file.stat().st_size < OWNER_FILE_LIMIT:
+            if (root / owners_file).stat().st_size < OWNER_FILE_LIMIT:
                 rules = [re.split(r"\s+#", line.strip(), maxsplit=1)[0].split()
                          for line in (read_owners or read)(owners_file).splitlines()
                          if line.strip() and not line.lstrip().startswith("#")]
@@ -850,7 +861,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
 
     catalog = Path("org/catalog-info.yaml")
     # A new estate has no org catalog yet.
-    catalogs = [*([catalog] if catalog.is_file() else []), *visible("services/*/catalog-info.yaml")]
+    catalogs = [*([catalog] if (root / catalog).is_file() else []), *visible(root, "services/*/catalog-info.yaml")]
     for path in catalogs:
         owners = set()
         with reading(path):
@@ -904,10 +915,10 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                     # realpath leaves a symlink loop unresolved, where resolve() raises; it is then no file.
                     for field, target in substitutions(doc, f"doc[{i}]"):
                         file = None if not isinstance(target, str) or Path(target).is_absolute() else path.parent / target
-                        if file is None or not Path(os.path.realpath(file)).is_relative_to(Path.cwd()):
+                        if file is None or not Path(os.path.realpath(root / file)).is_relative_to(root):
                             report("SL-CAT-004", path, f"{target!r} is not a relative path inside the estate", field)
                         else:
-                            require(file.is_file(), "SL-CAT-005", path, f"no file at {target}", field)
+                            require((root / file).is_file(), "SL-CAT-005", path, f"no file at {target}", field)
             # A file that declares only groups and users has no catalog owner to compare.
             if owners:
                 require(set(effective_owners(f"/{anchor}{path}")) == owners,
@@ -920,18 +931,18 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     documents = []
     listed_semantic = False
 
-    def inside_estate(path):
-        if Path(os.path.realpath(path)).is_relative_to(Path.cwd()):
+    def inside_estate(root, path):
+        if Path(os.path.realpath(root / path)).is_relative_to(root):
             return True
         report("SL-READ-004", path, "resolves outside the estate")
         return False
 
     with reading(semantic):
-        if not (semantic.exists() or semantic.is_symlink()) or inside_estate(semantic):
+        if not ((root / semantic).exists() or (root / semantic).is_symlink()) or inside_estate(root, semantic):
             try:
-                documents = sorted(path for path in semantic.iterdir() if not hidden(path))
+                documents = sorted(path for entry in (root / semantic).iterdir() if not hidden(path := entry.relative_to(root)))
             except FileNotFoundError:
-                if semantic.is_symlink():
+                if (root / semantic).is_symlink():
                     raise
             listed_semantic = True
     ontologies = {path.name.removesuffix(".ontology.yaml"): path for path in documents
@@ -956,7 +967,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             if not re.fullmatch(NS, ns):
                 report("SL-ONT-001", path, "name the file semantic/<namespace>.ontology.yaml")
                 continue
-            if not inside_estate(path):
+            if not inside_estate(root, path):
                 continue
             doc = as_mapping(load(path), "the document")
             require(doc.get("name") == ns, "SL-ONT-001", path, f"ontology name must match {ns}", "name")
@@ -1068,7 +1079,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             if not re.fullmatch(NS, ns):
                 report("SL-ONT-006", path, "name the file semantic/<namespace>.mapping.yaml")
                 continue
-            if not inside_estate(path):
+            if not inside_estate(root, path):
                 continue
             doc = as_mapping(load(path), "the document")
             check_population(path, ns, doc)
@@ -1077,10 +1088,10 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                                   ("semantic_model_ref", {"name": ns, "iri": f"./{ns}.ossie.yaml"})):
                 require(doc.get(key) == expected, "SL-ONT-006", path, f"must name {ns} at {expected['iri']}", key)
                 sibling = path.with_name(expected["iri"][2:])
-                require(sibling in documents and sibling.is_file(), "SL-ONT-006", path,
+                require(sibling in documents and (root / sibling).is_file(), "SL-ONT-006", path,
                         f"missing sibling {sibling}", key)
 
-    for path in visible("context/*/*.md"):
+    for path in visible(root, "context/*/*.md"):
         ns = path.parent.name
         id_ = f"concept:{ns}/{path.stem}"
         if listed_semantic:
@@ -1228,12 +1239,12 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         return False
 
     column_sources = {}
-    for path in visible("contracts/*/*.odcs.yaml"):
+    for path in visible(root, "contracts/*/*.odcs.yaml"):
         ns, name = path.parent.name, path.name.removesuffix(".odcs.yaml")
         id_ = f"dataset:{ns}/{name}"
         define(path, id_)
         with reading(path):
-            if path not in link_targets and not inside_estate(path):
+            if path not in link_targets and not inside_estate(root, path):
                 continue
             doc = load(path, SchemaLoader)
             tables = doc.get("schema") if isinstance(doc, dict) else None
@@ -1320,7 +1331,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             report("SL-SEM-001", path, f"{ns} is not a namespace ({NS}); name the file semantic/<namespace>.ossie.yaml "
                    "and the model after its namespace")
         with reading(path):
-            if not inside_estate(path):
+            if not inside_estate(root, path):
                 continue
             doc = load(path, SchemaLoader)
             if canonical_ns and isinstance(doc, dict) and "name" in doc:
@@ -1356,7 +1367,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 metric(f"metrics[{i}]", node["name"], node)
 
     columns = {f"{id_}.{name}" for id_, names in contract_rows for name, _ in names}
-    for path in visible("policies/*.cedar"):
+    for path in visible(root, "policies/*.cedar"):
         with reading(path):
             for i, (annotations, literals) in enumerate(cedar_policies(read(path))):
                 ns, dot, name = (annotations.get("id") or "").partition(".")
@@ -1377,8 +1388,8 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
 
     # Each shared schema is read whole, so what it may not use is reported even where no event refers to it; one that
     # links out of the shared schemas is not read, as a $ref to it is refused.
-    for path in visible("events/_shared.schema.yaml") + visible("events/_shared/*.schema.yaml"):
-        landing = stray(path, Path(os.path.realpath(".")))
+    for path in visible(root, "events/_shared.schema.yaml") + visible(root, "events/_shared/*.schema.yaml"):
+        landing = stray(path, root)
         if landing:
             report("SL-EVT-012", path, f"a link to {landing} is not supported in Stringline estates; a shared schema is "
                    "a file in events/_shared/")
@@ -1388,26 +1399,26 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             if errors := written_errors(path, raw):
                 broken[path] = errors
             else:
-                resolved(path, read, documents=schema_documents)
+                resolved(path, read, root, documents=schema_documents)
     # The former Makefile metaschema step also checked loose schemas and sink payloads that no mapping uses.
-    for path in visible("events/*.schema.yaml"):
+    for path in visible(root, "events/*.schema.yaml"):
         if not shared(path):
             with reading(path):
-                if inside_estate(path):
+                if inside_estate(root, path):
                     written_errors(path, schema_document(path))
     current, folders, majors = set(), set(), defaultdict(set)
     # (file, JSON Pointer, whether the key is a string) of each property name and personal-data label checked: a shared
     # definition is checked once, where it is written.
     names_checked = set()
     # events/_shared/ holds definitions for $ref, not events.
-    for path in sorted(p for p in visible("events/*/*.schema.yaml") if p.parent != SHARED_DIR):
+    for path in sorted(p for p in visible(root, "events/*/*.schema.yaml") if p.parent != SHARED_DIR):
         current.add(str(path))
         ns = path.parent.name
         match = EVENT_FILE.fullmatch(path.name)
         require(match, "SL-EVT-001", path, "expected <entity>.<action>.v<major>.schema.yaml")
         if not match:
             with reading(path):
-                if inside_estate(path):
+                if inside_estate(root, path):
                     raw = schema_document(path)
                     written_errors(path, raw)
                     schema_violations(EVENT_META, raw, path, "SL-EVT-016")
@@ -1423,7 +1434,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         # What the history checks below need, in case this schema cannot be read or checked.
         schema, errors, usable, state = None, False, None, None
         with reading(path):
-            if path not in link_targets and not Path(os.path.realpath(path)).is_relative_to(root):
+            if path not in link_targets and not Path(os.path.realpath(root / path)).is_relative_to(root):
                 raise Invalid("resolves outside the estate", code="SL-READ-004")
             raw = schema_document(path)
             problems = written_errors(path, raw)
@@ -1445,7 +1456,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             # Each schema the event inlines, where it is written: its own and the shared definitions it reaches.
             reached = []
             if not errors:
-                schema = resolved(path, read, visit=lambda *node: reached.append(node), documents=schema_documents)
+                schema = resolved(path, read, root, visit=lambda *node: reached.append(node), documents=schema_documents)
                 errors = unusable(path, schema, raw, reached)
             else:
                 # Naming, references and fixture parsing still give useful diagnostics against an invalid schema.
@@ -1453,7 +1464,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                 with reading(path):
                     try:
                         if all(at for at, _ in problems):
-                            resolved(path, read, visit=lambda *node: reached.append(node), documents=schema_documents)
+                            resolved(path, read, root, visit=lambda *node: reached.append(node), documents=schema_documents)
                     except Invalid as error:
                         if not (error.code == "SL-EVT-002" and error.file == str(path) and
                                 any(at == error.path for at, _ in problems)):
@@ -1503,7 +1514,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                                    "unquoted 1, true and null as other types)", at)
                         elif property_names == "snake":
                             require(re.fullmatch(SEG, prop), "SL-EVT-007", file, f"invalid property name {prop}", at)
-            for fixture in visible(f"{folder}/*.json"):
+            for fixture in visible(root, f"{folder}/*.json"):
                 with reading(fixture):
                     data = json.loads(read(fixture))
                     if fixture.name.endswith(".cloudevent.json"):
@@ -1543,14 +1554,14 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             for original in sorted(p for p in history if p.startswith((f"{folder}/", legacy)) and p.endswith(".json")):
                 moved = original.startswith(legacy)
                 fixture = folder / original.removeprefix(legacy) if moved else Path(original)
-                if not fixture.is_file():
+                if not (root / fixture).is_file():
                     report("SL-EVO-004", fixture, "removed historical fixture" +
                            (f" ({original} at the merge base)" if moved else ""))
-                previous = git("show", f"{base}:./{original}", text=False)
+                previous = git("show", f"{base}:./{original}", text=False, root=root)
                 # An unchanged fixture is checked, or reported unreadable, where it is read above; the merge-base
                 # version of one that cannot be read is checked all the same.
                 try:
-                    changed = not fixture.is_file() or fixture.read_bytes() != previous
+                    changed = not (root / fixture).is_file() or (root / fixture).read_bytes() != previous
                 except OSError:
                     changed = True
                 if changed:
@@ -1560,7 +1571,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                                 original + " (merge-base)", "SL-EVO-005")
 
     # A fixture no event major reads, such as one at the 0.1 path without a namespace, would pass unchecked.
-    for fixture in visible("events/fixtures/**/*.json"):
+    for fixture in visible(root, "events/fixtures/**/*.json"):
         require(fixture.parent in folders, "SL-EVT-010", fixture,
                 "no event major reads this fixture; use events/fixtures/<namespace>/<entity>.<action>.v<major>/")
 
@@ -1578,9 +1589,9 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     # Each profile is read once, and what stops it is an error: a sink that cannot be read names no payload schema,
     # so one that is off could otherwise check a schema they share as warnings alone.
     profiles = {}
-    for path in visible("sinks/*.yaml"):
+    for path in visible(root, "sinks/*.yaml"):
         with reading(path):
-            if not inside_estate(path):
+            if not inside_estate(root, path):
                 continue
             profile = load(path, SchemaLoader)
             if not isinstance(profile, dict):
@@ -1622,7 +1633,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
             return at_base(path)
         except OSError as error:
             if isinstance(error, FileNotFoundError) and str(path) not in sink_history and not git(
-                    "ls-tree", "--name-only", base, "--", str(path)):
+                    "ls-tree", "--name-only", base, "--", str(path), root=root):
                 raise
             raise Invalid("Git could not read it at the merge base; run the check again",
                           f"{path} (merge-base)", "SL-READ-004") from None
@@ -1642,7 +1653,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
 
     @cache
     def event_review_schema(event, major):
-        return resolved(event_files[event, major], read, merges=annotation, documents=schema_documents)
+        return resolved(event_files[event, major], read, root, merges=annotation, documents=schema_documents)
 
     def base_projection(key, pairs):
         kind, source, selector = key
@@ -1670,14 +1681,14 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         """The strongest x-personal-data label that may apply to the property at names of an event major: its own, that
         of a definition it refers to, and that of any branch of allOf, anyOf or oneOf on the way; none without one."""
         if (event, major) not in apart:
-            apart[event, major] = resolved(event_files[event, major], read, merges=lambda key: False, documents=schema_documents)
+            apart[event, major] = resolved(event_files[event, major], read, root, merges=lambda key: False, documents=schema_documents)
         labels = [node.get("x-personal-data") for node in schemas_at(apart[event, major], names, ("allOf", "anyOf", "oneOf"))
                   if isinstance(node, dict)]
         return max((found for found in labels if found in LABELS), key=LABELS.index, default="none")
 
     # A link under sinks/ is read here as what it leads to and at the merge base as the link itself, so the two
     # cannot be compared: sink profiles, payload schemas and fixtures are files and folders of their own.
-    for path in sorted(p for p in [Path("sinks"), *Path("sinks").rglob("*")] if p.is_symlink() and not hidden(p)):
+    for path in sorted(p for p in [Path("sinks"), *visible(root, "sinks/**/*")] if (root / p).is_symlink()):
         report("SL-SNK-021", path, "is a symbolic link; put the file or folder itself under sinks/")
     for name in sorted(base_links):
         report("SL-SNK-021", f"{name} (merge-base)", "was a symbolic link at the merge base; what it led to is not "
@@ -1953,7 +1964,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
                         if ("mappings", i, "fixtures", j) in invalid_paths:
                             continue
                         input_file, expected_file = (Path(pair) / name for name in ("input.json", "expected.json"))
-                        if not (input_file.is_file() and expected_file.is_file()):
+                        if not ((root / input_file).is_file() and (root / expected_file).is_file()):
                             report("SL-SNK-005", path, f"mappings[{i}] lacks a fixture pair at {pair}")
                             continue
                         documents = {}
@@ -2075,7 +2086,7 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
         if name in sink_history and payload_schema(name) is not None and name in base_payload_off:
             with reading(name):
                 # Every annotation beside a $ref merges here, so that adding one is no change of form.
-                new = resolved(Path(name), read, merges=annotation, documents=schema_documents)
+                new = resolved(Path(name), read, root, merges=annotation, documents=schema_documents)
                 old = base_payload_schema(name, needs)
                 if old is None:
                     continue
@@ -2083,16 +2094,16 @@ def check(base, read=from_disk, reviewed=False, any_release=False, parsed=None, 
     sink_off = False
     for name in sorted(payload_live):
         payload_schema(name)
-    for path in visible("sinks/schemas/*.schema.yaml"):
+    for path in visible(root, "sinks/schemas/*.schema.yaml"):
         if str(path) not in payload_live:
             with reading(path):
-                if inside_estate(path):
+                if inside_estate(root, path):
                     written_errors(path, schema_document(path))
     # A payload schema a mapping named at the merge base may not disappear either; whether each sink that named it
     # is off now.
     gone = defaultdict(list)
     for (sink, key), name in base_payloads.items():
-        if name in sink_history and not Path(name).is_file() and not (key[0] == "event" and key[1:] in drafts):
+        if name in sink_history and not (root / Path(name)).is_file() and not (key[0] == "event" and key[1:] in drafts):
             gone[name].append(profiles.get(Path(sink), {}).get("enabled") is False)
     for name, off in sorted(gone.items()):
         report("SL-EVO-007", name, "removed payload schema, which a sink mapping named at the merge base; a payload "
