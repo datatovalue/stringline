@@ -28,3 +28,6 @@ expect:
   diagnostics:
   - code: SL-SYNC-004
     path: stringline.lock.json
+  - code: SL-SYNC-004
+    path: stringline/contracts/commerce/orders.odcs.yaml
+    contains: is missing
