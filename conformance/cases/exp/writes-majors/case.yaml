@@ -1,0 +1,37 @@
+description: Export writes every working-tree major with references resolved and metadata stripped.
+base: commerce
+command: export --to out
+files:
+  events/commerce/order.placed.v2.schema.yaml: |
+    title: commerce.order.placed
+    examples: [{}]
+    x-event: {owner: group:default/commerce, producer: component:commerce/checkout, concept: concept:commerce/order, status: draft}
+    type: object
+    properties:
+      order_id: {$ref: ../_shared.schema.yaml#/$defs/order_id}
+  out/stringline/events/commerce/old.event.v1.schema.json: "{}\n"
+  out/stringline/notes.txt: "keep\n"
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    out/stringline/events/commerce/order.placed.v1.schema.json:
+      absent: ['"x-event"', '"$ref"']
+      json_subset:
+        title: commerce.order.placed
+        properties:
+          customer_id: {type: string, x-personal-data: indirect}
+    out/stringline/events/commerce/order.placed.v2.schema.json: |
+      {
+        "properties": {
+          "order_id": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "title": "commerce.order.placed",
+        "type": "object"
+      }
+    out/stringline/events/commerce/old.event.v1.schema.json: null
+    out/stringline/notes.txt: "keep\n"
+    out/stringline.lock.json: null

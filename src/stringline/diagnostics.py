@@ -38,6 +38,7 @@ CODES = {
     "SL-CAT-004": "a substitution is not a relative path inside the estate",
     "SL-CAT-005": "a substitution names a missing file",
     "SL-CTX-001": "a context file lacks OKF frontmatter",
+    "SL-CTX-002": "OKF frontmatter type is missing or is not a non-blank string",
     "SL-CON-001": "an ODCS domain, name or id does not match the path",
     "SL-CON-002": "an ODCS contract does not have one schema object",
     "SL-CON-003": "two datasets declare the same address",
@@ -103,8 +104,10 @@ CODES = {
     "SL-GIT-001": "there is no Git history, so breaking-change checks are skipped",
     "SL-GIT-002": "the base has no stringline.yaml, so breaking-change checks compare nothing",
     "SL-GIT-003": "Git history cannot be read",
+    "SL-EXP-001": "an event schema file differs from what export writes for the working estate",
     "SL-LINK-001": "a linked repository lists nothing under uses, or the command does not apply there",
     "SL-LINK-002": "component, a used ID or a used event major is not defined by the estate at the pinned commit",
+    "SL-LINK-003": "a linked manifest pins its own repository",
     "SL-LOCK-001": "stringline.lock.json is missing, unreadable or not in the shape sync writes",
     "SL-LOCK-002": "stringline.lock.json has a format this release does not read",
     "SL-LOCK-003": "stringline.lock.json repeats a key",
@@ -161,6 +164,10 @@ class Diagnostic:
         return {"file": self.file, "path": self.path, "code": self.code, "severity": self.severity, "message": self.message}
 
 
+class InputError(ValueError):
+    """An expected input error reported by the CLI."""
+
+
 class Invalid(Exception):
     """A file that cannot be checked further; file names it when it is not the file being checked, path the place."""
 
@@ -193,10 +200,10 @@ def git_failure(error):
     return next((reason for needles, reason in GIT_FAILURES if any(needle in text for needle in needles)), "Git failed")
 
 
-def as_mapping(value, what):
+def as_mapping(value, what, *, path=None):
     """Return value if it is a mapping; otherwise say what it should have been."""
     if not isinstance(value, dict):
-        raise Invalid(f"{what} is empty" if value is None else f"{what} must be a mapping")
+        raise Invalid(f"{what} is empty" if value is None else f"{what} must be a mapping", path=path)
     return value
 
 

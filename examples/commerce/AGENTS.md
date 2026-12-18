@@ -12,17 +12,19 @@ Upgrade in one PR. Apply Makefile and workflow changes. Update
 copies and `AGENTS.md`; refresh personal copies with `--global`.
 
 Use unversioned `kind:namespace/name`. Namespaces match `[a-z][a-z0-9]{0,30}`;
-groups and users use `default`. Names are dot-separated snake_case segments,
-up to 63 characters. User names are lowercase GitHub logins. Event titles are
-`<namespace>.<entity>.<action>` (≤63 characters). The entity may contain dots.
-Event property names are snake_case unless `property_names: any`.
-In an ontology, read relationship sentences and declare entities before events.
-After editing `semantic/`, run `make semantic` to check mappings against fields.
+groups and users use `default`. Names are dot-separated snake_case segments, up
+to 63 characters. Groups may also use GitHub team slugs. User names are
+lowercase GitHub logins. Event titles are `<namespace>.<entity>.<action>` (≤63
+characters). The entity may contain dots. Event property names are snake_case
+unless `property_names: any`. In an ontology, read relationship sentences and
+declare entities before events. After editing `semantic/`, run `make semantic`
+to check mappings against fields.
 
 | Kind | Location |
 | --- | --- |
 | group, user, domain, system, resource | `org/catalog-info.yaml` |
 | concept | `semantic/<namespace>.ontology.yaml`, otherwise a `context/` page |
+| | A context page needs a non-empty string OKF `type`. |
 | component, api | `services/<namespace>.<name>/catalog-info.yaml` |
 | API definition | `services/<namespace>.<name>/openapi.yaml` |
 | event | `events/<namespace>/<entity>.<action>.v<major>.schema.yaml` |
@@ -46,12 +48,10 @@ personal-data labels the targets must meet. A changed payload schema or
 Label personal data `none`, `indirect` or `direct`: `x-personal-data` on
 an event property, `personalData` in a column's `customProperties`. A
 column without a label is `unassessed`, never `none`.
-A contract names what it is built from in `customProperties`:
-`sourceEvent` for an event, `sourceDataset` for each upstream dataset.
-
-Keep old majors. Event payloads live in
-`events/fixtures/<namespace>/<entity>.<action>.v<major>/`, mapping pairs in
-`sinks/fixtures/`. Record decisions in `decisions/`.
+A contract names what it is built from in `customProperties`: `sourceEvent` for
+an event, `sourceDataset` for each upstream dataset. Keep old majors. Event
+payloads live in `events/fixtures/<namespace>/<entity>.<action>.v<major>/`,
+mapping pairs in `sinks/fixtures/`. Record decisions in `decisions/`.
 
 <!-- stringline:begin (managed by stringline agents install) -->
 Before adding or changing events, tracking, tables, datasets, metrics, sinks,

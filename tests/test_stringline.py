@@ -447,7 +447,8 @@ class Estate(unittest.TestCase):
         self.assertTrue((self.estate / ".github/workflows/stringline.yml").is_file())
         self.assertTrue((self.estate / "events/.gitkeep").is_file())
         # init installs what `stringline agents install --repo` would, after the template's own text.
-        self.assertRegex((self.estate / "AGENTS.md").read_text(), r"\n`sinks/fixtures/`.*\n\n" + re.escape(agents.BLOCK) + r"\Z")
+        template = rendered(files("stringline") / "data/template/AGENTS.md")
+        self.assertEqual((self.estate / "AGENTS.md").read_text(), template + "\n" + agents.BLOCK)
         result = cli("agents", "install", "--repo", str(self.estate), "--check", cwd=self.tmp, env={"HOME": str(self.tmp)})
         self.assertEqual(result.returncode, 0, result.stderr)
         result = self.check()
@@ -918,9 +919,9 @@ class Estate(unittest.TestCase):
         path.write_text(yaml.safe_dump(ontology))
         page = self.estate / "context/crm/customer.md"
         page.parent.mkdir()
-        page.write_text("---\nx-acme-owner: group:default/commerce\n---\n")
+        page.write_text("---\ntype: Business Concept\nx-acme-owner: group:default/commerce\n---\n")
         page = self.estate / "context/commerce/order_line_item.md"
-        page.write_text("---\nx-acme-owner: group:default/analytics\n---\n")
+        page.write_text("---\ntype: Business Concept\nx-acme-owner: group:default/analytics\n---\n")
         with contextlib.chdir(self.estate):
             findings, index, *_ = check(None)
         self.assertEqual([str(d) for d in findings if d.severity == "error"], [])
@@ -941,7 +942,7 @@ class Estate(unittest.TestCase):
         pages.mkdir()
         for slug, name in (("form_1099", "Form1099"), ("tax.return_line", "TaxReturnLine")):
             with self.subTest(slug=slug):
-                (pages / f"{slug}.md").write_text("---\nx-acme-owner: group:default/commerce\n---\n")
+                (pages / f"{slug}.md").write_text("---\ntype: Business Concept\nx-acme-owner: group:default/commerce\n---\n")
                 ontology.write_text(original + f"  - name: {name}\n    type: EntityType\n"
                                     f"    annotations: {{x-acme-concept: concept:tax/{slug}}}\n")
                 result = self.check()
@@ -952,7 +953,7 @@ class Estate(unittest.TestCase):
         semantic = self.estate / "semantic"
         page = self.estate / "context/crm/customer.md"
         page.parent.mkdir()
-        page.write_text("---\ntitle: Customer\n---\n")
+        page.write_text("---\ntype: Business Concept\ntitle: Customer\n---\n")
         customer = {"name": "Customer", "type": "EntityType", "identify_by": ["id"], "relationships": [
             {"name": "id", "roles": [{"concept": "String"}], "multiplicity": "OneToOne",
              "verbalizes": ["{Customer} has identifier {String}"]}]}
@@ -1024,7 +1025,7 @@ class Estate(unittest.TestCase):
                     self.assertIn("SkuCode", " ".join(d.message for d in findings))
         path.write_text(yaml.safe_dump(original))
         page = self.estate / "context/commerce/order.md"
-        page.write_text("---\nx-acme-owner: group:default/analytics\n---\n")
+        page.write_text("---\ntype: Business Concept\nx-acme-owner: group:default/analytics\n---\n")
         self.assertIn("SL-ONT-004", self.check().stderr)
         path.write_text(yaml.safe_dump(original | {"concepts": []}))
         result = self.check().stderr
@@ -1058,7 +1059,7 @@ class Estate(unittest.TestCase):
         # When the ontology lacks its default owner (SL-ONT-002), a page with an owner does not get a spurious SL-ONT-004.
         with self.subTest("missing ontology owner"), contextlib.chdir(self.estate):
             path.write_text(yaml.safe_dump(original | {"annotations": {}}))
-            (self.estate / "context/commerce/order.md").write_text("---\nx-acme-owner: group:default/commerce\n---\n")
+            (self.estate / "context/commerce/order.md").write_text("---\ntype: Business Concept\nx-acme-owner: group:default/commerce\n---\n")
             findings, *_ = check(None)
             self.assertIn(("SL-ONT-002", "semantic/commerce.ontology.yaml"), [(d.code, d.file) for d in findings])
             self.assertNotIn(("SL-ONT-004", "context/commerce/order.md"), [(d.code, d.file) for d in findings])
@@ -1066,7 +1067,7 @@ class Estate(unittest.TestCase):
         with self.subTest("page without ontology"), contextlib.chdir(self.estate):
             page = self.estate / "context/crm/customer.md"
             page.parent.mkdir()
-            page.write_text("---\ntitle: Customer\n---\n")
+            page.write_text("---\ntype: Business Concept\ntitle: Customer\n---\n")
             findings, index, *_ = check(None)
             self.assertIn("concept:crm/customer", index)
             self.assertIn(("SL-REF-002", "context/crm/customer.md", "x-acme-owner"),
@@ -1122,7 +1123,7 @@ class Estate(unittest.TestCase):
                                   "annotations": {"x-acme-concept": "concept:crm/customer"}}]
         path.write_text(yaml.safe_dump(ontology))
         page = self.estate / "context/commerce/customer.md"
-        page.write_text("---\ntitle: Customer\n---\n")
+        page.write_text("---\ntype: Business Concept\ntitle: Customer\n---\n")
         with contextlib.chdir(self.estate):
             findings, index, *_ = check(None)
         self.assertNotIn("concept:commerce/customer", index)
@@ -4238,6 +4239,93 @@ class Estate(unittest.TestCase):
             result = cli("check", "repo/hubs/data", cwd=self.tmp)
             self.assertEqual(result.returncode, 1, rule)
             self.assertIn(f"unsupported pattern {rule.split()[0]}", result.stderr, rule)
+
+
+class Federation(unittest.TestCase):
+    @unittest.skipUnless(hasattr(os, "chflags") and hasattr(stat, "UF_IMMUTABLE"), "requires file flags")
+    def test_export_leaves_the_entire_destination_when_an_obsolete_file_is_immutable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            destination = root / "out"
+            events = destination / federation.EVENTS
+            obsolete = events / "obsolete/old.json"
+            schema = events / "commerce/order.placed.v1.schema.json"
+            for path, data in ((obsolete, "keep\n"), (schema, "{}\n"), (destination / ".keep", "hidden\n")):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(data)
+            try:
+                os.chflags(obsolete, stat.UF_IMMUTABLE)
+            except OSError as error:
+                if error.errno in {errno.ENOSYS, errno.ENOTSUP}:
+                    self.skipTest("fixture filesystem does not support immutable flags")
+                raise
+            try:
+                before = snapshot(destination)
+                result = cli("export", "--root", str(EXAMPLE), "--to", "out", cwd=root)
+                self.assertEqual(snapshot(destination), before)
+                self.assertTrue(obsolete.stat().st_flags & stat.UF_IMMUTABLE)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("SL-LOCK-007 out/stringline/events/obsolete/old.json: cannot be removed", result.stderr)
+            finally:
+                for path in destination.rglob("old.json"):
+                    os.chflags(path, 0)
+
+    def test_remote_identity_compares_repository_paths_across_transports(self):
+        identity = federation.remote_identity
+        with tempfile.TemporaryDirectory() as tmp:
+            local = Path(tmp) / "repo name.git"
+            self.assertEqual(identity(str(local)), identity(local.as_uri()))
+        https = "https://git.example/Team/App"
+        self.assertEqual(identity(https), identity("git@git.example:Team/App.git"))
+        self.assertEqual(identity(https), identity("ssh://git@git.example:22/Team/App.git"))
+        self.assertEqual(identity(https), identity("https://git.example:443/Team/App.git"))
+        self.assertNotEqual(identity(https), identity("git@git.example:team/App.git"))
+        self.assertNotEqual(identity(https), identity("ssh://git@git.example:2222/Team/App.git"))
+        self.assertEqual(identity("https://github.com/acme/app"), identity("git@github.com:Acme/App.git"))
+
+    def test_export_restores_the_original_tree_if_the_publish_rename_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            events = root / federation.EVENTS
+            events.mkdir(parents=True)
+            (events / "obsolete.json").write_text("old\n")
+            before, rename = snapshot(root), os.rename
+            failed = []
+
+            def refuse(source, destination):
+                if Path(source).name == "next" and destination == events:
+                    self.assertFalse(events.exists())
+                    self.assertEqual((Path(source).with_name("previous") / "obsolete.json").read_text(), "old\n")
+                    failed.append(True)
+                    raise PermissionError(errno.EACCES, "Permission denied")
+                return rename(source, destination)
+
+            with mock.patch.object(federation.os, "rename", side_effect=refuse):
+                found = federation.export_events({"definitions": {}}, root, Path("out"), False)
+            self.assertEqual(failed, [True])
+            self.assertEqual([(d.code, d.file) for d in found], [("SL-LOCK-007", "out/stringline/events")])
+            self.assertEqual(snapshot(root), before)
+
+    def test_export_reports_a_backup_cleanup_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            events = root / federation.EVENTS
+            events.mkdir(parents=True)
+            (events / "obsolete.json").write_text("old\n")
+            rmtree = shutil.rmtree
+
+            def refuse(path, *args, **kwargs):
+                if Path(path).name.startswith(".stringline-export-"):
+                    self.assertEqual((Path(path) / "previous/obsolete.json").read_text(), "old\n")
+                    if not kwargs.get("ignore_errors"):
+                        raise PermissionError(errno.EACCES, "Permission denied")
+                    return
+                return rmtree(path, *args, **kwargs)
+
+            with mock.patch.object(federation.shutil, "rmtree", side_effect=refuse):
+                found = federation.export_events({"definitions": {}}, root, Path("out"), False)
+            self.assertEqual([(d.code, d.file) for d in found], [("SL-LOCK-007", "out")])
+            self.assertIn("cannot clean up staging directory", found[0].message)
 
 
 class Link(unittest.TestCase):

@@ -20,12 +20,13 @@ import yaml
 HERE = Path(__file__).resolve().parent
 BASES = {"empty": None, "minimal": HERE / "bases/minimal", "commerce": HERE.parent / "examples/commerce"}
 LAYERS = set("ownership services context events contracts ontology metrics sinks policies agents".split())
-CASE_KEYS = set("description base files history branches estate origin claude_config_dir command commit reviewed unborn layers expect".split())
+CASE_KEYS = set("description base files history branches estate origin claude_config_dir command commit reviewed unborn layers env modes expect".split())
 LIST_KEYS = "absent stderr_contains stderr_absent stdout_contains stdout_absent created".split()
-EXPECT_KEYS = {"exit", "diagnostics", "json_subset", "json_exact", "files", *LIST_KEYS}
+EXPECT_KEYS = {"exit", "diagnostics", "json_subset", "json_exact", "files", "traceback", *LIST_KEYS}
 FILE_KEYS = {"contains", "absent", "json_subset", "json_exact"}
 DIAG_KEYS = {"code", "path", "field", "severity", "contains"}
 BRANCH_NAME = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
+FEATURE_ENV = {"STRINGLINE_DEBUG"}
 
 
 def git(repo, env, *args):
@@ -176,7 +177,7 @@ def execute(case, source, tmp, cli):
     overlay(repo, case.get("files", {}), source, rev)
     command = shlex.split(case.get("command", "check"))
     sub = next(iter(command[2:] if command[:1] == ["--root"] else command), "")
-    if sub not in {"check", "index", "sync", "init", "agents"}:
+    if sub not in {"check", "index", "sync", "export", "init", "agents"}:
         raise ValueError(f"unknown command {command}")
     if any(Path(v).is_absolute() or ".." in Path(v).parts for arg in command[1:] for v in (arg.split("=", 1)[-1],)):
         raise ValueError(f"command path leaves repository: {command}")
@@ -188,20 +189,36 @@ def execute(case, source, tmp, cli):
         commit(repo, env)
     if sub == "sync":
         command += ["--from", "estate=../estate"]
-    json_check = sub == "check" and not case["expect"].keys() & {"stdout_contains", "stdout_absent"}
+    traceback = case["expect"].get("traceback", False)
+    json_check = sub == "check" and not traceback and not case["expect"].keys() & {"stdout_contains", "stdout_absent"}
     if json_check:
         command.append("--json")
 
+    cli_env = {k: v for k, v in env.items() if k not in FEATURE_ENV} | case.get("env", {})
+
     def invoke():
-        result = subprocess.run([cli, *command], cwd=repo, env=env, text=True, capture_output=True, timeout=60)
+        originals = {}
+        try:
+            for name, mode in case.get("modes", {}).items():
+                path = local(repo, name)
+                if path.is_symlink():
+                    raise ValueError(f"cannot chmod fixture symlink: {name}")
+                originals[path] = path.stat().st_mode & 0o777
+                path.chmod(int(mode, 8))
+            result = subprocess.run([cli, *command], cwd=repo, env=cli_env, text=True, capture_output=True, timeout=60)
+        finally:
+            for path, mode in reversed(originals.items()):
+                path.chmod(mode)
         if len(result.stdout.encode()) + len(result.stderr.encode()) > 1_000_000:
             raise ValueError("CLI output exceeded 1 MB")
-        if "Traceback (most recent call last)" in result.stderr + result.stdout:
+        if traceback and "Traceback (most recent call last)" not in result.stderr:
+            raise ValueError("expected a CLI traceback on stderr")
+        if not traceback and "Traceback (most recent call last)" in result.stderr + result.stdout:
             raise ValueError("CLI traceback: " + result.stderr[-1000:])
         return result
 
     outputs = tmp if sub == "agents" and "--global" in command else repo
-    before = snapshot(outputs) if "--check" in command or sub == "sync" else None
+    before = snapshot(outputs) if "--check" in command or sub in {"sync", "export"} else None
     result = invoke()
     if before is not None and ("--check" in command or result.returncode) and before != snapshot(outputs):
         raise ValueError("read-only or failed command changed files")
@@ -209,12 +226,15 @@ def execute(case, source, tmp, cli):
         installed = snapshot(outputs)
         if (again := invoke()).returncode or installed != snapshot(outputs):
             raise ValueError(f"second install failed or changed files: {again.stderr}")
-    index = sub == "index" and "--cedar" not in command
     obj = {"stdout": result.stdout, "stderr": result.stderr}
+    file_issues = check_files(outputs, case["expect"], rev)
+    if traceback:
+        return result, [], obj, file_issues
+    index = sub == "index" and "--cedar" not in command
     if json_check or index or (sub == "index" and result.stdout.strip()):
         obj = json.loads(result.stdout)
     diagnostics = obj if json_check else obj["diagnostics"] if index else parse_stderr(result.stderr, sub)
-    return result, diagnostics, obj, check_files(outputs, case["expect"], rev)
+    return result, diagnostics, obj, file_issues
 
 
 def subset_diff(want, got, path="$", exact=False):
@@ -309,6 +329,14 @@ def validate_case(name, case, parser):
     need(case.get("base") in BASES, f"base must be one of {sorted(BASES)}")
     need(isinstance(case.get("description"), str) and len(case["description"].splitlines()) == 1, "description must be one line")
     need(not (bad := set(case.get("layers", [])) - LAYERS), f"unknown layers {sorted(bad)}")
+    env = case.get("env", {})
+    need(isinstance(env, dict) and all(isinstance(k, str) and isinstance(v, str) and "\0" not in v
+                                      for k, v in env.items()),
+         "env must map environment variable names to strings")
+    need(not (unsupported := env.keys() - FEATURE_ENV), f"unsupported env keys: {sorted(unsupported)}")
+    modes = case.get("modes", {})
+    need(isinstance(modes, dict) and all(isinstance(name, str) and isinstance(mode, str)
+         and re.fullmatch(r"[0-7]{3}", mode) for name, mode in modes.items()), "modes must map paths to quoted octal modes")
     if "branches" in case:
         branches = case["branches"]
         need(not case.get("unborn"), "branches cannot be used with unborn")
@@ -321,6 +349,9 @@ def validate_case(name, case, parser):
     need(isinstance(expect, dict) and not (expect.keys() - EXPECT_KEYS), "invalid expect keys")
     need(type(expect.get("exit")) is int and expect["exit"] in (0, 1, 2), "expect.exit must be 0, 1 or 2")
     need(isinstance(expect.get("diagnostics"), list), "expect.diagnostics must be a list")
+    need(type(expect.get("traceback", False)) is bool, "expect.traceback must be a boolean")
+    if expect.get("traceback"):
+        need(expect["exit"] != 0 and not expect["diagnostics"], "expect.traceback needs a failing exit and no diagnostics")
     for d in expect["diagnostics"]:
         need(isinstance(d, dict) and not (d.keys() - DIAG_KEYS) and "code" in d and "path" in d,
              f"invalid diagnostic expectation {d!r}")
@@ -357,6 +388,9 @@ def main():
             layers.update(case.get("layers", []))
         if (not args.k or args.k in name) and (not args.area or args.area == name.split("/")[0]) and (
             not args.code or args.code in codes) and (not args.actual or args.actual in (name, path.parent.name)):
+            if case.get("modes") and os.geteuid() == 0:
+                print(f"{name}: skipped (mode restrictions require a non-root user)")
+                continue
             cases[name] = (case, path.parent)
     if not cases or (args.actual and len(cases) != 1):
         parser.error("select an existing case (a unique case for --actual)")

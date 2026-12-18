@@ -1,0 +1,39 @@
+description: A group slug needs a letter or digit, and repeated inner hyphens are allowed.
+base: minimal
+command: index
+files:
+  org/catalog-info.yaml: |
+    kind: Group
+    metadata: {namespace: default, name: "_"}
+    spec: {type: team, children: []}
+    ---
+    kind: Group
+    metadata: {namespace: default, name: "___"}
+    spec: {type: team, children: []}
+    ---
+    kind: Group
+    metadata: {namespace: default, name: "_-_"}
+    spec: {type: team, children: []}
+    ---
+    kind: Group
+    metadata: {namespace: default, name: data--platform}
+    spec: {type: team, children: []}
+    ---
+    kind: User
+    metadata: {namespace: default, name: jane-doe}
+    spec:
+      memberOf: ["group:default/_", "group:default/___", "group:default/_-_", "group:default/data--platform"]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-REF-001, path: org/catalog-info.yaml, contains: "group:default/_"}
+    - {code: SL-REF-001, path: org/catalog-info.yaml, contains: "group:default/___"}
+    - {code: SL-REF-001, path: org/catalog-info.yaml, contains: "group:default/_-_"}
+    - {code: SL-REF-002, path: org/catalog-info.yaml, field: "doc[5].spec.memberOf[0]"}
+    - {code: SL-REF-002, path: org/catalog-info.yaml, field: "doc[5].spec.memberOf[1]"}
+    - {code: SL-REF-002, path: org/catalog-info.yaml, field: "doc[5].spec.memberOf[2]"}
+  json_subset:
+    definitions:
+      group:default/data--platform:
+        definitions: [org/catalog-info.yaml]
+        referenced_by: ["org/catalog-info.yaml:doc[5].spec.memberOf[3]"]

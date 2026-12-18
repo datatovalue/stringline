@@ -1,0 +1,15 @@
+description: A hyphenated team can own declarations through its GitHub slug.
+base: minimal
+files:
+  CODEOWNERS: "/org/ @acme/data-platform"
+  org/catalog-info.yaml: |
+    kind: Group
+    metadata: {namespace: default, name: data-platform}
+    spec: {type: team, children: []}
+    ---
+    kind: Domain
+    metadata: {namespace: shop, name: shop}
+    spec: {owner: group:default/data-platform}
+expect:
+  exit: 0
+  diagnostics: []
