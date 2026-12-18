@@ -1,0 +1,27 @@
+description: Committing the removal as the first step of a downgrade still requires review against the assessed parent.
+base: minimal
+commit: true
+command: check --base HEAD^
+history:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: customer_id
+            customProperties: [{property: personalData, value: direct}]
+files:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: customer_id
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-011, path: contracts/shop/customers.odcs.yaml, field: 'schema[0].properties[0]', contains: removed personalData}

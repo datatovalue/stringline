@@ -4,6 +4,8 @@
 
 - `stringline check` reports each change accepted by the
   `schema-change-reviewed` label as a note in text and JSON output.
+- Removing an assessed column's personal-data label requires
+  `schema-change-reviewed` (`SL-EVO-011`).
 
 ## 0.1.0
 

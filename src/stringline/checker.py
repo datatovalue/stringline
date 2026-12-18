@@ -374,7 +374,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
     sink_off = False
 
     def report(code, file, message, path=None, severity="error", off=None):
-        if reviewed and code in {"SL-EVO-002", "SL-EVO-007", "SL-EVO-008", "SL-EVO-009", "SL-EVO-010"}:
+        if reviewed and code in {"SL-EVO-002", "SL-EVO-007", "SL-EVO-008", "SL-EVO-009", "SL-EVO-010", "SL-EVO-011"}:
             severity, message = "note", f"{message}; accepted by schema-change-reviewed"
         elif severity == "error" and code != "SL-SYNC-002" and (sink_off if off is None else off):
             severity, message = "warning", f"{message} (a warning while the sink is off, enabled: false)"
@@ -898,6 +898,9 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                     before = previous.get(field["name"])
                     if lowered(before, personal):
                         report("SL-EVO-010", path, f"lowered personalData ({before} -> {personal}) requires "
+                               "schema-change-reviewed", at)
+                    elif before in LABELS and personal == UNASSESSED and not column_labels(field):
+                        report("SL-EVO-011", path, f"removed personalData ({before}), which requires "
                                "schema-change-reviewed", at)
                     columns.append((field["name"], personal))
                     if match in matched:
