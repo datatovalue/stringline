@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+- Start the 0.2.0 release series.
+
 ## 0.1.0
 
 The first public release.
