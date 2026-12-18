@@ -1,0 +1,32 @@
+description: Property IDs take priority when repeated logical names exchange physical names.
+base: minimal
+history:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - {id: legacy, name: id, physicalName: legacy_id}
+          - id: current
+            name: id
+            physicalName: current_id
+            customProperties: [{property: personalData, value: direct}]
+files:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - {id: legacy, name: id, physicalName: current_id}
+          - id: current
+            name: id
+            physicalName: legacy_id
+            customProperties: [{property: personalData, value: none}]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-010, path: contracts/shop/customers.odcs.yaml, field: 'schema[0].properties[1]', contains: lowered personalData}

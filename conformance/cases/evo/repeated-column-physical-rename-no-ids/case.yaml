@@ -1,0 +1,41 @@
+description: A renamed column without an ID is compared to the strongest unmatched assessment.
+base: minimal
+history:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: id
+            physicalName: legacy_id
+            customProperties: [{property: personalData, value: none}]
+          - name: id
+            physicalName: current_id
+            customProperties: [{property: personalData, value: direct}]
+          - name: id
+            physicalName: archive_id
+            customProperties: [{property: personalData, value: indirect}]
+files:
+  contracts/shop/customers.odcs.yaml: |
+    id: dataset:shop/customers
+    domain: shop
+    name: customers
+    schema:
+      - name: customers
+        properties:
+          - name: id
+            physicalName: new_id
+            customProperties: [{property: personalData, value: none}]
+          - name: id
+            physicalName: renamed_archive_id
+            customProperties: [{property: personalData, value: indirect}]
+          - name: id
+            physicalName: legacy_id
+            customProperties: [{property: personalData, value: none}]
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-EVO-010, path: contracts/shop/customers.odcs.yaml, field: 'schema[0].properties[0]', contains: (direct -> none)}
+    - {code: SL-EVO-010, path: contracts/shop/customers.odcs.yaml, field: 'schema[0].properties[1]', contains: (direct -> indirect)}

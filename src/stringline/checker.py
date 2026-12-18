@@ -1,5 +1,5 @@
 """Validate an estate's declarations and build their reverse index."""
-from collections import Counter, defaultdict
+from collections import defaultdict
 import contextlib
 import fnmatch
 import json
@@ -858,8 +858,43 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             except (KeyError, AttributeError, TypeError):
                 values = []
             assessment = values[0][1] if len(values) == 1 and values[0][1] in LABELS else UNASSESSED
-            labels[name].append((field.get("physicalName", name), assessment))
+            labels[name].append((field.get("id"), field.get("physicalName", name), assessment))
         return labels
+
+    def unique_column_keys(columns, position):
+        indexes = defaultdict(list)
+        for index, column in columns.items():
+            key = column[position]
+            if isinstance(key, str) and key:
+                indexes[key].append(index)
+        return {key: group[0] for key, group in indexes.items() if len(group) == 1}
+
+    def prior_assessments(fields, previous):
+        current = defaultdict(dict)
+        for index, field in enumerate(fields):
+            if isinstance(field, dict) and isinstance(name := field.get("name"), str):
+                current[name][index] = (field.get("id"), field.get("physicalName", name))
+
+        assessments = {}
+        for name, new_columns in current.items():
+            old_columns = previous.get(name)
+            if not old_columns:
+                continue
+            if len(old_columns) == len(new_columns) == 1:
+                assessments[next(iter(new_columns))] = old_columns[0][2]
+                continue
+            unmatched = dict(enumerate(old_columns))
+            # Match the entire group by property ID before trying physical names.
+            for position in (0, 1):
+                old_keys = unique_column_keys(unmatched, position)
+                for key, index in unique_column_keys(new_columns, position).items():
+                    if key in old_keys:
+                        assessments[index] = unmatched.pop(old_keys[key])[2]
+                        new_columns.pop(index)
+            strongest = max((value for _, _, value in unmatched.values() if value in LABELS),
+                            key=LABELS.index, default=UNASSESSED)
+            assessments.update(dict.fromkeys(new_columns, strongest))
+        return assessments
 
     def label(path, field, at):
         """The personalData label of the ODCS property field at at, or unassessed. The properties declared inside it,
@@ -890,8 +925,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                 table, columns, matched, unnamed = as_mapping(tables[0], "schema[0]"), [], {}, False
                 previous = base_column_labels(path) if str(path) in contract_history else {}
                 fields = table.get("properties", [])
-                name_counts = Counter(field.get("name") for field in fields
-                                      if isinstance(field, dict) and isinstance(field.get("name"), str))
+                assessments = prior_assessments(fields, previous) if previous else {}
                 for j, field in enumerate(fields):
                     at = f"schema[0].properties[{j}]"
                     personal = label(path, field, at)
@@ -900,10 +934,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                     if not (named(path, f"{at}.name", field["name"]) and named(path, f"{at}.physicalName", match)):
                         unnamed = True
                         continue
-                    old_columns = previous.get(field["name"], ())
-                    if name_counts[field["name"]] > 1 or len(old_columns) > 1:
-                        old_columns = [column for column in old_columns if column[0] == match]
-                    before = old_columns[0][1] if len(old_columns) == 1 else UNASSESSED
+                    before = assessments.get(j, UNASSESSED)
                     if lowered(before, personal):
                         report("SL-EVO-010", path, f"lowered personalData ({before} -> {personal}) requires "
                                "schema-change-reviewed", at)
