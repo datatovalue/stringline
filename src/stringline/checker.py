@@ -262,10 +262,9 @@ def visible(pattern):
     return sorted(path for path in Path().glob(pattern) if not hidden(path))
 
 
-def visible_layer_files(layer):
-    """Include files through internal directory links without following a cycle or leaving the estate."""
-    root = Path.cwd()
-    if not Path(os.path.realpath(layer)).is_relative_to(root):
+def visible_layer_files(layer, repository):
+    """Include files through directory links without following a cycle or leaving the repository."""
+    if not Path(os.path.realpath(layer)).is_relative_to(repository):
         return []
     files = []
     for folder, dirs, names in os.walk(layer, followlinks=True):
@@ -275,7 +274,7 @@ def visible_layer_files(layer):
             path = parent / name
             if path.is_symlink():
                 target = Path(os.path.realpath(path))
-                if not target.is_relative_to(root) or any(target == Path(os.path.realpath(p)) for p in path.parents):
+                if not target.is_relative_to(repository) or any(target == Path(os.path.realpath(p)) for p in path.parents):
                     dirs.remove(name)
         files.extend(path for name in names if not name.startswith(".") and (path := parent / name).is_file())
     return sorted(files)
@@ -385,7 +384,7 @@ def reaches(pattern, here):
     # Normalize for scope only. The rule is still validated as written.
     if unnormalized(pattern):
         pattern = posixpath.normpath(f"/{pattern.lstrip('/')}")
-    for part, name in zip(pattern.strip("/").split("/"), [name for name in here.split("/") if name]):
+    for part, name in zip(filter(None, pattern.split("/")), filter(None, here.split("/"))):
         if part == "**" or "[" in part or "\\" in part:
             return True
         if not fnmatch.fnmatchcase(name, part):
@@ -487,14 +486,22 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
     if "estate" in settings:
         return [Diagnostic("SL-LINK-001", "this repository links to an estate (estate:) and declares nothing",
                            "stringline.yaml")], {}, None, None
+    if prefix is None:
+        try:
+            # The estate's directory in its repository, as data/; "" at its root or outside Git.
+            prefix = git("rev-parse", "--show-prefix").strip()
+        except (OSError, subprocess.CalledProcessError):
+            prefix = ""
+    up = "../" * prefix.count("/")
+    root = Path.cwd()
+    repository = Path(os.path.realpath(root / up))
     org = settings.get("org")
     # init writes org: "", which must be set before the first file in any layer.
-    layer_files = [path for layer in LAYERS for path in visible_layer_files(layer)]
-    root = Path.cwd()
+    layer_files = [path for layer in LAYERS for path in visible_layer_files(layer, repository)]
     # Sinks already reject every link, so their targets cannot serve as estate declarations.
     link_targets = {path: relative for path in layer_files
-                    if path.parts[0] != "sinks" and (target := Path(os.path.realpath(path))).is_relative_to(root)
-                    and (relative := target.relative_to(root)) != path}
+                    if path.parts[0] != "sinks" and (target := Path(os.path.realpath(path))).is_relative_to(repository)
+                    and (relative := Path(os.path.relpath(target, root))) != path}
     if (org == "" and layer_files) or (org != "" and not (isinstance(org, str) and len(org) <= 39 and re.fullmatch(HANDLE, org))):
         return [Diagnostic("SL-MAN-003", f"org must be the GitHub organization handle, lowercase, matching {HANDLE} "
                            f"and at most 39 characters, e.g. org: acme (got {org!r})", "stringline.yaml")], {}, None, None
@@ -625,14 +632,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
         report("SL-MAN-010", "stringline.yaml", "property_names must be snake or any")
         property_names = "snake"
     require(settings.get("external") == {}, "SL-MAN-005", "stringline.yaml", "keep external: {}; an estate cannot reference another estate")
-    if prefix is None:
-        try:
-            # The estate's directory in its repository, as data/; "" at its root or outside Git.
-            prefix = git("rev-parse", "--show-prefix").strip()
-        except (OSError, subprocess.CalledProcessError):
-            prefix = ""
     # Only the repository's first CODEOWNERS file governs review. A nested estate's fallback is for catalog comparison.
-    up = "../" * prefix.count("/")
     repository_owners = next((path for name in OWNER_FILES if (path := Path(f"{up}{name}")).is_file()), None)
     local_owners = Path("CODEOWNERS")
     owners_file = repository_owners or (local_owners if local_owners.is_file() else None)
@@ -643,15 +643,14 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
     root_workflow = Path(f"{up}{WORKFLOW}")
     if prefix and root_workflow.is_file():
         controls[root_workflow] = f"/{WORKFLOW}"
-    declarations = {path: f"/{anchor}{path}" for path in [*layer_files, *link_targets.values()]}
+    declarations = {path: posixpath.normpath(f"/{prefix}{path.as_posix()}") for path in [*layer_files, *link_targets.values()]}
     coverage = declarations | controls
-    repository = Path(os.path.realpath(root / up))
     links = symlink_entries((root / path for path in coverage), repository)
     control_targets = {Path(os.path.realpath(root / path)) for path in controls}
     for path in sorted(links | control_targets):
         if path.is_relative_to(repository):
             coverage.setdefault(Path(os.path.relpath(path, root)), f"/{path.relative_to(repository).as_posix()}")
-    root_controls = [name for path, name in coverage.items() if path.parts[0] == ".."]
+    outside_estate = [name for path, name in coverage.items() if path.parts[0] == ".."]
     rules = []
     if owners_file:
         with reading(owners_file.as_posix()):
@@ -659,9 +658,9 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                 rules = [re.split(r"\s+#", line.strip(), maxsplit=1)[0].split()
                          for line in (read_owners or read)(owners_file).splitlines()
                          if line.strip() and not line.lstrip().startswith("#")]
-                # Keep rules that could reach the estate or its repository-level controls.
+                # Keep rules that could reach the estate or a covered path elsewhere in the repository.
                 rules = [rule for rule in rules if not rule[0].startswith("/") or reaches(rule[0], f"/{anchor}")
-                         or any(reaches(rule[0], name) for name in root_controls)]
+                         or any(reaches(rule[0], name) for name in outside_estate)]
     for pattern, *_ in rules:
         require(pattern == "*" or (re.fullmatch(r"/[a-zA-Z0-9._/-]+", pattern) and not unnormalized(pattern)),
                 "SL-OWN-001", owners_file.as_posix(), f"unsupported pattern {pattern}")
