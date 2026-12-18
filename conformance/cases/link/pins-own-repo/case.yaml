@@ -1,0 +1,39 @@
+description: A same-repository estate pin warns without failing a valid linked check.
+base: empty
+origin: git@github.com:Acme/App.git
+files:
+  stringline.yaml: |
+    stringline: "0.2"
+    estate:
+      repo: acme/app
+      rev: "1111111111111111111111111111111111111111"
+      path: data
+    uses: [{dataset: dataset:commerce/orders}]
+  stringline.lock.json: |
+    {
+      "external": {
+        "estate": {
+          "committed": "2026-01-01T00:00:00+00:00",
+          "definitions": {
+            "dataset:commerce/orders": {
+              "address": [],
+              "columns": {},
+              "file": "contracts/commerce/orders.odcs.yaml",
+              "owner": "group:default/commerce",
+              "status": "active"
+            }
+          },
+          "org": "acme",
+          "path": "data",
+          "repo": "acme/app",
+          "rev": "1111111111111111111111111111111111111111",
+          "sinks": [],
+          "stringline": "0.2"
+        }
+      },
+      "format": 2
+    }
+expect:
+  exit: 0
+  diagnostics:
+    - {code: SL-LINK-003, path: stringline.yaml, field: estate, severity: warning}

@@ -4224,6 +4224,93 @@ class Estate(unittest.TestCase):
             self.assertIn(f"unsupported pattern {rule.split()[0]}", result.stderr, rule)
 
 
+class Federation(unittest.TestCase):
+    @unittest.skipUnless(hasattr(os, "chflags") and hasattr(stat, "UF_IMMUTABLE"), "requires file flags")
+    def test_export_leaves_the_entire_destination_when_an_obsolete_file_is_immutable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            destination = root / "out"
+            events = destination / federation.EVENTS
+            obsolete = events / "obsolete/old.json"
+            schema = events / "commerce/order.placed.v1.schema.json"
+            for path, data in ((obsolete, "keep\n"), (schema, "{}\n"), (destination / ".keep", "hidden\n")):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(data)
+            try:
+                os.chflags(obsolete, stat.UF_IMMUTABLE)
+            except OSError as error:
+                if error.errno in {errno.ENOSYS, errno.ENOTSUP}:
+                    self.skipTest("fixture filesystem does not support immutable flags")
+                raise
+            try:
+                before = snapshot(destination)
+                result = cli("export", "--root", str(EXAMPLE), "--to", "out", cwd=root)
+                self.assertEqual(snapshot(destination), before)
+                self.assertTrue(obsolete.stat().st_flags & stat.UF_IMMUTABLE)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("SL-LOCK-007 out/stringline/events/obsolete/old.json: cannot be removed", result.stderr)
+            finally:
+                for path in destination.rglob("old.json"):
+                    os.chflags(path, 0)
+
+    def test_remote_identity_compares_repository_paths_across_transports(self):
+        identity = federation.remote_identity
+        with tempfile.TemporaryDirectory() as tmp:
+            local = Path(tmp) / "repo name.git"
+            self.assertEqual(identity(str(local)), identity(local.as_uri()))
+        https = "https://git.example/Team/App"
+        self.assertEqual(identity(https), identity("git@git.example:Team/App.git"))
+        self.assertEqual(identity(https), identity("ssh://git@git.example:22/Team/App.git"))
+        self.assertEqual(identity(https), identity("https://git.example:443/Team/App.git"))
+        self.assertNotEqual(identity(https), identity("git@git.example:team/App.git"))
+        self.assertNotEqual(identity(https), identity("ssh://git@git.example:2222/Team/App.git"))
+        self.assertEqual(identity("https://github.com/acme/app"), identity("git@github.com:Acme/App.git"))
+
+    def test_export_restores_the_original_tree_if_the_publish_rename_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            events = root / federation.EVENTS
+            events.mkdir(parents=True)
+            (events / "obsolete.json").write_text("old\n")
+            before, rename = snapshot(root), os.rename
+            failed = []
+
+            def refuse(source, destination):
+                if Path(source).name == "next" and destination == events:
+                    self.assertFalse(events.exists())
+                    self.assertEqual((Path(source).with_name("previous") / "obsolete.json").read_text(), "old\n")
+                    failed.append(True)
+                    raise PermissionError(errno.EACCES, "Permission denied")
+                return rename(source, destination)
+
+            with mock.patch.object(federation.os, "rename", side_effect=refuse):
+                found = federation.export_events({"definitions": {}}, root, Path("out"), False)
+            self.assertEqual(failed, [True])
+            self.assertEqual([(d.code, d.file) for d in found], [("SL-LOCK-007", "out/stringline/events")])
+            self.assertEqual(snapshot(root), before)
+
+    def test_export_reports_a_backup_cleanup_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            events = root / federation.EVENTS
+            events.mkdir(parents=True)
+            (events / "obsolete.json").write_text("old\n")
+            rmtree = shutil.rmtree
+
+            def refuse(path, *args, **kwargs):
+                if Path(path).name.startswith(".stringline-export-"):
+                    self.assertEqual((Path(path) / "previous/obsolete.json").read_text(), "old\n")
+                    if not kwargs.get("ignore_errors"):
+                        raise PermissionError(errno.EACCES, "Permission denied")
+                    return
+                return rmtree(path, *args, **kwargs)
+
+            with mock.patch.object(federation.shutil, "rmtree", side_effect=refuse):
+                found = federation.export_events({"definitions": {}}, root, Path("out"), False)
+            self.assertEqual([(d.code, d.file) for d in found], [("SL-LOCK-007", "out")])
+            self.assertIn("cannot clean up staging directory", found[0].message)
+
+
 class Link(unittest.TestCase):
     """A repository linked to an estate in a temporary Git repository; sync fetches over file://, never the network."""
 
