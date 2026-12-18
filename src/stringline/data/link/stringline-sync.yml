@@ -1,4 +1,4 @@
-# Fails unless stringline.lock.json and the schema files under stringline/events/ are what
+# Fails unless stringline.lock.json and the synced schema and contract files are what
 # stringline sync writes for the estate that stringline.yaml pins.
 # Copy to .github/workflows/stringline-sync.yml in a linked repository, and list it, stringline.yaml,
 # stringline.lock.json and stringline/ in CODEOWNERS with code-owner review required. Replace main below

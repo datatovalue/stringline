@@ -21,6 +21,9 @@
 - **Producer tests.** Export working-tree event schemas with `stringline export`
   and validate emitted payloads against them. Linked manifests warn when they
   pin their own repository.
+- **Dataset contracts.** Sync copies each used dataset's ODCS file to
+  `stringline/contracts/` and reports version changes. Run `stringline sync`
+  to upgrade a format-2 lock. Working-tree export also writes contracts.
 - Accept hyphenated GitHub team slugs in group IDs and owner references.
 - Report malformed ODCS server entries at their field path. Set
   `STRINGLINE_DEBUG=1` to get tracebacks for unexpected failures.

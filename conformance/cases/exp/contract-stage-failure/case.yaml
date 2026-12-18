@@ -1,0 +1,16 @@
+description: A failure staging contracts preserves both managed trees.
+base: commerce
+command: export --to out
+files:
+  out/stringline/events/commerce/order.placed.v1.schema.json: "original schema"
+  out/stringline/contracts/obsolete/old.yaml: "original contract"
+modes:
+  out/stringline/contracts/obsolete: "555"
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-LOCK-007, path: out/stringline/contracts/obsolete/old.yaml, contains: cannot be removed}
+  files:
+    out/stringline/events/commerce/order.placed.v1.schema.json: "original schema"
+    out/stringline/contracts/obsolete/old.yaml: "original contract"
+    out/stringline/contracts/commerce/orders.odcs.yaml: null
