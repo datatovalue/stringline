@@ -1,0 +1,18 @@
+description: A property added to a closed object where a patternProperties pattern admitted its name passes with the review label.
+base: commerce
+reviewed: true
+history:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: base.schema.yaml
+files:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: order.placed.v1.schema.yaml
+expect:
+  exit: 0
+  diagnostics:
+  - code: SL-EVO-002
+    severity: note
+    path: events/commerce/order.placed.v1.schema.yaml
+    contains: >-
+      property promo_id added to a closed object whose patternProperties admitted it requires schema-change-reviewed;
+      accepted by schema-change-reviewed

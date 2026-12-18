@@ -250,6 +250,15 @@ def enum_key(value):
     return value
 
 
+def ordered(keys):
+    """keys sorted. YAML reads an unquoted key such as on or 1 as another type, which SL-EVT-007 reports; where such
+    keys do not compare with the others, strings come first, then the rest by their text."""
+    try:
+        return sorted(keys)
+    except TypeError:
+        return sorted(keys, key=lambda key: (not isinstance(key, str), str(key)))
+
+
 @dataclass(frozen=True)
 class SchemaChange:
     """A diagnostic with unescaped pointer segments and the names or keywords quoted in its message."""
@@ -264,25 +273,33 @@ class SchemaChange:
         return "".join(f"/{escaped(part)}" for part in self.segments) or None
 
 
-def compatibility(old, new, at=()):
-    """Yield changes that break payloads valid under old or need review for consumer-visible loosening."""
+def compatibility(old, new, at=(), *, loosening=True):
+    """Yield changes that break payloads valid under old or need review.
+
+    loosening=False leaves out changes that only accept more or lower x-personal-data and keeps those that may
+    reject a value.
+    """
     def change(message, *names, review=False):
         if review:
             message += " requires schema-change-reviewed"
-        return SchemaChange(at, message, review, names)
+        return SchemaChange(at, message, review, tuple(map(str, names)))
+
+    def review(message, *names):
+        if loosening:
+            yield change(message, *names, review=True)
 
     before = old.get("x-personal-data", "none") if isinstance(old, dict) else "none"
     after = new.get("x-personal-data", "none") if isinstance(new, dict) else "none"
     if lowered(before, after):
-        yield change(f"lowered x-personal-data ({before} -> {after})", "x-personal-data", review=True)
+        yield from review(f"lowered x-personal-data ({before} -> {after})", "x-personal-data")
 
     if old is False:
         if new is not False:
-            yield change("loosened from false", review=True)
+            yield from review("loosened from false")
         return
     if new is True:
         if old is not True and any(not annotation(key) for key in old):
-            yield change("loosened to true", review=True)
+            yield from review("loosened to true")
         return
     if new is False:
         yield change("tightened to false")
@@ -297,9 +314,9 @@ def compatibility(old, new, at=()):
         if before is None or not types[0] <= admitted:
             yield change("changed or narrowed type", "type")
         elif types[0] != types[1]:
-            yield change(f"widened type ({json.dumps(before)} -> {json.dumps(after)})", "type", review=True)
+            yield from review(f"widened type ({json.dumps(before)} -> {json.dumps(after)})", "type")
     elif after is None and before is not None:
-        yield change("removed type", "type", review=True)
+        yield from review("removed type", "type")
     prior, current = old.get("properties", {}), new.get("properties", {})
     required = sorted(set(new.get("required", [])) - set(old.get("required", [])))
     if required:
@@ -307,16 +324,16 @@ def compatibility(old, new, at=()):
     # A removed property is reported as such below.
     optional = sorted(set(old.get("required", [])) - set(new.get("required", [])) - (prior.keys() - current.keys()))
     if optional:
-        yield change(f"no longer required: {', '.join(optional)}", *optional, review=True)
+        yield from review(f"no longer required: {', '.join(optional)}", *optional)
     before, after = old.get("enum"), new.get("enum")
     if after is not None:
         a, b = [{enum_key(v) for v in values or []} for values in (before, after)]
         if before is None or a - b:
             yield change("removed enum values or introduced enum", "enum")
-        if before is not None and b - a:
+        if before is not None and b - a and loosening:
             yield SchemaChange(at, "added enum values require schema-change-reviewed", True, ("enum",))
     elif before is not None:
-        yield change("removed enum", "enum", review=True)
+        yield from review("removed enum", "enum")
     for key in MINIMUMS + MAXIMUMS:
         # A bound in neither schema changes only with contains, which is compared below.
         if key not in old and key not in new:
@@ -325,30 +342,51 @@ def compatibility(old, new, at=()):
         if (key in MINIMUMS and after > before) or (key in MAXIMUMS and after < before):
             yield change(f"tightened {key} ({before} -> {after})", key)
         elif after != before:
-            yield change(f"removed {key}" if key not in new else f"loosened {key} ({before} -> {after})", key, review=True)
-    for name in sorted(prior.keys() - current.keys()):
+            yield from review(f"removed {key}" if key not in new else f"loosened {key} ({before} -> {after})", key)
+    for name in ordered(prior.keys() - current.keys()):
         yield change(f"removed property {name}", name)
-    if old.get("additionalProperties", True) is not False:
-        for name in sorted(current.keys() - prior.keys()):
+    for name in ordered(current.keys() - prior.keys()):
+        if old.get("additionalProperties", True) is not False:
             yield change(f"property {name} added to an open object", name, review=True)
-    for name in sorted(prior.keys() & current.keys()):
-        yield from compatibility(prior[name], current[name], (*at, "properties", name))
+        elif pattern_rejects(old, new, name):
+            # No pattern is quoted: a sink diagnostic may print no text but a plain name.
+            yield change(f"property {name} added to a closed object whose patternProperties admitted it",
+                         name, "patternProperties", review=True)
+    for name in ordered(prior.keys() & current.keys()):
+        yield from compatibility(prior[name], current[name], (*at, "properties", str(name)), loosening=loosening)
     for key in ("items", "additionalProperties"):
         if key in old and key not in new and narrows(key, new):
             yield change(f"removed {key}; compatibility is not established", key)
         elif key in old or key in new:
-            yield from compatibility(old.get(key, True), new.get(key, True), (*at, key))
+            yield from compatibility(old.get(key, True), new.get(key, True), (*at, key), loosening=loosening)
     checked = set(MINIMUMS + MAXIMUMS) | {"type", "required", "enum", "properties", "items", "additionalProperties"}
-    for keyword in sorted((old.keys() | new.keys()) - checked - ANNOTATIONS):
-        if keyword.startswith("x-"):
+    for keyword in ordered((old.keys() | new.keys()) - checked - ANNOTATIONS):
+        if str(keyword).startswith("x-"):
             continue
         if keyword not in new and not narrows(keyword, new):
             # format, pattern, const and the other assertions only accept more once removed.
-            yield change(f"removed {keyword}", keyword, review=True)
+            yield from review(f"removed {keyword}", keyword)
         elif keyword not in new:
             yield change(f"removed {keyword}; compatibility is not established", keyword)
         elif keyword not in old or not same(old[keyword], new[keyword]):
             yield change(f"changed {keyword}; compatibility is not established", keyword)
+
+
+def pattern_rejects(old, new, name):
+    """Whether the property name that new adds to old, a closed object, may reject a value of the key that old's
+    patternProperties admitted. They match keys as jsonschema does, so only a string. No payload held the key where no
+    pattern matched or one was false. Each pattern that matched applied, so one from which compatibility() finds no
+    change suffices. Where new keeps every such pattern as it was, they still apply beside the property: a change that
+    only accepts more, or lowers x-personal-data, takes nothing away there."""
+    matched = {pattern: admitted for pattern, admitted in old.get("patternProperties", {}).items()
+               if isinstance(name, str) and re.search(pattern, name)}
+    now = new.get("patternProperties", {})
+    kept = all(pattern in now and same(now[pattern], admitted) for pattern, admitted in matched.items())
+    for admitted in matched.values():
+        changes = list(compatibility(admitted, new["properties"][name], loosening=not kept))
+        if admitted is False or not changes:
+            return False
+    return bool(matched)
 
 
 def bound(schema, key):
