@@ -719,6 +719,16 @@ class Estate(unittest.TestCase):
                                   {(d["code"], d["file"]) for d in expected})
                     self.assertEqual(expected, json.loads(full.stdout))
 
+    def test_review_semantic_diagnostic_offsets_match_for_crlf(self):
+        self.example()
+        path = self.estate / "semantic/billing.ossie.yaml"
+        path.write_bytes(b"name: billing\r\nvalue: \x01\n")
+        plain = self.check("--json")
+        full = cli("check", "--full", "--json", str(self.estate), cwd=self.tmp,
+                   env={"VACUUM": "true", "OSSIE": "true", "CEDAR": "true"})
+        self.assertEqual(full.returncode, 1)
+        self.assertEqual(json.loads(plain.stdout), json.loads(full.stdout))
+
     def test_review_validator_overrides(self):
         self.example()
         with (self.estate / "CODEOWNERS").open("a") as owners:

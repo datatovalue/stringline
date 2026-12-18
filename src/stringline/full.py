@@ -97,7 +97,9 @@ def semantic_reader(documents):
             if not resolved.is_relative_to(Path.cwd()):
                 raise Invalid("resolves outside the estate", str(path), "SL-READ-004")
             documents[path.name] = read_file(resolved)
-        return documents[path.name].decode()
+        # Match from_disk's text decoding and universal newlines for the core.
+        with io.TextIOWrapper(io.BytesIO(documents[path.name])) as text:
+            return text.read()
 
     return read
 

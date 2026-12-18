@@ -406,7 +406,7 @@ def run(argv):
         # invalid mapping, keeping independent models and namespaces available.
         for diagnostic in diagnostics:
             path = Path(diagnostic.file or "")
-            if path.parent == Path("semantic") and (diagnostic.code.startswith("SL-READ-")
+            if path.parent == Path("semantic") and (diagnostic.code.split("-")[1] == "READ"
                     or diagnostic.code == "SL-SEM-002"
                     or path.name.endswith(".mapping.yaml") and diagnostic.code == "SL-ONT-006"):
                 documents.pop(path.name, None)
