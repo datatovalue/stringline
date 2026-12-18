@@ -7,7 +7,7 @@ retired or a listed column is gone.
 
 ```yaml
 # stringline.yaml in the code repository
-stringline: "0.1"
+stringline: "0.2"
 estate: acme/data-estate@4f1c0c7e9a3b5d2f8e6c1a0b7d9e3f5a2c4b6d8e
 component: component:shop/checkout
 uses:
@@ -61,11 +61,10 @@ uses:
    pinned commit, such as a personal-data label that is not `none`,
    `indirect` or `direct`. Fix the estate, pin the new commit and sync again.
 
-4. Copy the two workflows into `.github/workflows/`:
+4. Install the two workflows in `.github/workflows/` and review the diff.
 
    ```sh
-   mkdir -p .github/workflows
-   cp "$(stringline data-dir)"/link/stringline-*.yml .github/workflows/
+   stringline init --update
    ```
 
    `stringline-check.yml` runs `stringline check` on every pull request. It
