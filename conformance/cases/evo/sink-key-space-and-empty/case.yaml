@@ -1,0 +1,44 @@
+description: A space and an empty key hide only the payload schema changes involving those keys.
+base: commerce
+history:
+  sinks/schemas/crm.order.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    additionalProperties: false
+    required: [external_id, contact_id, currency, amount, closed_at]
+    properties:
+      external_id: {type: string, minLength: 1}
+      contact_id: {type: string, minLength: 1}
+      currency: {type: string, pattern: '^[A-Z]{3}$'}
+      amount: {type: number, minimum: 0}
+      closed_at: {type: string, format: date-time}
+      ' ': {type: string}
+      '': {type: string}
+files:
+  sinks/schemas/crm.order.schema.yaml: |
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    additionalProperties: false
+    required: [external_id, contact_id, currency, amount, closed_at]
+    properties:
+      external_id: {type: string, minLength: 1}
+      contact_id: {type: string, minLength: 1}
+      currency: {type: string}
+      amount: {type: number, minimum: -1}
+      closed_at: {type: string, format: date-time}
+      ' ': {type: integer}
+      '': {type: string}
+expect:
+  exit: 1
+  diagnostics:
+    - code: SL-EVO-007
+      path: sinks/schemas/crm.order.schema.yaml
+      field: /properties/amount
+      contains: loosened minimum (0 -> -1); a payload schema change requires schema-change-reviewed
+    - code: SL-EVO-007
+      path: sinks/schemas/crm.order.schema.yaml
+      field: /properties/currency
+      contains: removed pattern; a payload schema change requires schema-change-reviewed
+    - code: SL-EVO-007
+      path: sinks/schemas/crm.order.schema.yaml
+      contains: changed in more than descriptions and other annotations; a payload schema change requires schema-change-reviewed
