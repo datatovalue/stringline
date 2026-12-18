@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (unreleased)
 
 - **Patterns on closed objects.** A property added to an object with
   `additionalProperties: false` needs the `schema-change-reviewed` label
