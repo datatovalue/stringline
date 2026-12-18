@@ -14,7 +14,7 @@ You need Git, [uv](https://docs.astral.sh/uv/), Make and Node.js (for `npx`).
 ## 1. Create the estate
 
 ```sh
-uv tool install --from git+https://github.com/datatovalue/stringline@v0.1.0 stringline
+uv tool install stringline==0.1.0
 stringline init my-estate
 cd my-estate
 git init

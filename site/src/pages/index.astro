@@ -238,7 +238,7 @@ const description =
           <p class="prose">
             You need Git, <a href="https://docs.astral.sh/uv/">uv</a>, Make and Node.js (for <code>npx</code>).
           </p>
-          <pre tabindex="0"><code>uvx --from git+https://github.com/datatovalue/stringline@{tag} stringline init my-estate
+          <pre tabindex="0"><code>uvx stringline@{tag.slice(1)} init my-estate
 cd my-estate &amp;&amp; git init &amp;&amp; make check</code></pre>
           <p class="prose">
             The <a href="/docs/">quickstart</a> goes on to declare a first event and break it, in about ten minutes.
