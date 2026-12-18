@@ -9,6 +9,8 @@
 - A push to `main` compares with the commit it replaced when that commit
   is available. If the base is `HEAD` and the estate is clean,
   `stringline check` reports `SL-GIT-004`.
+- Sink payload schema diagnostics preserve the detail of changes that do not
+  reference unsafe names, even when other changes in the same schema do.
 - **Patterns on closed objects.** A property added to an object with
   `additionalProperties: false` needs the `schema-change-reviewed` label
   (`SL-EVO-002`) when a `patternProperties` pattern at the merge base matched
