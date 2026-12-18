@@ -10,7 +10,7 @@ files:
       - {event: event:commerce/order.placed, major: 1}
       - {dataset: dataset:commerce/missing}
   stringline.lock.json: |
-    {"format":2,"external":{"estate":{"repo":"acme/estate","rev":"@ESTATE_REV@","path":".","committed":"",
+    {"format":3,"external":{"estate":{"repo":"acme/estate","rev":"@ESTATE_REV@","path":".","committed":"",
       "org":"acme","stringline":"0.1","definitions":{},"sinks":[]}}}
   stringline/events/commerce/order.placed.v1.schema.json: '{"type":"string"}'
   stringline/events/obsolete.json: "pending removal"

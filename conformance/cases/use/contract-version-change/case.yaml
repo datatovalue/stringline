@@ -1,0 +1,22 @@
+description: Moving the pin reports the change in ODCS contract version.
+base: empty
+estate: {}
+command: sync
+files:
+  stringline.yaml: |
+    stringline: "0.2"
+    estate: acme/estate@@ESTATE_REV@
+    uses: [{dataset: dataset:commerce/orders}]
+  stringline.lock.json: |
+    {"format": 3, "external": {"estate": {
+      "repo": "acme/estate", "rev": "1111111111111111111111111111111111111111", "path": ".",
+      "committed": "2026-01-01T00:00:00+00:00", "org": "acme", "stringline": "0.2", "sinks": [],
+      "definitions": {"dataset:commerce/orders": {
+        "file": "contracts/commerce/orders.odcs.yaml", "owner": "group:default/commerce",
+        "version": "0.9.0", "sha256": "82c56a035653ac56781eaa68ec02676efbafd85336c02578d06de41ca3bd5510", "status": "active", "address": [], "columns": {}
+      }}
+    }}}
+expect:
+  exit: 0
+  diagnostics: []
+  stdout_contains: ["dataset:commerce/orders: version 0.9.0 -> 1.0.0"]

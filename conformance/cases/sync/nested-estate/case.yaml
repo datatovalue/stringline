@@ -6,7 +6,7 @@ estate:
     stringline: "0.1"
     org: acme
     external: {}
-  hubs/data/contracts/shop/orders.odcs.yaml: |
+  hubs/data/contracts/shop/orders.odcs.yaml: &contract |
     apiVersion: v3.2.0
     kind: DataContract
     version: 1.0.0
@@ -40,7 +40,9 @@ files:
               },
               "file": "contracts/shop/orders.odcs.yaml",
               "owner": null,
-              "status": "active"
+              "sha256": "bd8fc864fa38c14216703f699cef1f603ad5f80422a34a330156152f66ee7c0b",
+              "status": "active",
+              "version": "1.0.0"
             }
           },
           "org": "acme",
@@ -51,8 +53,9 @@ files:
           "stringline": "0.1"
         }
       },
-      "format": 2
+      "format": 3
     }
+  stringline/contracts/shop/orders.odcs.yaml: *contract
 expect:
   exit: 0
   diagnostics: []

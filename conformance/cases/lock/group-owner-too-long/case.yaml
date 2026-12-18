@@ -12,6 +12,8 @@ files:
         "definitions": {"dataset:commerce/orders": {
           "address": [],
           "columns": {},
+          "version": "1.0.0",
+          "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
           "file": "contracts/commerce/orders.odcs.yaml",
           "owner": "group:default/a-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
           "status": "active"
@@ -23,8 +25,9 @@ files:
         "sinks": [],
         "stringline": "0.2"
       }},
-      "format": 2
+      "format": 3
     }
+  stringline/contracts/commerce/orders.odcs.yaml: '{}'
 expect:
   exit: 2
   diagnostics:

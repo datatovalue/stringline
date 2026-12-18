@@ -116,7 +116,8 @@ stringline sync [--check] [--from estate=CLONE]
 ```
 
 In a linked repository, fetches the pinned estate commit and writes
-`stringline.lock.json` and the schema files under `stringline/events/`. See
+`stringline.lock.json`, the schema files under `stringline/events/` and
+the dataset contracts under `stringline/contracts/`. See
 [Linking a repository](linking.md).
 
 `--check` changes nothing and exits 1 if `sync` would change anything.
@@ -129,18 +130,24 @@ stringline export [--root ESTATE] --to DIR [--check]
 ```
 
 Checks the working estate against `HEAD` and exports every declared event
-major. Uncommitted schema changes are included. `DIR` is relative to the
+major and dataset contract. Uncommitted schema changes are included. `DIR` is relative to the
 directory where you run the command.
 
-The schema files have the same bytes and layout as `sync`, under
-`DIR/stringline/events/`. Export removes extra files in that subtree. If
+Export uses the same layout as `sync`: event schemas under
+`DIR/stringline/events/` and contracts under `DIR/stringline/contracts/`.
+Given the same schema inputs, both commands write the same schema bytes.
+Export copies each contract's working-tree bytes. Sync copies its pinned Git
+blob. If checkout converts line endings, these bytes can differ in a clean
+checkout. An estate that needs identical bytes can set `contracts/** -text`
+in its own `.gitattributes` and verify the result in a fresh checkout.
+Export removes extra files in both subtrees. If
 the estate has errors or a schema cannot be exported, nothing is written.
-`--check` writes nothing and exits 1 with `SL-EXP-001` when a schema file is
+`--check` writes nothing and exits 1 with `SL-EXP-001` when a schema or contract file is
 missing, changed or extra.
-Export stages the complete event tree before publishing it and restores the
-previous tree if publication fails. Destination obstacles report their
+Export stages the changed event and contract trees before publishing either
+and restores the previous trees if publication fails. Destination obstacles report their
 structural diagnostic in both modes. An unreadable schema reports
-`SL-LOCK-007` in check mode.
+`SL-LOCK-007` in check mode. An unreadable contract reports the same code.
 
 ### agents install
 
@@ -799,7 +806,7 @@ A released code keeps its meaning.
 | `SL-GIT-001` | there is no Git history, so breaking-change checks are skipped |
 | `SL-GIT-002` | the base has no stringline.yaml, so breaking-change checks compare nothing |
 | `SL-GIT-003` | Git history cannot be read |
-| `SL-EXP-001` | an event schema file differs from what export writes for the working estate |
+| `SL-EXP-001` | a schema or contract file differs from what export writes for the working estate |
 | `SL-LINK-001` | a linked repository lists nothing under uses, or the command does not apply there |
 | `SL-LINK-002` | component, a used ID or a used event major is not defined by the estate at the pinned commit |
 | `SL-LINK-003` | a linked manifest pins its own repository |
@@ -808,13 +815,13 @@ A released code keeps its meaning.
 | `SL-LOCK-003` | stringline.lock.json repeats a key |
 | `SL-LOCK-004` | stringline.lock.json does not hold the estate stringline.yaml pins |
 | `SL-LOCK-005` | stringline.lock.json holds other IDs or event majors than stringline.yaml names |
-| `SL-LOCK-006` | a schema file under stringline/events/ is missing, not in the lock or differs from its sha256 |
-| `SL-LOCK-007` | a link, a special file, or a directory that cannot be listed or written stands at the lock, at stringline/ or below stringline/events/ |
-| `SL-LOCK-008` | a name at the lock, at stringline/ or below stringline/events/ differs only in case from one sync writes |
+| `SL-LOCK-006` | a schema or contract file is missing, not in the lock or differs from its sha256 |
+| `SL-LOCK-007` | a link, a special file, or a directory that cannot be listed or written stands at the lock, at stringline/ or below stringline/events/ or stringline/contracts/ |
+| `SL-LOCK-008` | a name at the lock, at stringline/ or below stringline/events/ or stringline/contracts/ differs only in case from one sync writes |
 | `SL-SYNC-001` | the pinned commit cannot be fetched or read |
 | `SL-SYNC-002` | the pinned estate has a symlink, a submodule or a path outside the estate |
 | `SL-SYNC-003` | the estate at the pinned commit does not check clean, so it has no export |
-| `SL-SYNC-004` | stringline.lock.json or a schema file differs from what sync writes for the pinned commit |
+| `SL-SYNC-004` | stringline.lock.json or a schema or contract file differs from what sync writes for the pinned commit |
 | `SL-SYNC-005` | a used event schema has no JSON form or is not JSON Schema 2020-12 |
 | `SL-USE-001` | a used dataset lacks a listed column |
 | `SL-USE-002` | a used dataset or event major is retired |
