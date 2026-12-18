@@ -1,4 +1,4 @@
-description: Text-mode check omits the make semantic hint when no ontology or mapping exists.
+description: Text-mode check omits the stringline check --full hint when no ontology or mapping exists.
 base: minimal
 command: check
 files: {}
@@ -8,4 +8,4 @@ expect:
   stdout_contains:
     - "check: 0 definitions"
   stdout_absent:
-    - "make semantic"
+    - "stringline check --full"

@@ -211,7 +211,7 @@ def write_install(plan, shown):
                 print(f"agents: could not remove backup {shown(backup)}: {reason(error)}", file=sys.stderr)
 
 
-def install(repo=None, check=False, estate=None, skill_files=True):
+def install(repo=None, check=False, estate=None, skill_files=True, *, read_file=read):
     """Install into the user's skill directories, or with repo into that repository and its AGENTS.md, whose block
     names estate if given; without skill_files, into AGENTS.md alone.
 
@@ -272,7 +272,7 @@ def install(repo=None, check=False, estate=None, skill_files=True):
             directory = next(part for part in target.parents if part.exists())
             if not directory.is_dir():
                 raise InputError(f"{shown(directory)} is not a directory")
-            current = read(target, shown(target))
+            current = read_file(target, shown(target))
             # A new AGENTS.md gets a title like an estate's.
             new = text if text is not None else with_block("# Agents\n" if current is None else current, shown(target), estate)
         except InputError as error:  # check lists it with the rest, naming where a linked file lives

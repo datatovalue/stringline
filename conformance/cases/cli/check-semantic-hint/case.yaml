@@ -1,4 +1,4 @@
-description: Text-mode check points to make semantic when an ontology or mapping exists.
+description: Text-mode check points to stringline check --full when an ontology or mapping exists.
 base: commerce
 command: check
 files: {}
@@ -6,4 +6,4 @@ expect:
   exit: 0
   diagnostics: []
   stdout_contains:
-    - "make semantic checks Ossie's rules"
+    - "stringline check --full checks Ossie's rules"

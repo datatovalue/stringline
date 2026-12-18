@@ -1,0 +1,16 @@
+description: An API present only at the base is a breaking change.
+base: commerce
+command: check --full
+files:
+  services/commerce.checkout/openapi.yaml: null
+env:
+  VACUUM: pass
+  OASDIFF: pass
+  DATACONTRACT: pass
+  OSSIE: pass
+  CEDAR: pass
+expect:
+  exit: 1
+  diagnostics:
+  - {code: SL-TOOL-001, path: services/commerce.checkout/openapi.yaml, contains: "Removed API"}
+  - {code: SL-CAT-005, path: services/commerce.checkout/catalog-info.yaml, field: 'doc[2].spec.definition.$text'}

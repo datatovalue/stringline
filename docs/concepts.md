@@ -96,7 +96,7 @@ fields that point at it. One entry:
 An ontology names the things your data describes. In the commerce example,
 `Order` has a net merchandise value of type `AmountMinor`. Its mapping says
 where to find that value: `orders.net_minor` in the semantic model. Rename
-the field there and `make semantic` fails until the mapping follows it.
+the field there and `stringline check --full` fails until the mapping follows it.
 The Order page in `context/` holds the rules for using that data.
 
 Tools such as [ohi](https://linkml.ohi.dev) convert OWL, LinkML, SHACL and
@@ -118,23 +118,25 @@ Git history. It checks that:
 - sink changes that need review have the `schema-change-reviewed` label;
 - file names, titles and IDs follow the [naming rules](reference.md#naming).
 
-**`make check`** runs every check: these steps in order, each with a pinned
-tool. It skips a step whose layer has no files. CI runs the same target.
+**`stringline check --full`** runs the core and then the external validators.
+It skips a step whose layer has no files in either tree. A successful step prints
+one line. A failing validator prints its output. CI runs this command through `make check`.
 
 | Step | Runs |
 | --- | --- |
-| `openapi` | Vacuum lint; `oasdiff breaking` against the merge base |
-| `contracts` | `datacontract breaking` against the merge base |
-| `semantic` | Ossie's semantic, ontology and mapping validator |
-| `policy` | `cedar validate` and `cedar format --check` |
 | `stringline` | `stringline check` |
-| `agent-map` | `stringline agents install --repo . --check` |
+| `vacuum` | Vacuum lint |
+| `oasdiff` | `oasdiff breaking` against the merge base |
+| `datacontract` | `datacontract breaking` against the merge base |
+| `ossie` | Ossie's semantic, ontology and mapping validator |
+| `cedar` | `cedar validate` and `cedar format --check` |
+| `agents` | `stringline agents install --repo . --check` |
 
 An estate adds steps of its own in [`estate.mk`](reference.md#estatemk).
 
 Run `stringline check` while you edit and `make check` before you push.
-Only `make check` runs the external validators, including Ossie's mapping
-checks against semantic model fields, so run its `make semantic` step after editing `semantic/`.
+Run `stringline check --full` after editing `semantic/` to check Ossie's
+mappings against semantic model fields.
 
 Every finding from `stringline check` has a stable code, such as
 `SL-REF-004`, that keeps its meaning across releases. The
@@ -209,7 +211,7 @@ each repository that produces or consumes data. See the
   with the estate. A producer can still send a field the estate does not
   declare. Stringline has no ontology reasoner or graph database.
 - **Dataset fields.** Stringline does not compare Ossie fields with ODCS
-  columns. Renaming a field used by a mapping fails `make semantic` until the
+  columns. Renaming a field used by a mapping fails `stringline check --full` until the
   mapping is updated. Renaming only the ODCS column passes that check.
 - **One estate.** An estate cannot reference another estate.
 - **A JSON Schema subset.** Event schemas may use `$ref` only into `$defs` of
@@ -224,4 +226,4 @@ each repository that produces or consumes data. See the
   its fields and the dataset they land in.
 - **Cedar needs its CLI.** `stringline check` checks policy IDs and
   references. Validating and formatting policies needs the Cedar CLI, which
-  `make install-cedar` installs.
+  `make install-ci` installs.

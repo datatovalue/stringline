@@ -34,6 +34,7 @@ expect:
 - For permission cases, `modes` maps fixture paths to quoted octal permissions such as `"555"`. The runner applies them only while the command runs and skips these cases when run as root.
 - Set `origin` to configure the temporary repository’s Git remote without fetching. For `agents install --global`, output paths and optional `claude_config_dir` are relative to the temporary home, with the working repository at `repo/`. Structured file assertions read `.yaml` and `.yml` as YAML and other files as JSON.
 - Use `env` to set supported feature switches for the CLI subprocess. The runner accepts `STRINGLINE_DEBUG` as a quoted string. Use `expect.traceback: true` to require a traceback on stderr, with a failing exit and an empty diagnostics list.
+- For full checks, set `VACUUM`, `OASDIFF`, `DATACONTRACT`, `OSSIE` or `CEDAR` under `env` to `pass`, `fail` or `missing` to select a runner-owned stand-in.
 - The runner repeats successful installs (`init` and `agents install`) and checks that paths, contents, and file modification times stay the same. It also checks this for `--check` and failed syncs.
 - For `sync` or `sync --check`, set `estate: {}` or supply an overlay on the commerce example. The runner commits this local estate and expands `@ESTATE_REV@` in inline consumer files and `expect.files`.
 - Each layer needs a successful witness in `valid/` with `layers: [<layer>]`. Each diagnostic needs an expectation, or a one-line reason in `uncovered.yaml` explaining why the CLI cannot produce it.

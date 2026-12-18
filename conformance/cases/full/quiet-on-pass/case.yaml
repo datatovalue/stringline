@@ -1,0 +1,17 @@
+description: Successful validators print only step summaries.
+base: commerce
+command: check --full
+files:
+  changed.txt: compared
+env:
+  VACUUM: pass
+  OASDIFF: pass
+  DATACONTRACT: pass
+  OSSIE: pass
+  CEDAR: pass
+expect:
+  exit: 0
+  diagnostics: []
+  stdout_contains: [": passed", "vacuum: passed", "oasdiff breaking: passed", "datacontract breaking: passed", "ossie: passed", "cedar validate: passed", "cedar format: passed", "agents install: passed"]
+  stdout_absent: [simulated-]
+  stderr_absent: [simulated-]

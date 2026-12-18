@@ -4,13 +4,11 @@ Stringline is MIT licensed, and so is what you contribute.
 
 ## Run the checks
 
-You need Git, [uv](https://docs.astral.sh/uv/), Make and Node.js (for `npx`),
-and Cedar and oasdiff on your `PATH`. Install those two at their pinned
-versions:
+You need Git, Make, pipx and `~/.local/bin` on your `PATH`. Install the pinned
+validators and [uv](https://docs.astral.sh/uv/) for the example estate:
 
 ```sh
-make -C examples/commerce install-cedar CEDAR_DIR="$HOME/.local/bin"
-make -C examples/commerce install-oasdiff OASDIFF_DIR="$HOME/.local/bin"
+make install-ci
 ```
 
 Run what CI runs:

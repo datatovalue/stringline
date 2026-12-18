@@ -36,7 +36,7 @@ change in the estate before code produces or consumes it.
 4. Implement the producer or consumer against that declaration.
 5. Check: run the estate's `make check` as its `AGENTS.md` says. It runs
    `stringline check` and the external validators. Fix every failure.
-   After editing `semantic/`, run `make semantic` for Ossie's mapping checks against semantic model fields.
+   After editing `semantic/`, run `stringline check --full` for Ossie's mapping checks against semantic model fields.
 6. In a linked repository, once the estate change is merged, set its commit
    SHA in `estate` and keep `uses` current with what the code produces or
    consumes. Run `stringline sync`, read what it says changed, then run

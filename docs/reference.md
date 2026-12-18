@@ -29,13 +29,18 @@ the two steps left: add the estate's owner rules to the repository's
 ### check
 
 ```sh
-stringline check [DIR] [--base REF] [--json]
+stringline check [DIR] [--base REF] [--full] [--json]
 ```
 
 Checks the estate in `DIR`, or in the current directory. `--base` is the Git
-ref for event and sink comparisons; the comparison uses the merge base of
+ref for event and sink comparisons, and for API and contract comparisons with `--full`; the comparison uses the merge base of
 `HEAD` and that ref. It defaults to `HEAD`, which compares your uncommitted
 changes with the last commit.
+
+In an estate, `--full` also runs the external [checks](concepts.md#two-checks).
+Each failed validator reports up to 64 KiB of output. With `--full --json`, the
+tool output is in the diagnostic message. Linked repositories keep their offline
+check of `uses`.
 
 Check reads schema-validated declarations with YAML 1.2 core scalar types.
 Duplicate keys and violations of the packaged schemas are errors, including
@@ -81,7 +86,7 @@ In text and JSON output, each accepted change keeps its diagnostic code at
 severity `note`, with a message ending in “accepted by schema-change-reviewed”.
 The generated workflow sets it when a same-repository pull request has the
 `schema-change-reviewed` label and a review status for that pull request on
-its current head commit. A successful estate check in text mode also points to `make semantic`
+its current head commit. A successful core estate check in text mode also points to `stringline check --full`
 when it finds an ontology or mapping file.
 
 The workflow reads the current head and labels from GitHub on each run,
@@ -218,11 +223,9 @@ workflow templates. `stringline version` prints the release.
 
 | Target | Does |
 | --- | --- |
-| `make check` | Every [step](concepts.md#two-checks), in order |
+| `make check` | `stringline check --full`, then the estate's own checks |
 | `make index` | `stringline index`, as JSON on stdout |
-| `make install-cedar` | Installs the pinned Cedar CLI after checking its SHA-256 |
-| `make install-oasdiff` | Installs the pinned oasdiff release after checking its SHA-256 |
-| `make install-ci` | Installs what a CI runner lacks: uv, oasdiff with APIs, Cedar with policies |
+| `make install-ci` | Installs uv, Vacuum and oasdiff with APIs, and Cedar with policies. Checks each release archive's SHA-256. |
 
 | Variable | Use |
 | --- | --- |
@@ -231,7 +234,7 @@ workflow templates. `stringline version` prints the release.
 | `VERBOSE=1` | Echoes each command. |
 
 Existing APIs need [oasdiff](https://github.com/oasdiff/oasdiff) on `PATH`
-for the breaking-change diff. `make install-oasdiff` puts it in
+for the breaking-change diff. `make install-ci` puts it in
 `~/.local/bin`.
 
 ### estate.mk
@@ -776,6 +779,8 @@ A released code keeps its meaning.
 | --- | --- |
 | `SL-CLI-001` | the command line or the estate directory cannot be used |
 | `SL-CLI-002` | an unexpected failure stopped the run |
+| `SL-TOOL-001` | a validator failed |
+| `SL-TOOL-002` | a pinned tool is missing |
 | `SL-MAN-001` | stringline.yaml cannot be read or parsed |
 | `SL-MAN-002` | the stringline pin is missing, malformed or another release |
 | `SL-MAN-003` | org is not a GitHub organization handle |

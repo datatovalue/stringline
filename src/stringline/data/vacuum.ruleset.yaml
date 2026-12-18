@@ -1,4 +1,4 @@
-# The ruleset `make openapi` lints with: Vacuum's recommended rules, less those that contradict Stringline.
+# The ruleset `stringline check --full` lints with: Vacuum's recommended rules, less those that contradict Stringline.
 extends: [[vacuum:oas, recommended]]
 rules:
   # Stringline names fields in snake_case, as events, sinks and contracts do.

@@ -14,6 +14,7 @@ import yaml
 
 from . import __version__, agents, federation
 from .checker import HANDLE, PIN, WORKFLOW, cedar_entities, check, from_disk, git, read_manifest, visible
+from .full import full_check, semantic_reader
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
 
 TOKENS = {"@STRINGLINE_VERSION@": __version__, "@STRINGLINE_PIN@": PIN}
@@ -242,6 +243,7 @@ def parse(argv):
     commands = parser.add_subparsers(dest="command", required=True)
     check_ = commands.add_parser("check", parents=[base], allow_abbrev=False,
                                  help="check references, naming, evolution, sinks and CODEOWNERS")
+    check_.add_argument("--full", action="store_true", help="also run the external estate validators and check the agent files")
     check_.add_argument("--json", action="store_true", help="print the diagnostics as a JSON array on every exit")
     index = commands.add_parser("index", parents=[base], allow_abbrev=False,
                                 help="print definitions, references and diagnostics as JSON")
@@ -388,6 +390,9 @@ def run(argv):
     base, notes = merge_base("HEAD", note_clean=False) if args.command == "export" else merge_base(args.base)
     contracts = {}
     read = federation.contract_reader(contracts) if args.command == "export" else from_disk
+    documents = {}
+    if args.command == "check" and args.full:
+        read = semantic_reader(documents)
     diagnostics, index, cedar, estate = check(base, read=read, reviewed=os.getenv("SCHEMA_CHANGE_REVIEWED") == "1",
                                                parsed=(settings, problem))
     diagnostics = notes + diagnostics
@@ -395,17 +400,29 @@ def run(argv):
     if args.command == "export" and not failed:
         diagnostics += federation.export_files(estate, contracts, destination, args.to, args.check)
         failed = any(d.severity == "error" for d in diagnostics)
+    steps = []
+    if args.command == "check" and args.full:
+        # Ossie follows mapping IRIs. Withhold an unreadable document or an
+        # invalid mapping, keeping independent models and namespaces available.
+        for diagnostic in diagnostics:
+            path = Path(diagnostic.file or "")
+            if path.parent == Path("semantic") and (diagnostic.code.split("-")[1] == "READ"
+                    or diagnostic.code == "SL-SEM-002"
+                    or path.name.endswith(".mapping.yaml") and diagnostic.code == "SL-ONT-006"):
+                documents.pop(path.name, None)
+        extra, steps = full_check(base, data_dir(), documents)
+        diagnostics += extra
     emit(output(argv), diagnostics, index)
-    if failed:
-        return 1
-    if args.command == "index" and args.cedar:
+    if args.command == "index" and args.cedar and not failed:
         print(json.dumps(list(cedar_entities(*cedar)), indent=2))
-    elif args.command == "check" and not args.json:
+    elif args.command == "check" and not args.json and not failed:
         hint = ""
-        if visible("semantic/*.ontology.yaml") or visible("semantic/*.mapping.yaml"):
-            hint = "; make semantic checks Ossie's rules"
+        if not args.full and (visible("semantic/*.ontology.yaml") or visible("semantic/*.mapping.yaml")):
+            hint = "; stringline check --full checks Ossie's rules"
         print(f"check: {len(index)} definitions; typed references, event compatibility, sink fixtures and CODEOWNERS passed{hint}")
-    return 0
+    if steps and not args.json:
+        print("\n".join(steps))
+    return int(any(d.severity == "error" for d in diagnostics))
 
 
 def main(argv=None):
