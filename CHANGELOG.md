@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (unreleased)
 
 - Copy the new workflow and Makefile into existing estates, keeping the
   workflow's estate directory. After each push to a pull request, remove
@@ -9,7 +9,16 @@
 - A push to `main` compares with the commit it replaced when that commit
   is available. If the base is `HEAD` and the estate is clean,
   `stringline check` reports `SL-GIT-004`.
-
+- **Patterns on closed objects.** A property added to an object with
+  `additionalProperties: false` needs the `schema-change-reviewed` label
+  (`SL-EVO-002`) when a `patternProperties` pattern at the merge base matched
+  its name, unless that pattern was `false` or the checker can establish that
+  the property imposes no constraint beyond the matching patterns. Such a
+  property could reject payloads that were valid before, and `check` passed
+  it.
+- **Property names that are no strings.** An unquoted key such as `on` under
+  `properties` no longer stops the schema comparison; `SL-EVT-007` reports
+  it, and every other change is still reported.
 - `stringline check` reports each change accepted by the
   `schema-change-reviewed` label as a note in text and JSON output.
 

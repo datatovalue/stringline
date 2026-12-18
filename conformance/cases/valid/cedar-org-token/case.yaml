@@ -3,7 +3,7 @@ base: minimal
 command: index --cedar
 files:
   stringline.yaml: |
-    stringline: "0.1"
+    stringline: "0.2"
     org: 2-acme
     external: {}
   org/catalog-info.yaml: |
