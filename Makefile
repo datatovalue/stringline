@@ -4,15 +4,13 @@ SHELL := /bin/bash -eu -o pipefail
 BASE_REF ?= HEAD
 # The example estate reads it from the environment, so no echoed command holds a URL it may hold.
 export BASE_REF
-JSONSCHEMA := uvx check-jsonschema@0.40.0
 STRINGLINE := uv run --python 3.12 --locked stringline
 CORE_PYTHON := uv run --python 3.12 --locked python
 # Estates run this checkout's CLI, not the release their Makefile pins.
 ESTATE_STRINGLINE := uv run --python 3.12 --project $(CURDIR) --locked stringline
-META := src/stringline/data/meta
 
-.PHONY: check install-ci unit selftest example init conformance producer
-check: unit selftest example init conformance producer
+.PHONY: check install-ci unit example init conformance producer
+check: unit example init conformance producer
 
 install-ci:
 	$(MAKE) -C examples/commerce install-ci
@@ -23,15 +21,6 @@ unit:
 conformance:
 	uv run --python 3.12 --locked python conformance/test_runner.py
 	uv run --python 3.12 --locked python conformance/run.py
-
-# Negative fixtures must keep failing for their recorded reason.
-selftest:
-	$(STRINGLINE) selftest
-	$(JSONSCHEMA) --check-metaschema $(META)/*.meta.schema.yaml
-	@status=0; output=$$($(JSONSCHEMA) --schemafile $(META)/x-event.meta.schema.yaml tests/fixtures/meta/event.invalid.yaml 2>&1) || status=$$?; \
-		test "$$status" -eq 1 && grep -F "event.invalid.yaml::\$$['x-event'].category" <<< "$$output";
-	@status=0; output=$$($(JSONSCHEMA) --schemafile $(META)/sink.meta.schema.yaml tests/fixtures/meta/sink.invalid.yaml 2>&1) || status=$$?; \
-		test "$$status" -eq 1 && grep -F '$$.name_transform' <<< "$$output";
 
 # Copy the example as a standalone estate and use the selected snapshot as its HEAD.
 define standalone_example

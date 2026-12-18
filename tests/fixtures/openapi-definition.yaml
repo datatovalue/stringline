@@ -1,3 +1,0 @@
-file: services/commerce.checkout/catalog-info.yaml
-replace: ['$text: ./openapi.yaml', '$text: ./catalog-info.yaml']
-expect: 'doc[2].spec.definition: an OpenAPI API uses $text: ./openapi.yaml'

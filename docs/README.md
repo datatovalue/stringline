@@ -176,8 +176,8 @@ git restore events
 make check
 ```
 
-`make check` runs `stringline check` plus the validator of each standard:
-Backstage, JSON Schema, OpenAPI, ODCS, Ossie and Cedar. A layer you have not
+`make check` runs `stringline check` plus validators for JSON Schema,
+OpenAPI, ODCS, Ossie and Cedar. A layer you have not
 used yet is skipped. The validators are pinned and fetched on first use,
 except two you [install yourself](reference.md#the-makefile): oasdiff once
 the estate has an API, and the Cedar CLI once it has policies.

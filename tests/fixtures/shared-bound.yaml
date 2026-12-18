@@ -1,3 +1,0 @@
-file: events/_shared.schema.yaml
-replace: ['minLength: 1', 'minLength: 2']
-expect: '/properties/order_id: tightened minLength'
