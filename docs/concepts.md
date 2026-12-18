@@ -118,8 +118,9 @@ Git history. It checks that:
 - sink changes that need review have the `schema-change-reviewed` label;
 - file names, titles and IDs follow the [naming rules](reference.md#naming).
 
-**`make check`** runs every check: these steps in order, each with a pinned
-tool. It skips a step whose layer has no files. CI runs the same target.
+**`stringline check --full`** runs the core and then the external validators.
+It skips a step whose layer has no files in either tree. A successful step prints
+one line. A failing validator prints its output. CI runs this command through `make check`.
 
 | Step | Runs |
 | --- | --- |
