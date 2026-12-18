@@ -554,10 +554,11 @@ class Estate(unittest.TestCase):
 
     def test_the_workflow_cancels_a_superseded_pull_request_run(self):
         workflow = yaml.safe_load((self.estate / ".github/workflows/stringline.yml").read_text())
-        # A new push to a pull request cancels its running check; every push to main is checked, in a group of its own,
-        # since GitHub replaces a run waiting in a group with the next.
+        # A sibling event cannot cancel a queued or running waiver. Other PR checks still supersede each other.
         self.assertEqual(workflow["concurrency"], {
-            "group": "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}",
+            "group": "${{ github.workflow }}-${{ github.event.action == 'labeled' && "
+                     "github.event.label.name == 'schema-change-reviewed' && format('waiver-{0}', github.run_id) || "
+                     "github.event.pull_request.number || github.run_id }}",
             "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"})
 
     def test_make_install_stringline_installs_the_pinned_core(self):
@@ -3700,6 +3701,29 @@ class Estate(unittest.TestCase):
         result = subprocess.run(command, cwd=root, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_the_core_example_step_uses_the_replaced_push_snapshot(self):
+        root = self.tmp / "core"
+        example = root / "examples/commerce"
+        example.mkdir(parents=True)
+        shutil.copyfile(ROOT / "Makefile", root / "Makefile")
+        # Inspect the baseline commit the core target hands to the standalone estate.
+        (example / "Makefile").write_text("check:\n\t@git show HEAD:version\n")
+        version = example / "version"
+        version.write_text("shared ancestor\n")
+        ancestor = commit(root)
+        version.write_text("replaced tip\n")
+        replaced = commit(root)
+        git(root, "checkout", "--detach", ancestor)
+        version.write_text("new tip\n")
+        commit(root)
+        command = ["make", "example", f"BASE_REF={replaced}", f"CORE_PYTHON={shlex.quote(sys.executable)}"]
+        for before, expected in (("", "shared ancestor"), (replaced, "replaced tip")):
+            with self.subTest(before=before):
+                result = subprocess.run(command, env=os.environ | {"STRINGLINE_PUSH_BEFORE": before}, cwd=root,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(expected, result.stdout.splitlines())
+
     def test_a_base_that_is_no_revision_is_refused_unprinted(self):
         commit(self.estate)
         # A URL in a rejected value may carry a token, an option would reach Git as one, and a path names a place.
@@ -3763,7 +3787,8 @@ class Estate(unittest.TestCase):
         result = self.check("--base", "HEAD~1")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("HEAD~1 has no stringline.yaml", result.stderr)
-        self.assertNotIn("note:", self.check().stderr)
+        clean = self.check("--json")
+        self.assertEqual([(d["code"], d["severity"]) for d in json.loads(clean.stdout)], [("SL-GIT-004", "note")])
 
     def test_an_ossie_file_named_after_no_namespace_is_reported_once(self):
         self.example()
@@ -4245,7 +4270,7 @@ class Estate(unittest.TestCase):
     def test_codeowners_must_be_under_three_megabytes(self):
         self.example()
         owners = self.estate / ".github/CODEOWNERS"
-        owners.parent.mkdir()
+        owners.parent.mkdir(exist_ok=True)
         rule = b"* @acme/commerce\n"
         owners.write_bytes(rule + b"#" * (2_999_999 - len(rule)))
         self.assertEqual(self.check().returncode, 0)

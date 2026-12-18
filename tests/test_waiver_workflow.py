@@ -1,0 +1,257 @@
+"""Run the workflow shell steps against a local commit-status store and real Git history."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+import yaml
+
+from test_stringline import EXAMPLE, ROOT, commit, git, script
+
+
+TEMPLATE = ROOT / "src/stringline/data/template/.github/workflows/stringline.yml"
+CORE = ROOT / ".github/workflows/ci.yml"
+
+
+class WaiverWorkflow(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.repo = self.tmp / "estate"
+        shutil.copytree(EXAMPLE, self.repo)
+        self.base = commit(self.repo)
+        self.exports = self.tmp / "exports"
+        self.env = dict(PATH=f"{self.tmp}:{os.environ['PATH']}", GITHUB_EVENT_NAME="pull_request",
+                        GITHUB_ENV=str(self.exports), GITHUB_REPOSITORY="acme/estate", HEAD_REPO="acme/estate",
+                        HAS_LABEL="true", PR_BASE=self.base, PR_BASE_REF="main", PR_HEAD=self.base, PR_NUMBER="17",
+                        REVIEWER="reviewer", WAIVER_RESULT="skipped", STORE=str(self.tmp))
+        self.current_pr(self.base, ["schema-change-reviewed"])
+        script(self.tmp / "sleep", "#!/bin/sh\nexit 0\n")
+        script(self.tmp / "gh", """#!/bin/bash
+set -eu
+if [[ "$*" == "api --method POST repos/acme/estate/statuses/$PR_HEAD -f state=success -f context="*" -f description=schema-change-reviewed added by reviewer --silent" ]]; then
+  jq -n --arg context "${8#context=}" '[[{context:$context, state:"success", creator:{login:"github-actions[bot]"}}]]' > "$STORE/status.tmp"
+  mv "$STORE/status.tmp" "$STORE/$PR_HEAD"
+elif [[ "$*" == "api repos/acme/estate/pulls/$PR_NUMBER" ]]; then
+  cat "$STORE/pull"
+elif [[ "$*" == "api --paginate --slurp repos/acme/estate/commits/$PR_HEAD/statuses?per_page=100" ]]; then
+  if [[ -f "$STORE/$PR_HEAD" ]]; then cat "$STORE/$PR_HEAD"; else echo '[[]]'; fi
+else
+  exit 1
+fi
+""")
+
+    def current_pr(self, head, labels, target="main"):
+        (self.tmp / "pull").write_text(json.dumps({"head": {"sha": head}, "base": {"ref": target},
+                                                  "labels": [{"name": label} for label in labels]}))
+
+    def steps(self, job):
+        return yaml.safe_load(TEMPLATE.read_text())["jobs"][job]["steps"]
+
+    def run_step(self, step, **env):
+        exports = Path(env.get("GITHUB_ENV", self.exports))
+        exports.write_text("")
+        result = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=self.repo,
+                                env=self.env | env, text=True, capture_output=True)
+        return result, dict(line.split("=", 1) for line in exports.read_text().splitlines())
+
+    def select(self, **env):
+        return self.run_step(next(s for s in self.steps("check") if "WAIVER_RESULT" in s.get("env", {})), **env)
+
+    def test_job_permissions_conditions_and_copies(self):
+        workflow = yaml.load(TEMPLATE.read_text(), Loader=yaml.BaseLoader)
+        self.assertIn("edited", workflow["on"]["pull_request"]["types"])
+        jobs = yaml.safe_load(TEMPLATE.read_text())["jobs"]
+        writer, reader = jobs["waiver"], jobs["check"]
+        self.assertEqual(writer["permissions"], {"statuses": "write"})
+        self.assertEqual(len(writer["steps"]), 1)
+        self.assertNotIn("uses", writer["steps"][0])
+        self.assertEqual(writer["steps"][0]["env"]["PR_HEAD"], "${{ github.event.pull_request.head.sha }}")
+        self.assertEqual(writer["steps"][0]["env"]["REVIEWER"], "${{ github.event.sender.login }}")
+        for condition in ("github.event_name == 'pull_request'", "github.event.action == 'labeled'",
+                          "github.event.label.name == 'schema-change-reviewed'",
+                          "github.event.pull_request.head.repo.full_name == github.repository"):
+            self.assertIn(condition, writer["if"])
+        self.assertEqual(reader["needs"], "waiver")
+        self.assertEqual(reader["if"], "always()")
+        self.assertEqual(reader["permissions"], {"contents": "read", "statuses": "read", "pull-requests": "read"})
+        core = yaml.safe_load(CORE.read_text())["jobs"]
+        self.assertEqual(core["waiver"], writer)
+        self.assertEqual(core["check"]["steps"][:2], reader["steps"][:2])
+        self.assertEqual((EXAMPLE / ".github/workflows/stringline.yml").read_text(),
+                         TEMPLATE.read_text().replace("@STRINGLINE_DIR@", "."))
+
+    def test_label_must_match_current_commit_and_pull_request(self):
+        result, _ = self.run_step(self.steps("waiver")[0])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result, exports = self.select()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exports, {"BASE_REF": self.base, "SCHEMA_CHANGE_REVIEWED": "1"})
+        (self.repo / "change").touch()
+        head = commit(self.repo)
+        for override in ({"PR_HEAD": head}, {"PR_NUMBER": "18"}):
+            self.current_pr(override.get("PR_HEAD", self.base), ["schema-change-reviewed"])
+            result, exports = self.select(**override)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue(result.stderr.rstrip().endswith("remove it and add it again"))
+            self.assertEqual(exports, {})
+        result, exports = self.select(HEAD_REPO="acme/fork")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exports["SCHEMA_CHANGE_REVIEWED"], "0")
+
+    def test_status_creator_must_be_the_actions_bot(self):
+        self.assertEqual(self.run_step(self.steps("waiver")[0])[0].returncode, 0)
+        status = json.loads((self.tmp / self.base).read_text())[0][0]
+        for login in ("reviewer", "other-app[bot]", None):
+            with self.subTest(login=login):
+                status["creator"]["login"] = login
+                (self.tmp / self.base).write_text(json.dumps([[status]]))
+                result, exports = self.select()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(result.stderr.rstrip().endswith("remove it and add it again"))
+                self.assertEqual(exports, {})
+
+    def test_retarget_requires_new_review(self):
+        self.assertEqual(self.run_step(self.steps("waiver")[0])[0].returncode, 0)
+        self.current_pr(self.base, ["schema-change-reviewed"], target="release/stable")
+        result, exports = self.select()
+        self.assertNotEqual(result.returncode, 0, "rerun of an event with the old target")
+        self.assertEqual(exports, {})
+        result, exports = self.select(PR_BASE_REF="release/stable")
+        self.assertNotEqual(result.returncode, 0, "review recorded on the old target")
+        self.assertTrue(result.stderr.rstrip().endswith("remove it and add it again"))
+        self.assertEqual(exports, {})
+
+    def test_check_can_read_a_later_sibling_waiver(self):
+        # Let the sibling write only after the reader has seen an empty status list.
+        waiting = self.tmp / "waiting"
+        script(self.tmp / "sleep", '#!/bin/sh\ntouch "$STORE/waiting"\n/bin/sleep 0.1\n')
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            reader = pool.submit(self.select)
+            for _ in range(500):
+                if waiting.exists() or reader.done():
+                    break
+                time.sleep(0.01)
+            self.assertTrue(waiting.exists(), "reader finished without waiting for the writer")
+            writer, _ = self.run_step(self.steps("waiver")[0], GITHUB_ENV=str(self.tmp / "sibling-exports"))
+            self.assertEqual(writer.returncode, 0, writer.stderr)
+            result, exports = reader.result(timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exports["SCHEMA_CHANGE_REVIEWED"], "1")
+
+    def test_rerun_after_label_removal(self):
+        self.assertEqual(self.run_step(self.steps("waiver")[0])[0].returncode, 0)
+        self.current_pr(self.base, ["other-label"])
+        result, exports = self.select()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exports["SCHEMA_CHANGE_REVIEWED"], "0")
+
+    def test_old_event_after_new_head(self):
+        self.assertEqual(self.run_step(self.steps("waiver")[0])[0].returncode, 0)
+        (self.repo / "change").touch()
+        self.current_pr(commit(self.repo), ["schema-change-reviewed"])
+        result, exports = self.select()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("head has changed", result.stderr)
+        self.assertEqual(exports, {})
+
+    def test_git_trace_on_clean_tree(self):
+        result = self.check_cli({"BASE_REF": "HEAD", "GIT_TRACE": "1"})
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("SL-GIT-004", result.stdout)
+        directory = self.repo / "unreadable"
+        directory.mkdir()
+        (directory / "file").touch()
+        directory.chmod(0)
+        self.addCleanup(directory.chmod, 0o700)
+        if not os.access(directory, os.R_OK):
+            result = self.check_cli({"BASE_REF": "HEAD", "GIT_TRACE": "1"})
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn("SL-GIT-003", result.stdout)
+
+    def test_unavailable_review_fails_closed(self):
+        self.assertEqual(self.run_step(self.steps("waiver")[0])[0].returncode, 0)
+        (self.tmp / "pull").write_text(json.dumps({"head": {"sha": self.base}, "base": {"ref": "main"}}))
+        result, exports = self.select()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(exports, {})
+        self.current_pr(self.base, ["schema-change-reviewed"])
+        for state in ("failure", "cancelled"):
+            result, exports = self.select(WAIVER_RESULT=state)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(exports, {})
+        script(self.tmp / "gh", """#!/bin/sh
+if [ "$2" = "repos/acme/estate/pulls/$PR_NUMBER" ]; then cat "$STORE/pull"; exit; fi
+cat "$STORE/$PR_HEAD"
+exit 1
+""")
+        result, exports = self.select()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(exports, {})
+
+    def check_cli(self, exports):
+        return subprocess.run([sys.executable, "-m", "stringline.cli", "check", "--json", "--base", exports["BASE_REF"]],
+                              cwd=self.repo, env=os.environ | exports, capture_output=True, text=True)
+
+    def test_push_fallback_reports_clean_head(self):
+        for before in ("0" * 40, "", "a" * 40, git(self.repo, "rev-parse", "HEAD^{tree}")):
+            result, exports = self.select(GITHUB_EVENT_NAME="push", BEFORE=before)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(exports, {"BASE_REF": "HEAD", "SCHEMA_CHANGE_REVIEWED": "1"})
+            checked = self.check_cli(exports)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            self.assertIn("SL-GIT-004", checked.stdout)
+
+    def test_clean_note_tracks_the_index_and_working_tree(self):
+        def codes():
+            result = self.check_cli({"BASE_REF": "HEAD"})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return {item["code"] for item in json.loads(result.stdout)}
+
+        self.assertIn("SL-GIT-004", codes())
+        path = self.repo / "notes.txt"
+        path.touch()
+        self.assertNotIn("SL-GIT-004", codes())
+        git(self.repo, "add", path.name)
+        self.assertNotIn("SL-GIT-004", codes())
+        commit(self.repo)
+        self.assertIn("SL-GIT-004", codes())
+        path.write_text("changed")
+        self.assertNotIn("SL-GIT-004", codes())
+
+    def test_push_reports_the_reviewed_change(self):
+        event = self.repo / "events/commerce/order.placed.v1.schema.yaml"
+        event.write_text(event.read_text().replace("x-personal-data: indirect", "x-personal-data: none", 1))
+        commit(self.repo)
+        result, exports = self.select(GITHUB_EVENT_NAME="push", BEFORE=self.base)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        checked = self.check_cli(exports)
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        self.assertIn(("SL-EVO-002", "note"), {(d["code"], d["severity"]) for d in json.loads(checked.stdout)})
+
+    def test_force_push_compares_the_replaced_commit(self):
+        git(self.repo, "checkout", "-qb", "old-tip")
+        original = self.repo / "events/commerce/order.placed.v1.schema.yaml"
+        original.with_name("order.placed.v2.schema.yaml").write_bytes(original.read_bytes())
+        api = self.repo / "services/old/openapi.yaml"
+        api.parent.mkdir()
+        api.touch()
+        before = commit(self.repo)
+        git(self.repo, "checkout", "--detach", self.base)
+        result, exports = self.select(GITHUB_EVENT_NAME="push", BEFORE=before)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exports["BASE_REF"], before)
+        checked = self.check_cli(exports)
+        self.assertEqual(checked.returncode, 1, checked.stderr)
+        self.assertIn("SL-EVO-003", {d["code"] for d in json.loads(checked.stdout)})
+        checked = subprocess.run(["make", "openapi", f"BASE_REF={before}", "VACUUM=true", "STRINGLINE=true", "OASDIFF=true"],
+                                 cwd=self.repo, env=os.environ | exports, capture_output=True, text=True)
+        self.assertNotEqual(checked.returncode, 0)
+        self.assertIn("Removed API: services/old/openapi.yaml", checked.stdout)

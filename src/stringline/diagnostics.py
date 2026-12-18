@@ -106,6 +106,7 @@ CODES = {
     "SL-GIT-001": "there is no Git history, so breaking-change checks are skipped",
     "SL-GIT-002": "the base has no stringline.yaml, so breaking-change checks compare nothing",
     "SL-GIT-003": "Git history cannot be read",
+    "SL-GIT-004": "the base is HEAD and the estate is clean",
     "SL-EXP-001": "a schema or contract file differs from what export writes for the working estate",
     "SL-LINK-001": "a linked repository lists nothing under uses, or the command does not apply there",
     "SL-LINK-002": "component, a used ID or a used event major is not defined by the estate at the pinned commit",
