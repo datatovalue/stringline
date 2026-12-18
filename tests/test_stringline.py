@@ -4090,6 +4090,44 @@ class Estate(unittest.TestCase):
             self.assertIn(f"unsupported pattern {rule.split()[0]}", result.stderr, rule)
 
 
+class Federation(unittest.TestCase):
+    def test_remote_identity_compares_repository_paths_across_transports(self):
+        identity = federation.remote_identity
+        with tempfile.TemporaryDirectory() as tmp:
+            local = Path(tmp) / "repo name.git"
+            self.assertEqual(identity(str(local)), identity(local.as_uri()))
+        https = "https://git.example/Team/App"
+        self.assertEqual(identity(https), identity("git@git.example:Team/App.git"))
+        self.assertEqual(identity(https), identity("ssh://git@git.example:22/Team/App.git"))
+        self.assertEqual(identity(https), identity("https://git.example:443/Team/App.git"))
+        self.assertNotEqual(identity(https), identity("git@git.example:team/App.git"))
+        self.assertNotEqual(identity(https), identity("ssh://git@git.example:2222/Team/App.git"))
+        self.assertEqual(identity("https://github.com/acme/app"), identity("git@github.com:Acme/App.git"))
+
+    def test_export_restores_the_original_tree_if_the_publish_rename_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            events = root / federation.EVENTS
+            events.mkdir(parents=True)
+            (events / "obsolete.json").write_text("old\n")
+            before, rename = snapshot(root), os.rename
+            failed = []
+
+            def refuse(source, destination):
+                if Path(source).name == "next" and destination == events:
+                    self.assertFalse(events.exists())
+                    self.assertEqual((Path(source).with_name("previous") / "obsolete.json").read_text(), "old\n")
+                    failed.append(True)
+                    raise PermissionError(errno.EACCES, "Permission denied")
+                return rename(source, destination)
+
+            with mock.patch.object(federation.os, "rename", side_effect=refuse):
+                found = federation.export_events({"definitions": {}}, root, Path("out"), False)
+            self.assertEqual(failed, [True])
+            self.assertEqual([(d.code, d.file) for d in found], [("SL-LOCK-007", "out/stringline/events")])
+            self.assertEqual(snapshot(root), before)
+
+
 class Link(unittest.TestCase):
     """A repository linked to an estate in a temporary Git repository; sync fetches over file://, never the network."""
 

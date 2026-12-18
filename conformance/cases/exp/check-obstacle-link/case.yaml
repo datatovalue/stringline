@@ -1,0 +1,10 @@
+description: A symlink in the event tree keeps the structural diagnostic in check mode.
+base: commerce
+command: export --to out --check
+files:
+  keeper.txt: "keep\n"
+  out/stringline/events/link: {symlink: ../../../keeper.txt}
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-LOCK-007, path: out/stringline/events/link}

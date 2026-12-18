@@ -131,6 +131,9 @@ The schema files have the same bytes and layout as `sync`, under
 the estate has errors or a schema cannot be exported, nothing is written.
 `--check` writes nothing and exits 1 with `SL-EXP-001` when a schema file is
 missing, changed or extra.
+Export stages the complete event tree before publishing it and restores the
+previous tree if publication fails. Destination obstacles report their
+structural diagnostic in both modes.
 
 ### agents install
 

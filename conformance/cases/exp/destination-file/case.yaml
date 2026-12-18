@@ -1,0 +1,11 @@
+description: A file at the destination is reported at the typed path.
+base: commerce
+command: export --to out --check
+files:
+  out: "keep\n"
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-LOCK-007, path: out}
+  files:
+    out: "keep\n"
