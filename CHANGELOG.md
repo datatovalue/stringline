@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Accept hyphenated GitHub team slugs in group IDs and owner references.
+
 ## 0.1.0
 
 The first public release.

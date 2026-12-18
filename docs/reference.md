@@ -230,8 +230,8 @@ external: {}            # keep empty
   and `_` before a leading digit: `acme-labs` gives the vendor `acme_labs`
   and the namespace `Acme_labs`.
 
-A group name is snake_case, so a GitHub team whose slug has a hyphen cannot
-own declarations under that slug. Rename the team, or own them as users.
+A GitHub team can own declarations as `group:default/<slug>`. Use the same
+slug in `CODEOWNERS`, for example `@acme/data-platform`.
 
 `property_names: any` keeps the keys a producer really sends, such as
 `$exception_list`: event property names are not checked for snake_case. A
@@ -253,7 +253,9 @@ optionally `component`, and `uses` instead of `org`.
 - **namespace**: a lowercase letter, then up to 30 lowercase letters or
   digits. Groups and users use `default`.
 - **name**: snake_case segments (`[a-z][a-z0-9_]*`) joined by dots, at most 63 characters. A
-  user's name is its GitHub login, lowercased, at most 39 characters.
+  group name may also be a team slug with lowercase letters, digits,
+  underscores and inner hyphens. A user's name is its GitHub login,
+  lowercased, at most 39 characters.
 
 | Kind | Defined in | ID comes from |
 | --- | --- | --- |

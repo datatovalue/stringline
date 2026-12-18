@@ -12,9 +12,9 @@ Upgrade in one PR. Apply Makefile and workflow changes. Update
 copies and `AGENTS.md`; refresh personal copies with `--global`.
 
 Use unversioned `kind:namespace/name`. Namespaces match `[a-z][a-z0-9]{0,30}`;
-groups and users use `default`. Names are dot-separated snake_case segments,
-up to 63 characters. User names are lowercase GitHub logins. Event titles are
-`<namespace>.<entity>.<action>` (≤63 characters). The entity may contain dots.
+groups and users use `default`. Names (≤63 chars) use dot-separated snake_case,
+team slugs (`a-z`, `0-9`, `_`, inner `-`) or lowercase GitHub logins (users).
+Event titles: `<namespace>.<entity>.<action>` (≤63 chars). Entities may use dots.
 Event property names are snake_case unless `property_names: any`.
 In an ontology, read relationship sentences and declare entities before events.
 After editing `semantic/`, run `make semantic` to check mappings against fields.

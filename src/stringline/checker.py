@@ -24,10 +24,11 @@ SEG = r"[a-z][a-z0-9_]*"
 KINDS = "component|api|system|domain|group|resource|concept|event|dataset|metric|policy"
 # A GitHub organization or user handle, lowercased; GitHub allows at most 39 characters.
 HANDLE = r"[a-z0-9](?:-?[a-z0-9])*"
+TEAM_SLUG = r"[a-z0-9_]+(?:-+[a-z0-9_]+)*"
 # The CODEOWNERS files GitHub looks for, in its order, in a repository's root.
 OWNER_FILES = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
 # A user is a GitHub account; its name is the handle.
-REF = re.compile(rf"({KINDS}):({NS})/({SEG}(?:\.{SEG})*)|(user):(default)/({HANDLE})")
+REF = re.compile(rf"({KINDS}):({NS})/({SEG}(?:\.{SEG})*)|(user):(default)/({HANDLE})|(group):(default)/({TEAM_SLUG})")
 OWNER = ("group", "user")
 # The entity may have several segments; the action is the last one before the major.
 EVENT_FILE = re.compile(rf"({SEG}(?:\.{SEG})+)\.v([1-9][0-9]*)\.schema\.yaml")

@@ -1,0 +1,38 @@
+description: Sync accepts a hyphenated group owner and records its slug in the dataset lock entry.
+base: empty
+estate:
+  hub/stringline.yaml: |
+    stringline: "0.1"
+    org: acme
+    external: {}
+  hub/org/catalog-info.yaml: |
+    kind: Group
+    metadata: {namespace: default, name: data-platform}
+    spec: {type: team, children: []}
+  hub/contracts/shop/orders.odcs.yaml: |
+    apiVersion: v3.2.0
+    kind: DataContract
+    version: 1.0.0
+    status: active
+    domain: shop
+    name: orders
+    id: dataset:shop/orders
+    schema: [{name: orders, properties: [{name: id, logicalType: string}]}]
+    customProperties: [{property: owner, value: group:default/data-platform}]
+command: sync
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    estate: {repo: acme/estate, rev: "@ESTATE_REV@", path: hub}
+    uses: [{dataset: dataset:shop/orders}]
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    stringline.lock.json:
+      json_subset:
+        external:
+          estate:
+            definitions:
+              dataset:shop/orders:
+                owner: group:default/data-platform
