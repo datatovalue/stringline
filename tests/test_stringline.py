@@ -4724,7 +4724,7 @@ class Link(unittest.TestCase):
         self.assertEqual([(row["sink"], row["dataset"]) for row in entry["sinks"]], [("crm", "dataset:commerce/orders")])
         self.assertNotIn("refund", self.lock.read_text())
         self.assertEqual(sorted(str(path.relative_to(self.app)) for path in (self.app / "stringline").rglob("*")
-                                if path.is_file()), [self.V1])
+                                if path.is_file()), ["stringline/contracts/commerce/orders.odcs.yaml", self.V1])
         kept = self.state()
         for result in (self.sync(), self.sync("--check"), self.offline("check")):
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -5021,7 +5021,7 @@ class Link(unittest.TestCase):
         result = self.offline("check")
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_sync_touches_nothing_outside_stringline_events(self):
+    def test_sync_touches_nothing_outside_the_lock_and_managed_trees(self):
         self.sync()
         sentinels = {self.app / "sentinel.txt": b"keep\n", self.app / "stringline/README.md": b"keep too\n",
                      self.tmp / "outside.txt": b"outside\n"}
