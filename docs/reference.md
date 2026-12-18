@@ -233,7 +233,7 @@ without hash enforcement.
 | --- | --- |
 | `make check` | `stringline check --full`, then the estate's own checks |
 | `make index` | `stringline index`, as JSON on stdout |
-| `make install-ci` | Installs uv, Vacuum and oasdiff with APIs, and Cedar with policies. Checks each release archive's SHA-256. |
+| `make install-ci` | Installs the pinned uv release and runs `stringline install-tools`. |
 
 | Variable | Use |
 | --- | --- |
