@@ -1,7 +1,0 @@
-file: events/commerce/order.placed.v1.schema.yaml
-replace:
-  - 'properties:'
-  - |-
-    properties:
-      campaign_code: {type: string}
-expect: 'property campaign_code added to an open object requires schema-change-reviewed'

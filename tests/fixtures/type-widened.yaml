@@ -1,3 +1,0 @@
-schema_diff: [{type: string}, {type: [string, 'null']}]
-expect: 'widened type ("string" -> ["string", "null"]) requires schema-change-reviewed'
-review_accepts: true

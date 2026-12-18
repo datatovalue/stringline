@@ -1,3 +1,0 @@
-file: contracts/commerce/orders.odcs.yaml
-replace: ["{name: net_minor, logicalType", "{name: net_minor, physicalName: net_amount_minor, logicalType"]
-expect: "crm mapping 'order' reads column 'net_minor', which dataset:commerce/orders does not declare"

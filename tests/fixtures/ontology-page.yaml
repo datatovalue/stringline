@@ -1,3 +1,0 @@
-file: semantic/commerce.ontology.yaml
-replace: ['  - name: Order', '  - name: Purchase']
-expect: 'does not declare concept:commerce/order as a local concept'

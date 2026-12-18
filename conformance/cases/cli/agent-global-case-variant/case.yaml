@@ -1,0 +1,10 @@
+description: Global install accepts differently cased spellings of the skill roots.
+base: empty
+command: agents install --global
+claude_config_dir: .AGENTS
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    .agents/skills/stringline/SKILL.md: {contains: ["name: stringline"]}
+    .AGENTS/skills/stringline/SKILL.md: {contains: ["name: stringline"]}

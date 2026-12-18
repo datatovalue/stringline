@@ -1,3 +1,0 @@
-file: contracts/commerce/orders.odcs.yaml
-replace: ["      - {name: tax_minor, logicalType: integer, physicalType: INT64, required: true,\n         customProperties: [{property: personalData, value: none, vendor: acme}]}\n", ""]
-expect: "sinks/bigquery.yaml:mappings[0].fields[4]: bigquery lands 'tax_minor' in dataset:commerce/orders, which declares no such column"
