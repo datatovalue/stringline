@@ -15,12 +15,12 @@ An estate pins Stringline twice:
 
 ```yaml
 # stringline.yaml: the major.minor this estate is written for
-stringline: "0.1"
+stringline: "0.2"
 ```
 
-```make
-# Makefile: the exact release that make check and CI install
-STRINGLINE_SOURCE ?= git+https://github.com/datatovalue/stringline@v0.1.0
+```text
+# requirements-stringline.txt contains the exact release that make check and CI install
+stringline==0.2.0
 ```
 
 A CLI of another major.minor refuses to run `check` or `index` on the
@@ -35,6 +35,7 @@ In one pull request:
    copy the changes in its `Makefile` and workflow into yours. With your own
    settings in [`estate.mk`](reference.md#estatemk), copy the `Makefile`
    whole.
+   Copy the new `requirements-stringline.txt` as well.
 3. Set the new major.minor in `stringline.yaml`, if it changed.
 4. Run `stringline agents install --repo .` with the new release; commit both
    skill copies and `AGENTS.md`; refresh personal copies with `--global`.

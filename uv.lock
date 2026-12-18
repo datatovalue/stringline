@@ -346,18 +346,30 @@ name = "stringline"
 version = "0.2.0"
 source = { editable = "." }
 dependencies = [
+    { name = "attrs" },
     { name = "jsonschema" },
+    { name = "jsonschema-specifications" },
     { name = "pyyaml" },
+    { name = "referencing" },
     { name = "regress" },
     { name = "rfc3339-validator" },
+    { name = "rpds-py" },
+    { name = "six" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "attrs", specifier = "==26.1.0" },
     { name = "jsonschema", specifier = "==4.26.0" },
+    { name = "jsonschema-specifications", specifier = "==2025.9.1" },
     { name = "pyyaml", specifier = "==6.0.5" },
+    { name = "referencing", specifier = "==0.37.0" },
     { name = "regress", specifier = "==2026.9.1" },
     { name = "rfc3339-validator", specifier = "==0.1.4" },
+    { name = "rpds-py", specifier = "==2026.9.1" },
+    { name = "six", specifier = "==1.17.0" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'", specifier = "==4.16.0" },
 ]
 
 [[package]]

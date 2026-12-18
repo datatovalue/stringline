@@ -10,4 +10,5 @@
 /AGENTS.md @acme/commerce
 /CODEOWNERS @acme/commerce
 /Makefile @acme/commerce
+/requirements-stringline.txt @acme/commerce
 /stringline.yaml @acme/commerce

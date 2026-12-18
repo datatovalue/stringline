@@ -109,6 +109,15 @@ jobs:
       - name: Install pinned validators
         shell: bash
         run: make install-ci
+      - name: Verify the validator requirement sets
+        shell: bash
+        run: |
+          cd src/stringline/data
+          for tool in datacontract ossie; do
+            lock="$tool-requirements.txt"
+            uv pip compile --universal --python-version 3.12 --no-header --no-annotate \
+              --constraint "$lock" "$tool-requirements.in" | diff -u "$lock" -
+          done
       - name: Check declarations
         shell: bash
         run: make check BASE_REF="$BASE_REF"

@@ -14,8 +14,8 @@ from . import agents
 from .checker import git, hidden
 from .diagnostics import Diagnostic, Invalid, git_failure, reason
 from .federation import read_file
+from .tools import binary_command
 
-DATACONTRACT = ["uvx", "--from", "datacontract-cli@1.2.12", "datacontract"]
 OUTPUT_LIMIT = 64 * 1024
 
 
@@ -60,6 +60,12 @@ def vacuum(root, data):
     apis = inputs(root, "services", "openapi.yaml", nested=True)
     if apis:
         yield ["lint", "-d", "-b", "-r", data / "vacuum.ruleset.yaml", *apis], None
+
+
+def estate_binaries(root):
+    policies = ("cedar",) if inputs(root, "policies", "*.cedar") else ()
+    apis = ("oasdiff", "vacuum") if inputs(root, "services", "openapi.yaml", nested=True) else ()
+    return policies + apis
 
 
 def breaking(root, base, layer):
@@ -167,7 +173,7 @@ def run_tool(root, command):
 
 def tool_command(root, override, default):
     if not override:
-        return default
+        return binary_command(root, default) if isinstance(default, str) else default
     # Try a literal executable first: its path can contain spaces. Otherwise
     # parse the program and its quoted arguments without running a shell.
     search = "" if os.environ.get("PATH") == "" else os.pathsep.join(str(root / entry) for entry in os.get_exec_path())
@@ -182,13 +188,18 @@ def tool_command(root, override, default):
 
 def full_check(root, base, data, documents):
     diagnostics, summaries, missing = [], [], set()
+    datacontract = (data / "datacontract-requirements.in").read_text(encoding="utf-8").strip()
+    uvx = ["uvx", "--isolated", "--python", ">=3.12"]
     for name, tool, default, calls in (
-        ("vacuum", "VACUUM", ["vacuum"], vacuum(root, data)),
-        ("oasdiff breaking", "OASDIFF", ["oasdiff"], breaking(root, base, "services")),
-        ("datacontract breaking", "DATACONTRACT", DATACONTRACT, breaking(root, base, "contracts")),
-        ("ossie", "OSSIE", ["uv", "run", "--no-project", "--with-requirements", data / "ossie-requirements.txt", "python"], semantic(data, documents)),
-        ("cedar validate", "CEDAR", ["cedar"], cedar(root, "validate")),
-        ("cedar format", "CEDAR", ["cedar"], cedar(root, "format")),
+        ("vacuum", "VACUUM", "vacuum", vacuum(root, data)),
+        ("oasdiff breaking", "OASDIFF", "oasdiff", breaking(root, base, "services")),
+        ("datacontract breaking", "DATACONTRACT",
+         [*uvx, "-c", data / "datacontract-requirements.txt", "--from", datacontract, "datacontract"],
+         breaking(root, base, "contracts")),
+        ("ossie", "OSSIE", [*uvx, "--with-requirements", data / "ossie-requirements.txt", "python"],
+         semantic(data, documents)),
+        ("cedar validate", "CEDAR", "cedar", cedar(root, "validate")),
+        ("cedar format", "CEDAR", "cedar", cedar(root, "format")),
     ):
         if tool in missing:
             continue

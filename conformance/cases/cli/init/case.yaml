@@ -14,6 +14,7 @@ expect:
   - stringline.yaml
   - AGENTS.md
   - CODEOWNERS
+  - requirements-stringline.txt
   - org/.gitkeep
   - services/.gitkeep
   - events/.gitkeep
@@ -27,6 +28,8 @@ expect:
     sinks: null
     policies: null
     estate.mk: null
+    requirements-stringline.txt:
+      contains: ["stringline=="]
     stringline.yaml:
       contains: ['org: "acme"']
     AGENTS.md:

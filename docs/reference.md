@@ -221,11 +221,20 @@ workflow templates. `stringline version` prints the release.
 
 `stringline init` writes a `Makefile`. CI runs the same targets.
 
+`stringline install-tools` downloads Cedar, oasdiff and Vacuum into
+`~/.local/bin`. With `--estate`, it selects Vacuum and oasdiff when
+the current estate has OpenAPI files and Cedar when it has Cedar policies.
+It verifies every selected archive before installing any binaries. The
+binaries are available for Linux and macOS on x86-64 and ARM64.
+
+The Python tools run through `uvx` with every dependency version pinned,
+without hash enforcement.
+
 | Target | Does |
 | --- | --- |
 | `make check` | `stringline check --full`, then the estate's own checks |
 | `make index` | `stringline index`, as JSON on stdout |
-| `make install-ci` | Installs uv, Vacuum and oasdiff with APIs, and Cedar with policies. Checks each release archive's SHA-256. |
+| `make install-ci` | Installs the pinned uv release and runs `stringline install-tools --estate`. Checks each release archive's SHA-256. |
 
 | Variable | Use |
 | --- | --- |
@@ -233,8 +242,8 @@ workflow templates. `stringline version` prints the release.
 | `CEDAR=false` | Skips the Cedar CLI. `stringline check` still checks policy IDs and references. |
 | `VERBOSE=1` | Echoes each command. |
 
-Existing APIs need [oasdiff](https://github.com/oasdiff/oasdiff) on `PATH`
-for the breaking-change diff. `make install-ci` puts it in
+Existing APIs need [oasdiff](https://github.com/oasdiff/oasdiff) for the
+breaking-change diff. `make install-ci` puts it in
 `~/.local/bin`.
 
 ### estate.mk
@@ -780,7 +789,7 @@ A released code keeps its meaning.
 | `SL-CLI-001` | the command line or the estate directory cannot be used |
 | `SL-CLI-002` | an unexpected failure stopped the run |
 | `SL-TOOL-001` | a validator failed |
-| `SL-TOOL-002` | a pinned tool is missing |
+| `SL-TOOL-002` | a pinned tool is missing or could not be installed |
 | `SL-MAN-001` | stringline.yaml cannot be read or parsed |
 | `SL-MAN-002` | the stringline pin is missing, malformed or another release |
 | `SL-MAN-003` | org is not a GitHub organization handle |
