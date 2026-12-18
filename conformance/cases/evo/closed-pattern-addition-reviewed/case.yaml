@@ -1,0 +1,12 @@
+description: A property added to a closed object where a patternProperties pattern admitted its name passes with the review label.
+base: commerce
+reviewed: true
+history:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: base.schema.yaml
+files:
+  events/commerce/order.placed.v1.schema.yaml:
+    from: order.placed.v1.schema.yaml
+expect:
+  exit: 0
+  diagnostics: []
