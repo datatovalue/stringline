@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: stringline-sync
     env:
-      STRINGLINE_SOURCE: git+https://github.com/datatovalue/stringline@v0.2.0
+      STRINGLINE_SOURCE: stringline==0.2.0
       STRINGLINE_SHA256: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -120,9 +120,6 @@ jobs:
       - name: Install pinned validators
         shell: bash
         run: make install-ci
-      - name: Install the Stringline core
-        shell: bash
-        run: make install-stringline
       - name: Check declarations
         shell: bash
-        run: make check BASE_REF="$BASE_REF" STRINGLINE="$(uv tool dir --bin)/stringline"
+        run: make check BASE_REF="$BASE_REF"
