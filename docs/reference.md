@@ -651,6 +651,17 @@ with a repeated logical name is compared with the strongest remaining
 merge-base assessment for that name. Only an unambiguous match within
 that logical name removes a base column from this fallback.
 
+### Dataset schema changes
+
+When `datacontract breaking` reports a breaking change, raise the major
+component of the ODCS `version` (for example, from `1.4.0` to `2.0.0`) since
+the merge base and apply `schema-change-reviewed` (`SL-EVO-012`).
+The diagnostic shows both versions and the tool's report.
+
+To remove a contract, mark it `retired` in a change that reaches the target
+branch first, then apply `schema-change-reviewed` to the removal
+(`SL-EVO-013`). Accepted changes are reported as notes.
+
 ## Sinks
 
 One profile per destination, `sinks/<sink>.yaml`:
@@ -858,6 +869,8 @@ A released code keeps its meaning.
 | `SL-EVO-009` | the fields a sink mapping lists changed |
 | `SL-EVO-010` | a column's personalData label was lowered |
 | `SL-EVO-011` | a column's personalData label was removed |
+| `SL-EVO-012` | a dataset contract has a breaking change |
+| `SL-EVO-013` | a dataset contract was removed |
 | `SL-SNK-001` | a sink profile does not match its file name |
 | `SL-SNK-002` | a sink mapping lacks its event major |
 | `SL-SNK-003` | a sink mapping names an event major no file declares |

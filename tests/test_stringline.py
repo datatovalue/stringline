@@ -772,6 +772,100 @@ class Estate(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("datacontract breaking: passed", result.stdout)
 
+    def test_contract_breaking_requires_a_higher_major_and_review(self):
+        manifest = self.estate / "stringline.yaml"
+        manifest.write_text(manifest.read_text().replace('org: ""', "org: acme"))
+        (self.estate / "CODEOWNERS").write_text("* @acme/commerce\n")
+        path = self.estate / "contracts/commerce/orders.odcs.yaml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        original = (EXAMPLE / str(path.relative_to(self.estate))).read_text()
+        # Keep a real ODCS document without references to other example declarations.
+        original = original.split("team:")[0] + "schema: [{name: orders, properties: [{name: id}, {name: total}]}]\n"
+        path.write_text(original)
+        base = commit(self.estate)
+        path.write_text(original.replace("1.0.0", "9.0.0"))
+        commit(self.estate)
+        tool = self.tmp / "datacontract"
+        comparison = """#!/bin/sh
+grep -q '^version: 1.0.0$' "$3" && grep -q 'name: total' "$3" &&
+    ! grep -q 'name: total' "$4" || exit 2
+"""
+        report = """\
+printf '%s\n' '{"is_breaking":true,"entries":[{"level":"error","message":"removed total"}]}'
+exit 1
+"""
+        script(tool, comparison + report)
+        for version, reviewed, severity in (("2.0.0", "1", "note"), ("10.0.0-rc.1", "1", "note"),
+                                            ("2.0.0", "0", "error"), ("2.0.0", "true", "error"),
+                                            ("1.1.0", "1", "error"), ("0.10.0", "1", "error"),
+                                            ("unknown", "1", "error")):
+            with self.subTest(version=version, reviewed=reviewed):
+                path.write_text(original.replace("1.0.0", version).replace(", {name: total}", ""))
+                result = cli("check", "--full", "--json", "--base", base, str(self.estate), cwd=self.tmp,
+                             env={"DATACONTRACT": str(tool), "SCHEMA_CHANGE_REVIEWED": reviewed})
+                self.assertEqual(result.returncode, int(severity == "error"), result.stdout + result.stderr)
+                self.assertEqual(result.stderr, "")
+                diagnostics = [d for d in json.loads(result.stdout) if d["code"] == "SL-EVO-012"]
+                self.assertEqual(len(diagnostics), 1, result.stdout)
+                diagnostic = diagnostics[0]
+                self.assertEqual(diagnostic["severity"], severity)
+                self.assertEqual(diagnostic["file"], str(path.relative_to(self.estate)))
+                for detail in ("1.0.0", version, "removed total", "schema-change-reviewed"):
+                    self.assertIn(detail, diagnostic["message"])
+
+        with self.subTest("working-tree version changes while the tool is running"):
+            path.write_text(original.replace("1.0.0", "1.1.0").replace(", {name: total}", ""))
+            edited = shlex.quote(str(path.with_suffix(".tmp")))
+            target = shlex.quote(str(path))
+            script(tool, comparison + f"sed 's/^version: .*/version: 2.0.0/' \"$4\" > {edited}\n"
+                   f"mv {edited} {target}\n" + report)
+            result = cli("check", "--full", "--json", "--base", base, str(self.estate), cwd=self.tmp,
+                         env={"DATACONTRACT": str(tool), "SCHEMA_CHANGE_REVIEWED": "1"})
+            self.assertIn("version: 2.0.0", path.read_text())
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            errors = [d for d in json.loads(result.stdout) if d["severity"] == "error"]
+            self.assertEqual([d["code"] for d in errors], ["SL-EVO-012"])
+            self.assertIn('"1.0.0" -> "1.1.0"', errors[0]["message"])
+
+        with self.subTest("operational failure even with review and a higher major"):
+            path.write_text(original.replace("1.0.0", "2.0.0"))
+            script(tool, "#!/bin/sh\necho 'could not read contract' >&2\nexit 1\n")
+            result = cli("check", "--full", "--json", "--base", base, str(self.estate), cwd=self.tmp,
+                         env={"DATACONTRACT": str(tool), "SCHEMA_CHANGE_REVIEWED": "1"})
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            errors = [d for d in json.loads(result.stdout) if d["severity"] == "error"]
+            self.assertEqual([d["code"] for d in errors], ["SL-TOOL-001"])
+            self.assertIn("could not read contract", errors[0]["message"])
+
+    def test_contract_removal_requires_retirement_at_the_base_and_review(self):
+        manifest = self.estate / "stringline.yaml"
+        manifest.write_text(manifest.read_text().replace('org: ""', "org: acme"))
+        folder = self.estate / "contracts/commerce"
+        folder.mkdir(parents=True, exist_ok=True)
+        retired, active = (folder / f"{status}.odcs.yaml" for status in ("retired", "active"))
+        for path, status in ((retired, "retired"), (active, "active")):
+            path.write_text(f"apiVersion: v3.2.0\nkind: DataContract\nid: dataset:commerce/{status}\n"
+                            f"domain: commerce\nname: {status}\n"
+                            f"version: 1.0.0\nstatus: {status}\nschema: [{{name: {status}}}]\n")
+        base = commit(self.estate)
+        active.write_text(active.read_text().replace("status: active", "status: retired"))
+        commit(self.estate)
+        retired.unlink()
+        active.unlink()
+        for reviewed in ("1", "0"):
+            with self.subTest(reviewed=reviewed):
+                result = cli("check", "--full", "--json", "--base", base, str(self.estate), cwd=self.tmp,
+                             env={"DATACONTRACT": "false", "SCHEMA_CHANGE_REVIEWED": reviewed})
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                diagnostics = json.loads(result.stdout)
+                expected = {"active.odcs.yaml": "error", "retired.odcs.yaml": "note" if reviewed == "1" else "error"}
+                self.assertEqual({Path(d["file"]).name: d["severity"] for d in diagnostics if d["code"] == "SL-EVO-013"},
+                                 expected)
+                for diagnostic in diagnostics:
+                    if diagnostic["code"] == "SL-EVO-013":
+                        self.assertIn("1.0.0", diagnostic["message"])
+                        self.assertIn("removed", diagnostic["message"])
+
     def test_estate_mk_sets_variables_and_adds_checks(self):
         env = {"HOME": str(self.tmp)}
         # init writes no estate.mk; without one, make runs check, and check runs the standard steps alone.

@@ -393,8 +393,8 @@ def run(argv):
     documents = {}
     if args.command == "check" and args.full:
         read = semantic_reader(documents)
-    diagnostics, index, cedar, estate = check(base, read=read, reviewed=os.getenv("SCHEMA_CHANGE_REVIEWED") == "1",
-                                               parsed=(settings, problem))
+    reviewed = os.getenv("SCHEMA_CHANGE_REVIEWED") == "1"
+    diagnostics, index, cedar, estate = check(base, read=read, reviewed=reviewed, parsed=(settings, problem))
     diagnostics = notes + diagnostics
     failed = any(d.severity == "error" for d in diagnostics)
     if args.command == "export" and not failed:
@@ -410,7 +410,7 @@ def run(argv):
                     or diagnostic.code == "SL-SEM-002"
                     or path.name.endswith(".mapping.yaml") and diagnostic.code == "SL-ONT-006"):
                 documents.pop(path.name, None)
-        extra, steps = full_check(base, data_dir(), documents)
+        extra, steps = full_check(base, data_dir(), documents, reviewed=reviewed)
         diagnostics += extra
     emit(output(argv), diagnostics, index)
     if args.command == "index" and args.cedar and not failed:

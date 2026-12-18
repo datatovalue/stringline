@@ -202,7 +202,12 @@ def execute(case, source, tmp, cli):
         stub = tmp / tool
         behaviour = cli_env[tool]
         if behaviour != "missing":
-            stub.write_text(f"#!/bin/sh\necho simulated-{tool}-output\nexit {int(behaviour == 'fail')}\n")
+            output = f"simulated-{tool}-output"
+            unchanged = ""
+            if tool == "DATACONTRACT" and behaviour == "fail":
+                output = json.dumps({"is_breaking": True, "entries": [{"level": "error", "message": output}]})
+                unchanged = 'cmp -s "$3" "$4" && exit 0\n'
+            stub.write_text(f"#!/bin/sh\n{unchanged}printf '%s\\n' {shlex.quote(output)}\nexit {int(behaviour == 'fail')}\n")
             stub.chmod(0o755)
         cli_env[tool] = str(stub)
 
