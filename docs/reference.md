@@ -29,7 +29,7 @@ the two steps left: add the estate's owner rules to the repository's
 ### check
 
 ```sh
-stringline check [DIR] [--base REF] [--json]
+stringline check [DIR] [--base REF] [--full] [--json]
 ```
 
 Checks the estate in `DIR`, or in the current directory. `--base` is the Git
