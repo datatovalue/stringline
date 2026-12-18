@@ -789,13 +789,14 @@ def scope(settings, uses, pin, entry, contracts, read):
     for i, use in enumerate(uses):
         at, id_ = f"uses[{i}]", used(use)
         if "dataset" in use:
-            if id_ in definitions:
-                fact = definitions[id_]
-                data = contracts[Path(fact["file"])]
+            fact = definitions.get(id_)
+            if fact is None:
+                missing(id_, at)
+            elif (data := contracts.get(Path(fact["file"]))) is None:
+                missing(f"ODCS contract for {id_}", at)
+            else:
                 kept[id_] = fact | {"sha256": hashlib.sha256(data).hexdigest()}
                 files[contract_file(id_)] = data
-            else:
-                missing(id_, at)
             continue
         key = str(use["major"])
         fact = definitions.get(id_, {}).get("majors", {}).get(key)
@@ -928,8 +929,8 @@ def export_files(estate, contracts, destination, typed, check_only):
 
     files, found = {}, []
     for id_, definition in estate["definitions"].items():
-        if id_.startswith("dataset:"):
-            files[contract_file(id_)] = contracts[Path(definition["file"])]
+        if id_.startswith("dataset:") and (data := contracts.get(Path(definition["file"]))) is not None:
+            files[contract_file(id_)] = data
         for major, fact in definition.get("majors", {}).items():
             path = Path(fact["file"])
             try:
