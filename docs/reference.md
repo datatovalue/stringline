@@ -83,6 +83,12 @@ workflow in the same repository with `statuses: write` can write the same
 status. Require code-owner review for changes to `.github/workflows/` to
 protect who can change those workflows.
 
+A waiver also binds to the target branch. After retargeting a pull request,
+remove and re-add the label to review the comparison with the new target.
+When two events arrive together, the check retries a missing status at
+ten-second intervals for up to twelve retries. If the writer finishes later,
+rerun the check.
+
 In a [linked repository](linking.md), `check` verifies what `uses` lists
 instead, and ignores `--base`.
 
