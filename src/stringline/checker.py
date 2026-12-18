@@ -343,7 +343,8 @@ def manifest(text, any_release=False):
         return problem("SL-MAN-002", f'Expected stringline: "{PIN}" (major.minor).')
     if pin != PIN and not any_release:
         return None, Diagnostic("SL-MAN-002", f'stringline.yaml pins Stringline "{pin}", but this is Stringline {__version__}; '
-                                "run the pinned release or bump the pin in its own PR", "stringline.yaml", where="")
+                                "run the pinned release or run `stringline init --update` in its own PR",
+                                "stringline.yaml", where="")
     if "org" in data and "estate" in data:
         return problem("SL-MAN-007", "set org in an estate or estate in a linked repository, not both")
     return data, None

@@ -6,11 +6,12 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import stat
 import subprocess
 import tempfile
 
-from . import agents
-from .checker import from_disk, git, hidden
+from . import __version__, agents
+from .checker import WORKFLOW, from_disk, git, hidden
 from .diagnostics import Diagnostic, Invalid, git_failure, reason
 from .federation import read_file
 from .tools import binary_command
@@ -181,8 +182,31 @@ def tool_command(override, default):
     return command
 
 
-def full_check(base, data, documents):
-    diagnostics, summaries, missing = [], [], set()
+def template_drift(expected):
+    for path, content in expected.items():
+        file = os.path.relpath(path)
+        workflow = path.match(WORKFLOW)
+        try:
+            if not stat.S_ISREG(path.stat().st_mode):
+                state = "is not a regular file"
+            elif path.read_bytes().replace(b"\r\n", b"\n") == content.replace(b"\r\n", b"\n"):
+                continue
+            else:
+                state = f"differs from Stringline {__version__}"
+        except FileNotFoundError:
+            state = "is missing"
+        except OSError as error:
+            state = reason(error)
+        root = path.parents[2] if workflow else Path.cwd()
+        hint = ("update the symlink's source or replace the link" if agents.link_below(root, path.relative_to(root))
+                else "run `stringline init --update` and review the diff")
+        yield Diagnostic("SL-TPL-002" if workflow else "SL-TPL-001", f"{state}; {hint}", file,
+                         severity="warning" if workflow else "error")
+
+
+def full_check(base, data, documents, expected):
+    drift = list(template_drift(expected))
+    diagnostics, summaries, missing = list(drift), [], set()
     datacontract = (data / "datacontract-requirements.in").read_text(encoding="utf-8").strip()
     uvx = ["uvx", "--isolated", "--python", ">=3.12"]
     for name, tool, default, calls in (
@@ -234,8 +258,9 @@ def full_check(base, data, documents):
             calls.close()
     try:
         with contextlib.redirect_stdout(io.StringIO()):
-            agents.install(Path.cwd(), check=True, read_file=read_agent_file)
-        summaries.append("agents install: passed")
+            agents.install(Path.cwd(), check=True, skill_files=False, read_file=read_agent_file)
+        if not any(Path(d.file).name == agents.SKILL.name for d in drift):
+            summaries.append("agents install: passed")
     except Invalid as error:
         diagnostics.append(Diagnostic(error.code, str(error), error.file))
     except (SystemExit, ValueError, OSError) as error:

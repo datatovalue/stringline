@@ -1,0 +1,23 @@
+description: Full checks diagnose outdated template files, with a warning for a customized workflow.
+base: commerce
+command: check --full
+files:
+  Makefile: stale Makefile
+  .agents/skills/stringline/SKILL.md: stale skill
+  .claude/skills/stringline/SKILL.md: null
+  requirements-stringline.txt: "stringline==0.1.0\n"
+  .github/workflows/stringline.yml: custom workflow
+env:
+  VACUUM: pass
+  OASDIFF: pass
+  DATACONTRACT: pass
+  OSSIE: pass
+  CEDAR: pass
+expect:
+  exit: 1
+  diagnostics:
+  - {code: SL-TPL-001, path: Makefile, severity: error, contains: "stringline init --update"}
+  - {code: SL-TPL-001, path: .agents/skills/stringline/SKILL.md, severity: error}
+  - {code: SL-TPL-001, path: .claude/skills/stringline/SKILL.md, severity: error, contains: "missing"}
+  - {code: SL-TPL-001, path: requirements-stringline.txt, severity: error}
+  - {code: SL-TPL-002, path: .github/workflows/stringline.yml, severity: warning}

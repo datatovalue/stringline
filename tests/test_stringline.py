@@ -4470,6 +4470,45 @@ class Estate(unittest.TestCase):
         self.assertEqual(self.errors(self.check()), [
             'events/fixtures/commerce/order.placed.v1/basic.json: $.terms: fails const: "2026-01-01"'])
 
+    def test_update_refreshes_the_repository_workflow_for_a_nested_estate(self):
+        git(self.tmp, "init", "-q")
+        (self.tmp / "CODEOWNERS").write_text("* @acme/team\n")
+        workflow = self.tmp / ".github/workflows/stringline.yml"
+        workflow.parent.mkdir(parents=True)
+        workflow.write_text("# custom workflow\n")
+        manifest = self.estate / "stringline.yaml"
+        old = b"org: acme\r\nexternal: {}\r\n'stringline': '0.1' # keep this\r\n"
+        manifest.write_bytes(old)
+        result = cli("init", "--update", "estate", cwd=self.tmp)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(manifest.read_bytes(), old.replace(b"'0.1'", f'"{PIN}"'.encode()))
+        self.assertIn('working-directory: "estate"', workflow.read_text())
+        self.assertNotIn("# custom workflow", workflow.read_text())
+        self.assertEqual(cli("check", "--full", "--json", "estate", cwd=self.tmp).returncode, 0)
+        workflow.write_text("# local customization\n")
+        result = cli("check", "--full", "--json", "estate", cwd=self.tmp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual([(d["file"], d["severity"]) for d in json.loads(result.stdout)
+                          if d["code"] == "SL-TPL-002"], [("../.github/workflows/stringline.yml", "warning")])
+
+    def test_update_leaves_files_untouched_when_a_managed_destination_is_a_link(self):
+        self.pin('stringline: "0.1"')
+        before = (self.estate / "stringline.yaml").read_bytes()
+        makefile = self.estate / "Makefile"
+        makefile.write_bytes(b"old Makefile\n")
+        other = self.tmp / "elsewhere.md"
+        other.write_bytes(b"other file\n")
+        skill = self.estate / ".claude" / agents.SKILL
+        skill.unlink()
+        skill.symlink_to(other)
+        result = cli("init", "--update", cwd=self.estate)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("is a symlink", result.stderr)
+        self.assertTrue(skill.is_symlink())
+        self.assertEqual(other.read_bytes(), b"other file\n")
+        self.assertEqual(makefile.read_bytes(), b"old Makefile\n")
+        self.assertEqual((self.estate / "stringline.yaml").read_bytes(), before)
+
     def test_init_takes_org_from_the_flag_or_the_github_origin(self):
         # init never rewrites an existing stringline.yaml, so a rerun with --org would change nothing.
         unset = "next: set org in stringline.yaml, configure a reviewer in CODEOWNERS, then run make check in "

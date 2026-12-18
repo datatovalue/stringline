@@ -1,0 +1,11 @@
+description: A release pin mismatch points to the template update command.
+base: minimal
+files:
+  stringline.yaml: |
+    stringline: "0.1"
+    org: acme
+    external: {}
+expect:
+  exit: 1
+  diagnostics:
+  - {code: SL-MAN-002, path: stringline.yaml, contains: "stringline init --update"}

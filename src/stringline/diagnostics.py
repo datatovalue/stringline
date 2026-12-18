@@ -11,6 +11,8 @@ CODES = {
     "SL-CLI-002": "an unexpected failure stopped the run",
     "SL-TOOL-001": "a validator failed",
     "SL-TOOL-002": "a pinned tool is missing or could not be installed",
+    "SL-TPL-001": "an estate Makefile, skill or exact release pin differs from the template",
+    "SL-TPL-002": "an estate workflow differs from the template",
     "SL-MAN-001": "stringline.yaml cannot be read or parsed",
     "SL-MAN-002": "the stringline pin is missing, malformed or another release",
     "SL-MAN-003": "org is not a GitHub organization handle",

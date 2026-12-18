@@ -155,13 +155,11 @@ def target_location(path):
         return (found.st_dev, found.st_ino), path.relative_to(parent)
 
 
-def write_install(plan, shown):
+def write_files(changes, shown, *, command):
     """Apply the validated plan and undo successful changes if a later write fails."""
     created, written = [], []
     try:
-        for target, _, current, new, _ in plan:
-            if new == current:
-                continue
+        for target, content in changes:
             for directory in reversed(target.parents):
                 if directory.is_dir():
                     continue
@@ -172,7 +170,7 @@ def write_install(plan, shown):
                         raise
                 else:
                     created.append(directory)
-            temporary = stage(target, new.encode("utf-8"))
+            temporary = stage(target, content)
             try:
                 # Check at write time: an earlier target can have reached this file via another spelling.
                 backup = move_aside(target) if target.exists() else None
@@ -183,8 +181,6 @@ def write_install(plan, shown):
                     written.append((target, None))
             finally:
                 temporary.unlink(missing_ok=True)
-        for target, _, current, new, _ in plan:
-            print(f"agents: {shown(target)} is current" if new == current else f"agents: wrote {shown(target)}")
     except OSError as error:
         failures = [f"{shown(target)}: {reason(error)}"]
         for path, backup in reversed(written):
@@ -208,7 +204,18 @@ def write_install(plan, shown):
             try:
                 backup.unlink()
             except OSError as error:
-                print(f"agents: could not remove backup {shown(backup)}: {reason(error)}", file=sys.stderr)
+                print(f"{command}: could not remove backup {shown(backup)}: {reason(error)}", file=sys.stderr)
+
+
+def check_writable(target, current, new, shown):
+    if current == new:
+        return
+    directory = next(part for part in target.parents if part.exists())
+    # Renaming over a file could replace a read-only one; refuse that and an unwritable directory.
+    if not os.access(directory, os.W_OK | os.X_OK):
+        raise InputError(f"{shown(directory)} is not writable")
+    if current is not None and not os.access(target, os.W_OK):
+        raise InputError(f"{shown(target)} is read-only")
 
 
 def install(repo=None, check=False, estate=None, skill_files=True, *, read_file=read):
@@ -284,15 +291,14 @@ def install(repo=None, check=False, estate=None, skill_files=True, *, read_file=
         # A CRLF checkout of the same text is current.
         if current is not None and current.replace("\r\n", "\n") == new.replace("\r\n", "\n"):
             new = current
-        if not check and new != current:
-            # Renaming over a file could replace a read-only one; refuse that and an unwritable directory.
-            if not os.access(directory, os.W_OK | os.X_OK):
-                raise InputError(f"{shown(directory)} is not writable")
-            if current is not None and not os.access(target, os.W_OK):
-                raise InputError(f"{shown(target)} is read-only")
+        if not check:
+            check_writable(target, current, new, shown)
         plan.append((target, text, current, new, there))
     if not check:
-        write_install(plan, shown)
+        write_files(((target, new.encode("utf-8")) for target, _, current, new, _ in plan if new != current),
+                    shown, command="agents")
+        for target, _, current, new, _ in plan:
+            print(f"agents: {shown(target)} is current" if new == current else f"agents: wrote {shown(target)}")
         return
     for target, text, current, new, there in plan:
         if new == current:

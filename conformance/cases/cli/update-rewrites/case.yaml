@@ -1,0 +1,58 @@
+description: Update restores managed estate files and preserves declarations and local instructions.
+base: minimal
+command: init --update
+files:
+  stringline.yaml: |
+    # The release pin.
+    stringline: '0.1' # Keep this comment.
+    org: acme
+    verbs: [viewed]
+    external: {}
+  Makefile: old Makefile
+  .github/workflows/stringline.yml: old workflow
+  .agents/skills/stringline/SKILL.md: old skill
+  .claude/skills/stringline/SKILL.md: old skill
+  requirements-stringline.txt: "stringline==0.1.0\n"
+  AGENTS.md: |
+    # Keep these instructions
+    <!-- stringline:begin -->
+    Old instructions.
+    <!-- stringline:end -->
+    Keep this line too.
+  estate.mk: "ESTATE_CHECKS := validate-local\n"
+  events/shop/example.schema.yaml: "title: existing declaration\n"
+expect:
+  exit: 0
+  diagnostics: []
+  files:
+    stringline.yaml: |
+      # The release pin.
+      stringline: "0.2" # Keep this comment.
+      org: acme
+      verbs: [viewed]
+      external: {}
+    Makefile:
+      contains: ['-include estate.mk', 'check --full']
+      absent: [old Makefile]
+    .github/workflows/stringline.yml:
+      contains: ['working-directory: "."']
+      absent: [old workflow]
+    .agents/skills/stringline/SKILL.md:
+      contains: ['name: stringline']
+      absent: [old skill]
+    .claude/skills/stringline/SKILL.md:
+      contains: ['name: stringline']
+      absent: [old skill]
+    requirements-stringline.txt: "stringline==0.2.0\n"
+    AGENTS.md:
+      contains:
+        - |-
+          # Keep these instructions
+          <!-- stringline:begin (managed by stringline agents install) -->
+        - |-
+          <!-- stringline:end -->
+          Keep this line too.
+      absent: [Old instructions.]
+    estate.mk: "ESTATE_CHECKS := validate-local\n"
+    events/shop/example.schema.yaml: "title: existing declaration\n"
+    services: null
