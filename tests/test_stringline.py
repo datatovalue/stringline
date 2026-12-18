@@ -3221,6 +3221,17 @@ class Estate(unittest.TestCase):
         contract.write_text(contract_text)
         segment.write_text(segment.read_text().replace("{unique_after_mapping: true}", "{unique_after_mapping: true, max_name: 1_5}"))
         self.assertEqual(self.checked()[0], ['SL-SNK-022 sinks/segment_spec.yaml: /constraints/max_name: fails type: "integer"'])
+        original = (EXAMPLE / segment.relative_to(self.estate)).read_text()
+        for field, tag, value in (("enabled", "bool", "off"), ("max_name", "int", "1_000"),
+                                  ("max_name", "float", "1_000")):
+            with self.subTest(tag):
+                end = f"enabled: !!{tag} {value}" if field == "enabled" else "\n".join(
+                    ("enabled: true", f"constraints: {{max_name: !!{tag} {value}}}"))
+                segment.write_text(original.replace("enabled: true", end).replace(
+                    "constraints: {unique_after_mapping: true}\n", ""))
+                error = self.checked()[0]
+                self.assertEqual(len(error), 1)
+                self.assertIn(f"cannot read the value as !!{tag}", error[0])
 
     def test_the_export_is_strict_json(self):
         self.example()

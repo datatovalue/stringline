@@ -253,6 +253,11 @@ class DuplicateKey(Unreadable):
 class SchemaLoader(EstateLoader):
     """Read schema-gated declarations with YAML 1.2 core scalar types."""
 
+    core_bool = re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$")
+    core_int = re.compile(r"^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$")
+    core_float = re.compile(r"^(?:[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?|"
+                            r"[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$")
+
     yaml_implicit_resolvers = {
         first: [(tag, pattern) for tag, pattern in resolvers
                 if tag.rsplit(":", 1)[1] not in {"bool", "int", "float", "value"}]
@@ -280,22 +285,32 @@ class SchemaLoader(EstateLoader):
                 pass
         return super().flatten_mapping(node)
 
-    def construct_core_int(self, node):
+    def core_scalar(self, node, pattern):
         value = self.construct_scalar(node)
+        if not pattern.fullmatch(value):
+            raise ValueError("invalid YAML 1.2 core scalar")
+        return value
+
+    def construct_core_bool(self, node):
+        return self.core_scalar(node, self.core_bool).lower() == "true"
+
+    def construct_core_int(self, node):
+        value = self.core_scalar(node, self.core_int)
         if value.startswith(("0o", "0x")):
             return int(value, 0)
         return int(value, 10)
 
+    def construct_core_float(self, node):
+        self.core_scalar(node, self.core_float)
+        return self.construct_yaml_float(node)
 
-SchemaLoader.add_implicit_resolver("tag:yaml.org,2002:bool",
-                                  re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), "tTfF")
-SchemaLoader.add_implicit_resolver("tag:yaml.org,2002:int",
-                                  re.compile(r"^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$"), "-+0123456789")
-SchemaLoader.add_implicit_resolver(
-    "tag:yaml.org,2002:float",
-    re.compile(r"^(?:[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?|"
-               r"[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$"), "-+0123456789.")
+
+SchemaLoader.add_implicit_resolver("tag:yaml.org,2002:bool", SchemaLoader.core_bool, "tTfF")
+SchemaLoader.add_implicit_resolver("tag:yaml.org,2002:int", SchemaLoader.core_int, "-+0123456789")
+SchemaLoader.add_implicit_resolver("tag:yaml.org,2002:float", SchemaLoader.core_float, "-+0123456789.")
+SchemaLoader.add_constructor("tag:yaml.org,2002:bool", SchemaLoader.construct_core_bool)
 SchemaLoader.add_constructor("tag:yaml.org,2002:int", SchemaLoader.construct_core_int)
+SchemaLoader.add_constructor("tag:yaml.org,2002:float", SchemaLoader.construct_core_float)
 
 
 def place(error):
