@@ -1,5 +1,5 @@
 """Validate an estate's declarations and build their reverse index."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 import contextlib
 import fnmatch
 import json
@@ -838,7 +838,7 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                 if item["property"] == "personalData"]
 
     def base_column_labels(path):
-        labels = {}
+        labels = defaultdict(list)
         try:
             old = yaml.load(at_base(path), Loader=EstateLoader)
         except OSError:
@@ -851,12 +851,14 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             return labels
         columns = tables[0].get("properties")
         for field in columns if isinstance(columns, list) else []:
+            if not isinstance(field, dict) or not isinstance(name := field.get("name"), str):
+                continue
             try:
                 values = column_labels(field)
-                if len(values) == 1 and values[0][1] in LABELS:
-                    labels[field["name"]] = values[0][1]
             except (KeyError, AttributeError, TypeError):
-                continue
+                values = []
+            assessment = values[0][1] if len(values) == 1 and values[0][1] in LABELS else UNASSESSED
+            labels[name].append((field.get("physicalName", name), assessment))
         return labels
 
     def label(path, field, at):
@@ -887,7 +889,10 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
             if isinstance(tables, list) and len(tables) == 1:
                 table, columns, matched, unnamed = as_mapping(tables[0], "schema[0]"), [], {}, False
                 previous = base_column_labels(path) if str(path) in contract_history else {}
-                for j, field in enumerate(table.get("properties", [])):
+                fields = table.get("properties", [])
+                name_counts = Counter(field.get("name") for field in fields
+                                      if isinstance(field, dict) and isinstance(field.get("name"), str))
+                for j, field in enumerate(fields):
                     at = f"schema[0].properties[{j}]"
                     personal = label(path, field, at)
                     # Sinks and code read a column by its physical name; Cedar keeps the name.
@@ -895,7 +900,10 @@ def check(base, read=from_disk, reviewed=False, extra_events=(), any_release=Fal
                     if not (named(path, f"{at}.name", field["name"]) and named(path, f"{at}.physicalName", match)):
                         unnamed = True
                         continue
-                    before = previous.get(field["name"])
+                    old_columns = previous.get(field["name"], ())
+                    if name_counts[field["name"]] > 1 or len(old_columns) > 1:
+                        old_columns = [column for column in old_columns if column[0] == match]
+                    before = old_columns[0][1] if len(old_columns) == 1 else UNASSESSED
                     if lowered(before, personal):
                         report("SL-EVO-010", path, f"lowered personalData ({before} -> {personal}) requires "
                                "schema-change-reviewed", at)

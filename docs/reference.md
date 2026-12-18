@@ -552,6 +552,9 @@ Removing the label from a column that was assessed at the merge base also
 needs `schema-change-reviewed` (`SL-EVO-011`). An accepted removal is
 reported as a note.
 
+When a logical column name repeats in either version, the comparison also
+requires the same match name.
+
 ## Sinks
 
 One profile per destination, `sinks/<sink>.yaml`:
