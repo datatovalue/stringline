@@ -26,7 +26,7 @@ import yaml
 import stringline
 from stringline import agents, checker, federation
 from stringline.checker import PIN, check, dumps
-from stringline.cli import init, rendered, run
+from stringline.cli import init, main, rendered, run
 from stringline.diagnostics import CODES
 from stringline.event_schema import compatibility, resolved, schema_errors
 
@@ -6083,22 +6083,54 @@ class Agents(unittest.TestCase):
         if not alias.is_dir():
             self.skipTest("requires a case-insensitive volume")
         self.assertTrue(alias.samefile(self.home / ".agents"))
-        config = alias / agents.SKILL
-        env = {"CLAUDE_CONFIG_DIR": str(config)}
         before = snapshot(self.home)
 
-        result = self.install("--global", "--check", env=env)
-        with self.subTest("check"):
-            self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertNotIn("agents: run", result.stderr)
-            self.assertEqual(snapshot(self.home), before)
+        config = alias / agents.SKILL
+        upper_env = {"CLAUDE_CONFIG_DIR": str(config)}
+        result = self.install("--global", "--check", env=upper_env)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertNotIn("agents: run", result.stderr)
+        self.assertEqual(snapshot(self.home), before)
 
-        result = self.install("--global", env=env)
-        with self.subTest("install"):
-            self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertTrue(result.stderr.startswith("SL-CLI-001 "), result.stderr)
-            self.assertIn("would be one file, or one inside the other", result.stderr)
-            self.assertEqual(snapshot(self.home), before)
+        for leaf in ("SKILL.md", "skill.md"):
+            result = self.install("--global", env={"CLAUDE_CONFIG_DIR": str(config.with_name(leaf))})
+            with self.subTest(leaf=leaf, check="snapshot"):
+                self.assertEqual(snapshot(self.home), before)
+            with self.subTest(leaf=leaf, check="diagnostic"):
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertTrue(result.stderr.startswith("SL-CLI-001 "), result.stderr)
+                if leaf == "SKILL.md":
+                    self.assertIn("would be one file, or one inside the other", result.stderr)
+                else:
+                    self.assertIn(str(config.with_name(leaf) / agents.SKILL), result.stderr)
+
+    def test_install_rolls_back_overwritten_and_created_files(self):
+        skill = self.repo / ".agents" / agents.SKILL
+        skill.parent.mkdir(parents=True)
+        skill.write_bytes(b"# Old skill\r\n")
+        skill.chmod(0o640)
+        before = snapshot(self.repo)
+        replace = os.replace
+
+        def fail_final_write(source, target):
+            if target == self.agents_md:
+                # The earlier replacement and directory creation use the real filesystem.
+                self.assertEqual(skill.read_text(), self.skill)
+                self.assertTrue((self.repo / ".claude" / agents.SKILL).is_file())
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return replace(source, target)
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch("stringline.agents.os.replace", side_effect=fail_final_write), \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr), \
+                self.assertRaises(SystemExit) as raised:
+            main(["agents", "install", "--repo", str(self.repo)])
+        with self.subTest("snapshot"):
+            self.assertEqual(snapshot(self.repo), before)
+        with self.subTest("diagnostic"):
+            self.assertEqual(raised.exception.code, 1)
+            self.assertEqual(stderr.getvalue(), "SL-CLI-001 stringline: AGENTS.md: No space left on device\n")
+            self.assertEqual(stdout.getvalue(), "")
 
     def test_check_reads_through_links(self):
         # Both personal copies link into another Git repository, as skillshare sets them up.

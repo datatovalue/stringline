@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 from . import __version__
+from .diagnostics import reason
 
 # Codex and Gemini CLI read .agents/skills; Claude Code reads only its own .claude/skills.
 SKILL_DIRS = (".agents", ".claude")
@@ -108,7 +109,7 @@ def read(path, name):
         raise ValueError(f"{name}: {error.strerror}") from error
 
 
-def replace(path, text):
+def replace(path, data):
     """Write through a temporary file, so a failed write leaves the old file whole; keep an existing file's mode."""
     if path.exists():
         mode = stat.S_IMODE(path.stat().st_mode)
@@ -118,8 +119,8 @@ def replace(path, text):
         mode = 0o666 & ~umask
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as file:
-            file.write(text)
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
         os.chmod(tmp, mode)
         os.replace(tmp, path)
     except BaseException:
@@ -139,6 +140,50 @@ def target_location(path):
             # The install preflight reports unreadable paths.
             return None
         return (found.st_dev, found.st_ino), path.relative_to(parent)
+
+
+def write_install(plan, shown):
+    """Apply the validated plan and undo successful changes if a later write fails."""
+    created, written = [], []
+    try:
+        for target, _, current, new, _ in plan:
+            if new == current:
+                continue
+            for directory in reversed(target.parents):
+                if directory.is_dir():
+                    continue
+                try:
+                    directory.mkdir()
+                except FileExistsError:
+                    if not directory.is_dir():
+                        raise
+                else:
+                    created.append(directory)
+            # Read at write time: a previous write can have reached this file via another spelling.
+            try:
+                previous = target.read_bytes()
+            except FileNotFoundError:
+                previous = None
+            replace(target, new.encode("utf-8"))
+            written.append((target, previous))
+        for target, _, current, new, _ in plan:
+            print(f"agents: {shown(target)} is current" if new == current else f"agents: wrote {shown(target)}")
+    except OSError as error:
+        failures = [f"{shown(target)}: {reason(error)}"]
+        for path, previous in reversed(written):
+            try:
+                if previous is None:
+                    path.unlink()
+                else:
+                    replace(path, previous)
+            except OSError as undo_error:
+                failures.append(f"could not roll back {shown(path)}: {reason(undo_error)}")
+        for directory in reversed(created):
+            try:
+                directory.rmdir()
+            except OSError as undo_error:
+                failures.append(f"could not remove {shown(directory)}: {reason(undo_error)}")
+        raise ValueError("; ".join(failures)) from error
 
 
 def install(repo=None, check=False, estate=None, skill_files=True):
@@ -221,17 +266,16 @@ def install(repo=None, check=False, estate=None, skill_files=True):
             if current is not None and not os.access(target, os.W_OK):
                 raise ValueError(f"{shown(target)} is read-only")
         plan.append((target, text, current, new, there))
+    if not check:
+        write_install(plan, shown)
+        return
     for target, text, current, new, there in plan:
         if new == current:
             print(f"agents: {shown(target)} is current")
-        elif check:
+        else:
             state = ("is missing" if current is None else "has no stringline block" if text is None and not MARKER.search(current)
                      else f"differs from Stringline {__version__}")
             problems.append(f"agents: {shown(target)} {state}{there}")
-        else:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            replace(target, new)
-            print(f"agents: wrote {shown(target)}")
     if problems:
         # Install refuses any link and cannot repair what it cannot read, so suggest it only where it works.
         hint = [f"agents: run `stringline agents install {rerun}`"] if repairable else []
