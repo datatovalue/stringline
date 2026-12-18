@@ -177,7 +177,7 @@ def execute(case, source, tmp, cli):
     overlay(repo, case.get("files", {}), source, rev)
     command = shlex.split(case.get("command", "check"))
     sub = next(iter(command[2:] if command[:1] == ["--root"] else command), "")
-    if sub not in {"check", "index", "sync", "export", "init", "agents"}:
+    if sub not in {"check", "index", "sync", "export", "init", "agents"} and command != ["selftest"]:
         raise ValueError(f"unknown command {command}")
     if any(Path(v).is_absolute() or ".." in Path(v).parts for arg in command[1:] for v in (arg.split("=", 1)[-1],)):
         raise ValueError(f"command path leaves repository: {command}")

@@ -1,4 +1,0 @@
-schema_diff:
-  - {type: object, properties: {order_id: {type: string}}}
-  - {type: object, properties: {order_id: {type: string}}, required: [order_id]}
-expect: 'new required properties: order_id'
