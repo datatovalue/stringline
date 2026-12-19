@@ -1,0 +1,31 @@
+description: A removed API and two failed comparisons are reported in merge-base order.
+base: commerce
+command: check --full
+history:
+  CODEOWNERS: |
+    * @acme/commerce
+  services/archived/openapi.yaml: &api |
+    openapi: 3.1.2
+    info: {title: Example API, version: 1.0.0}
+    paths: {}
+  services/status/openapi.yaml: *api
+files:
+  services/archived/openapi.yaml: null
+env:
+  VACUUM: pass
+  OASDIFF: fail
+  DATACONTRACT: pass
+  OSSIE: pass
+  CEDAR: pass
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-TOOL-001, path: services/archived/openapi.yaml, contains: Removed API}
+    - {code: SL-TOOL-001, path: services/commerce.checkout/openapi.yaml, contains: simulated-OASDIFF-output}
+    - {code: SL-TOOL-001, path: services/status/openapi.yaml, contains: simulated-OASDIFF-output}
+  stdout_absent: ["oasdiff breaking: passed"]
+  stderr_contains:
+    - |
+      SL-TOOL-001 services/archived/openapi.yaml: Removed API: services/archived/openapi.yaml
+      SL-TOOL-001 services/commerce.checkout/openapi.yaml: oasdiff breaking exited 1: simulated-OASDIFF-output
+      SL-TOOL-001 services/status/openapi.yaml: oasdiff breaking exited 1: simulated-OASDIFF-output

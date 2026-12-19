@@ -133,7 +133,8 @@ def breaking(root, base, layer, diagnostics, reviewed):
         revision = f"{base}:./{path}"
         if api:
             if not exists:
-                raise Invalid(f"Removed API: {path}", str(path), "SL-TOOL-001")
+                diagnostics.append(Diagnostic("SL-TOOL-001", f"Removed API: {path}", str(path)))
+                continue
             current = inside(root, path)
             yield ["breaking", revision, current, "--fail-on", "WARN", "--allow-external-refs=false", "--fetch=false"], str(path)
         else:
@@ -326,8 +327,6 @@ def full_check(root, base, data, documents, *, expected, reviewed):
                 elif status:
                     message = f"{name} exited {status}" + (f": {detail}" if detail else "")
                     diagnostics.append(Diagnostic("SL-TOOL-001", message, file))
-                    if tool != "OSSIE":
-                        break
                 ran = True
             if ran and not any(d.severity == "error" for d in diagnostics[previous:]):
                 summaries.append(f"{name}: passed")

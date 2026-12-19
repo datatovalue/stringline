@@ -15,10 +15,10 @@ import subprocess
 import tempfile
 from urllib.parse import unquote, urlsplit
 
-from .checker import (CONTROL_FILES, Estate, LABELS, OWNER, OWNER_FILES, UNASSESSED, WORKFLOW, check as check_estate,
+from .checker import (CONTROL_FILES, Estate, OWNER, OWNER_FILES, UNASSESSED, WORKFLOW, check as check_estate,
                       dumps, reference, unwritable)
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
-from .event_schema import cleaned, resolved
+from .event_schema import LABELS, cleaned, resolved
 
 LOCK = Path("stringline.lock.json")
 FILES = Path("stringline")

@@ -3,6 +3,7 @@ import base64
 import contextlib
 import errno
 import hashlib
+from http.client import IncompleteRead
 import io
 import itertools
 import json
@@ -20,6 +21,7 @@ import tarfile
 import tempfile
 import unittest
 from unittest import mock
+from urllib.error import HTTPError, URLError
 
 from jsonschema import Draft202012Validator
 import yaml
@@ -2124,6 +2126,42 @@ sys.exit(1)
         result = self.make(*args, env={"UNFORMATTED": "1"})
         self.assertEqual(result.returncode, 2)
         self.assertIn("cedar format exited 1: format-output", result.stderr)
+
+    def test_install_tools_reports_download_failure_details(self):
+        url = ("https://github.com/cedar-policy/cedar/releases/download/cedar-policy-cli-v4.15.0/"
+               "cedar-policy-cli-x86_64-unknown-linux-gnu.tar.xz")
+        for error, detail in (
+            (URLError(TimeoutError("connect timed out")), "connect timed out"),
+            (HTTPError(url, 503, "Service Unavailable", {}, None), "HTTP Error 503: Service Unavailable"),
+        ):
+            with self.subTest(detail=detail):
+                with (mock.patch("platform.system", return_value="Linux"),
+                      mock.patch("platform.machine", return_value="x86_64"),
+                      mock.patch("urllib.request.urlopen", side_effect=error),
+                      contextlib.redirect_stderr(io.StringIO()) as stderr,
+                      self.assertRaises(SystemExit) as result):
+                    main(["install-tools"])
+                self.assertEqual(result.exception.code, 1)
+                self.assertIn(f"SL-TOOL-002 stringline: cedar: {url}", stderr.getvalue())
+                self.assertIn(detail, stderr.getvalue())
+
+    def test_install_tools_reports_interrupted_download(self):
+        for error, detail in (
+            (TimeoutError("read timed out"), "read timed out"),
+            (IncompleteRead(b"abc", 100), "IncompleteRead(3 bytes read, 100 more expected)"),
+        ):
+            response = io.BytesIO()
+            response.read = mock.Mock(side_effect=error)
+            with self.subTest(detail=detail):
+                with (mock.patch("platform.system", return_value="Linux"),
+                      mock.patch("platform.machine", return_value="x86_64"),
+                      mock.patch("urllib.request.urlopen", return_value=response),
+                      contextlib.redirect_stderr(io.StringIO()) as stderr,
+                      self.assertRaises(SystemExit) as result):
+                    main(["install-tools"])
+                self.assertEqual(result.exception.code, 1)
+                self.assertIn("SL-TOOL-002 stringline: cedar: https://github.com/cedar-policy/", stderr.getvalue())
+                self.assertIn(detail, stderr.getvalue())
 
     def test_install_tools_rejects_a_wrong_digest(self):
         dest = self.tmp / "bin"
