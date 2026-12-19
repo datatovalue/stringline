@@ -81,6 +81,6 @@ Each release checks against fixed versions of the standards it builds on:
 
 The ODCS, Ossie and CloudEvents schemas and Ossie's validator ship inside
 Stringline, each recorded with its upstream commit and SHA-256 in
-[`VERSIONS`](../src/stringline/data/vendor/VERSIONS). The estate `Makefile`
-pins every validator it runs. A release that moves one of these says so in
+[`VERSIONS`](../src/stringline/data/vendor/VERSIONS). Stringline pins the
+validators it installs or runs by default. A release that moves one of these says so in
 the changelog.
