@@ -75,13 +75,25 @@ In one pull request:
 2. Review the diff and reapply any workflow customizations. For a committed
    wheel, replace the file and set its path in `STRINGLINE_SOURCE` and its
    `STRINGLINE_SHA256` again.
-3. Run `stringline sync` and `stringline check` with the new release, and
+3. Before the first 0.2 sync, inspect `stringline/contracts/`, including
+   hidden and untracked files. Move anything you want to keep outside that
+   directory. Sync removes files there that it does not manage.
+
+   Add this line to `.gitattributes` after the existing
+   `stringline/** text eol=lf` rule if present. It preserves the exact contract
+   bytes so the lock digest matches after checkout.
+
+   ```gitattributes
+   stringline/contracts/** -text
+   ```
+
+4. Run `stringline sync` and `stringline check` with the new release, and
    commit the result.
 
 The layout of the synced files follows the release that wrote them, so use
 one release per repository. The lock carries a format number: a lock in
 another format fails `check` and `sync --check` with `SL-LOCK-002` until the
-`sync` in step 3 rewrites it.
+`sync` in step 4 rewrites it.
 
 For the move to format 3, upgrade the estate first. Pin its upgraded commit
 in each linked repository and run `stringline sync`. The linked CLI checks
