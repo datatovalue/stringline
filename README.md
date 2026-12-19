@@ -30,7 +30,7 @@ it, in about ten minutes.
 
 ## Example
 
-An event names its owner, its producer and its concept by ID. From
+An event names its owner and its producer by ID and can also name a concept. From
 [`examples/commerce`](examples/commerce/):
 
 ```yaml
