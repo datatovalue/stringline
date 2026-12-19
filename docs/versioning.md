@@ -87,13 +87,15 @@ In one pull request:
    stringline/contracts/** -text
    ```
 
-4. Run `stringline sync` and `stringline check` with the new release, and
+4. If the repository has the `stringline` skill installed, refresh it with
+   `stringline agents install --repo .` using the new release.
+5. Run `stringline sync` and `stringline check` with the new release, and
    commit the result.
 
 The layout of the synced files follows the release that wrote them, so use
 one release per repository. The lock carries a format number: a lock in
 another format fails `check` and `sync --check` with `SL-LOCK-002` until the
-`sync` in step 4 rewrites it.
+`sync` in step 5 rewrites it.
 
 For the move to format 3, upgrade the estate first. Pin its upgraded commit
 in each linked repository and run `stringline sync`. The linked CLI checks
