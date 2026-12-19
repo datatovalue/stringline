@@ -43,7 +43,7 @@ def inside(root, path, *, directory=False):
         raise Invalid(reason(error), str(path), "SL-TOOL-001") from None
 
 
-def inputs(root, layer, pattern, *, nested=False):
+def input_paths(root, layer, pattern, *, nested=False):
     """Enumerate visible inputs without silently skipping a directory that cannot be listed."""
     folder = Path(layer)
     if not os.path.lexists(root / folder):
@@ -60,8 +60,12 @@ def inputs(root, layer, pattern, *, nested=False):
     if nested:
         directories = [inside(root, path.relative_to(root), directory=True) for path in listdir(directories[0])
                        if path.is_dir() or path.is_symlink() and not path.exists()]
-    return [inside(root, path.relative_to(root)) for directory in directories for path in listdir(directory)
+    return [path.relative_to(root) for directory in directories for path in listdir(directory)
             if path.match(pattern)]
+
+
+def inputs(root, layer, pattern, *, nested=False):
+    return [inside(root, path) for path in input_paths(root, layer, pattern, nested=nested)]
 
 
 def vacuum(root, data):
@@ -131,13 +135,17 @@ def breaking(root, base, layer, diagnostics, reviewed):
             continue
         exists = os.path.lexists(root / path)
         revision = f"{base}:./{path}"
+        if api and not exists:
+            diagnostics.append(Diagnostic("SL-TOOL-001", f"Removed API: {path}", str(path)))
+            continue
+        try:
+            current = inside(root, path) if exists else None
+        except Invalid as error:
+            diagnostics.append(Diagnostic(error.code, str(error), error.file))
+            continue
         if api:
-            if not exists:
-                raise Invalid(f"Removed API: {path}", str(path), "SL-TOOL-001")
-            current = inside(root, path)
             yield ["breaking", revision, current, "--fail-on", "WARN", "--allow-external-refs=false", "--fetch=false"], str(path)
         else:
-            current = inside(root, path) if exists else None
             with tempfile.TemporaryDirectory() as directory:
                 previous = Path(directory) / "merge-base.odcs.yaml"
                 with previous.open("wb") as stream:
@@ -154,7 +162,11 @@ def breaking(root, base, layer, diagnostics, reviewed):
                     continue
                 # The tool and the review check read the same bytes even if an editor saves during the diff.
                 snapshot = Path(directory) / "working-tree.odcs.yaml"
-                shutil.copyfile(current, snapshot)
+                try:
+                    shutil.copyfile(current, snapshot)
+                except OSError as error:
+                    diagnostics.append(Diagnostic("SL-TOOL-001", f"datacontract breaking: {reason(error)}", str(path)))
+                    continue
                 yield ["breaking", "--no-inline-references", previous, snapshot, "--output-format", "json"], str(path)
 
 
@@ -194,10 +206,18 @@ def semantic(data, documents):
                 yield [vendor / "validation/validate.py", *args], None
 
 
-def cedar(root, action):
-    for policy in inputs(root, "policies", "*.cedar"):
-        args = (["validate", "--schema", inside(root, Path("policies/schema.cedarschema"))] if action == "validate"
-                else ["format", "--check"])
+def cedar(root, action, diagnostics):
+    paths = input_paths(root, "policies", "*.cedar")
+    if not paths:
+        return
+    args = (["validate", "--schema", inside(root, Path("policies/schema.cedarschema"))] if action == "validate"
+            else ["format", "--check"])
+    for path in paths:
+        try:
+            policy = inside(root, path)
+        except Invalid as error:
+            diagnostics.append(Diagnostic(error.code, str(error), error.file))
+            continue
         yield [*args, "--policies", policy], str(policy.relative_to(root))
 
 
@@ -298,8 +318,8 @@ def full_check(root, base, data, documents, *, expected, reviewed):
          breaking(root, base, "contracts", diagnostics, reviewed)),
         ("ossie", "OSSIE", [*uvx, "--with-requirements", data / "ossie-requirements.txt", "python"],
          semantic(data, documents)),
-        ("cedar validate", "CEDAR", "cedar", cedar(root, "validate")),
-        ("cedar format", "CEDAR", "cedar", cedar(root, "format")),
+        ("cedar validate", "CEDAR", "cedar", cedar(root, "validate", diagnostics)),
+        ("cedar format", "CEDAR", "cedar", cedar(root, "format", diagnostics)),
     ):
         if tool in missing:
             continue
@@ -326,8 +346,6 @@ def full_check(root, base, data, documents, *, expected, reviewed):
                 elif status:
                     message = f"{name} exited {status}" + (f": {detail}" if detail else "")
                     diagnostics.append(Diagnostic("SL-TOOL-001", message, file))
-                    if tool != "OSSIE":
-                        break
                 ran = True
             if ran and not any(d.severity == "error" for d in diagnostics[previous:]):
                 summaries.append(f"{name}: passed")

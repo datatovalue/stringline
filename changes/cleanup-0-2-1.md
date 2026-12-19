@@ -1,0 +1,2 @@
+- Include the release URL and failure reason when `stringline install-tools` cannot download a tool.
+- Report every failed comparison in the breaking-change steps and every failed policy in the Cedar steps of `stringline check --full`.

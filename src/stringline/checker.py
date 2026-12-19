@@ -18,7 +18,7 @@ from referencing import Registry
 from . import __version__
 from .diagnostics import (Diagnostic, DuplicateKey, EstateLoader, Invalid, SafeLoader, Unreadable, place, reason,
                           yaml_problem)
-from .event_schema import (LABELS, SHARED_DIR, pattern_keyword, pointer, resolved, rule, schema_errors, shared, validate,
+from .event_schema import (SHARED_DIR, pattern_keyword, pointer, resolved, rule, schema_errors, shared, validate,
                            written)
 
 

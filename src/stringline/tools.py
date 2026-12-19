@@ -65,8 +65,16 @@ def binary_command(root, name):
 
 
 def stage_binary(archive, url, expected, member, binary):
-    with urllib.request.urlopen(url, timeout=60) as response, archive.open("wb") as target:
-        shutil.copyfileobj(response, target)
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response, archive.open("wb") as target:
+            # HTTPResponse starts with the parsed Content-Length for fixed-length bodies.
+            content_length = getattr(response, "length", None)
+            shutil.copyfileobj(response, target)
+            if content_length is not None and (missing := content_length - target.tell()) > 0:
+                raise Invalid(f"{binary.name}: {url}: incomplete download ({missing} bytes missing)", code="SL-TOOL-002")
+    except (OSError, HTTPException) as error:
+        detail = getattr(error, "strerror", None) or str(error) or type(error).__name__
+        raise Invalid(f"{binary.name}: {url}: {detail}", code="SL-TOOL-002") from None
     with archive.open("rb") as source:
         actual = hashlib.file_digest(source, "sha256").hexdigest()
     if actual != expected:
@@ -114,7 +122,5 @@ def install_tools(names=tuple(RELEASES)):
     except (OSError, RuntimeError) as error:
         detail = reason(error) if isinstance(error, OSError) else str(error)
         raise Invalid(f"{name}: {detail}", code="SL-TOOL-002") from None
-    except HTTPException:
-        raise Invalid(f"{name}: incomplete download", code="SL-TOOL-002") from None
     except (EOFError, KeyError, tarfile.TarError):
         raise Invalid(f"{name}: invalid release archive", code="SL-TOOL-002") from None

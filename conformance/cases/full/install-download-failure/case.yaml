@@ -1,0 +1,9 @@
+description: A failed release download reports the requested URL and the connection error.
+base: commerce
+command: install-tools --estate
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-TOOL-002, path: null, contains: 503 Release download unavailable}
+  stderr_contains:
+    - "https://github.com/cedar-policy/cedar/releases/download/"

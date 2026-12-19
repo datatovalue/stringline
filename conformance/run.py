@@ -3,6 +3,7 @@ import argparse
 import ast
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
@@ -28,6 +29,12 @@ DIAG_KEYS = {"code", "path", "field", "severity", "contains"}
 BRANCH_NAME = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
 TOOL_ENV = {"CEDAR", "VACUUM", "OASDIFF", "DATACONTRACT", "OSSIE"}
 FEATURE_ENV = {"STRINGLINE_DEBUG"} | TOOL_ENV
+
+
+class UnavailableDownloadProxy(BaseHTTPRequestHandler):
+    def do_CONNECT(self):
+        self.send_response_only(503, "Release download unavailable")
+        self.end_headers()
 
 
 def git(repo, env, *args):
@@ -179,7 +186,7 @@ def execute(case, source, tmp, cli):
     command = shlex.split(case.get("command", "check"))
     sub = next(iter(command[2:] if command[:1] == ["--root"] else command), "")
     if (sub not in {"check", "index", "sync", "export", "init", "agents"}
-            and command not in (["selftest"], ["install-tools", "--help"])):
+            and command not in (["selftest"], ["install-tools", "--help"], ["install-tools", "--estate"])):
         raise ValueError(f"unknown command {command}")
     if any(Path(v).is_absolute() or ".." in Path(v).parts for arg in command[1:] for v in (arg.split("=", 1)[-1],)):
         raise ValueError(f"command path leaves repository: {command}")
@@ -208,7 +215,8 @@ def execute(case, source, tmp, cli):
             if tool == "DATACONTRACT" and behaviour == "fail":
                 output = json.dumps({"entries": [{"level": "error", "message": output}], "is_breaking": True}, indent=2)
                 unchanged = 'cmp -s "$3" "$4" && exit 0\n'
-            stub.write_text(f"#!/bin/sh\n{unchanged}printf '%s\\n' {shlex.quote(output)}\nexit {int(behaviour == 'fail')}\n")
+            status = {"pass": 0, "fail": 1, "error": 2}[behaviour]
+            stub.write_text(f"#!/bin/sh\n{unchanged}printf '%s\\n' {shlex.quote(output)}\nexit {status}\n")
             stub.chmod(0o755)
         cli_env[tool] = str(stub)
 
@@ -221,7 +229,20 @@ def execute(case, source, tmp, cli):
                     raise ValueError(f"cannot chmod fixture symlink: {name}")
                 originals[path] = path.stat().st_mode & 0o777
                 path.chmod(int(mode, 8))
-            result = subprocess.run([cli, *command], cwd=repo, env=cli_env, text=True, capture_output=True, timeout=60)
+            if command == ["install-tools", "--estate"]:
+                # Reject the HTTPS tunnel locally without reaching release servers.
+                with HTTPServer(("127.0.0.1", 0), UnavailableDownloadProxy) as proxy, ThreadPoolExecutor(1) as pool:
+                    isolated = {key: value for key, value in cli_env.items() if not key.lower().endswith("_proxy")}
+                    isolated.update(https_proxy=f"http://127.0.0.1:{proxy.server_port}", no_proxy="")
+                    isolated.update({f"{tool}_DIR": str(tmp / "bin") for tool in ("CEDAR", "OASDIFF", "VACUUM")})
+                    pool.submit(proxy.serve_forever)
+                    try:
+                        result = subprocess.run([cli, *command], cwd=repo, env=isolated, text=True,
+                                                capture_output=True, timeout=60)
+                    finally:
+                        proxy.shutdown()
+            else:
+                result = subprocess.run([cli, *command], cwd=repo, env=cli_env, text=True, capture_output=True, timeout=60)
         finally:
             for path, mode in reversed(originals.items()):
                 path.chmod(mode)
@@ -350,8 +371,8 @@ def validate_case(name, case, parser):
                                       for k, v in env.items()),
          "env must map environment variable names to strings")
     need(not (unsupported := env.keys() - FEATURE_ENV), f"unsupported env keys: {sorted(unsupported)}")
-    need(all(env[key] in {"pass", "fail", "missing"} for key in env.keys() & TOOL_ENV),
-         "tool env values must be pass, fail or missing")
+    need(all(env[key] in {"pass", "fail", "error", "missing"} for key in env.keys() & TOOL_ENV),
+         "tool env values must be pass, fail, error or missing")
     modes = case.get("modes", {})
     need(isinstance(modes, dict) and all(isinstance(name, str) and isinstance(mode, str)
          and re.fullmatch(r"[0-7]{3}", mode) for name, mode in modes.items()), "modes must map paths to quoted octal modes")

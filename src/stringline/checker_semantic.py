@@ -235,7 +235,6 @@ def check_ontology(ctx: CheckContext) -> tuple[list[Path], dict, dict[str, str]]
 
 def check_semantic(ctx: CheckContext, documents: list[Path], identifier: str) -> None:
     reporter = Reporter(ctx)
-    root = ctx.root
     for path in (path for path in documents if path.name.endswith(".ossie.yaml")):
         ns = path.name.removesuffix(".ossie.yaml")
         # Every ID the model derives starts with the file name, so one that is no namespace is the one problem.

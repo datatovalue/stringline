@@ -1,0 +1,33 @@
+description: A dangling policy does not stop either Cedar step from checking its neighbors.
+base: commerce
+command: check --full
+files:
+  policies/dangling.cedar: {symlink: missing.cedar}
+  policies/extra.cedar: |
+    @id("commerce.extra")
+    permit (principal, action, resource);
+env:
+  VACUUM: pass
+  OASDIFF: pass
+  DATACONTRACT: pass
+  OSSIE: pass
+  CEDAR: fail
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-READ-004, path: policies/dangling.cedar}
+    - {code: SL-TOOL-001, path: policies/commerce.cedar, contains: cedar validate exited 1}
+    - {code: SL-TOOL-001, path: policies/dangling.cedar, contains: No such file or directory}
+    - {code: SL-TOOL-001, path: policies/extra.cedar, contains: cedar validate exited 1}
+    - {code: SL-TOOL-001, path: policies/commerce.cedar, contains: cedar format exited 1}
+    - {code: SL-TOOL-001, path: policies/dangling.cedar, contains: No such file or directory}
+    - {code: SL-TOOL-001, path: policies/extra.cedar, contains: cedar format exited 1}
+  stdout_absent: ["cedar validate: passed", "cedar format: passed"]
+  stderr_contains:
+    - |
+      SL-TOOL-001 policies/commerce.cedar: cedar validate exited 1: simulated-CEDAR-output
+      SL-TOOL-001 policies/dangling.cedar: No such file or directory
+      SL-TOOL-001 policies/extra.cedar: cedar validate exited 1: simulated-CEDAR-output
+      SL-TOOL-001 policies/commerce.cedar: cedar format exited 1: simulated-CEDAR-output
+      SL-TOOL-001 policies/dangling.cedar: No such file or directory
+      SL-TOOL-001 policies/extra.cedar: cedar format exited 1: simulated-CEDAR-output
