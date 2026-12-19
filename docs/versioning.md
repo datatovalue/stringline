@@ -125,6 +125,8 @@ Each release checks against fixed versions of the standards it builds on:
 
 The ODCS, Ossie and CloudEvents schemas and Ossie's validator ship inside
 Stringline, each recorded with its upstream commit and SHA-256 in
-[`VERSIONS`](../src/stringline/data/vendor/VERSIONS). Stringline pins the
-validators it installs or runs by default. A release that moves one of these says so in
-the changelog.
+[`VERSIONS`](../src/stringline/data/vendor/VERSIONS). `stringline install-tools`
+verifies the SHA-256 digests of the pinned Vacuum, oasdiff and Cedar release
+archives before installing their binaries. Checks can use an executable already
+on `PATH` without verifying its version. A release that moves one of these says
+so in the changelog.
