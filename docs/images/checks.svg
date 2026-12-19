@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 364" width="760" height="364" role="img" aria-labelledby="title desc">
+  <title id="title">Two checks: fast offline stringline check versus full CI make check</title>
+  <desc id="desc">stringline check runs offline in seconds while editing, checking typed references, CODEOWNERS agreement, event and sink fixtures, copied sink fields, schema diffs against the merge base, and naming rules. make check runs eight ordered steps with pinned validators before push and in CI—backstage, openapi, events, contracts, semantic, policy, stringline, and agent-map—plus optional estate.mk checks, skipping any layer without files.</desc>
+  <style>
+    :root {
+      --bg: #fafaf8;
+      --surface: #ffffff;
+      --surface-muted: #f2f2ed;
+      --border: #dcdbd4;
+      --ink: #141517;
+      --ink-muted: #52555c;
+      --accent: #1d4ed8;
+      --accent-soft: rgba(29, 78, 216, 0.08);
+      --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111214;
+        --surface: #17191c;
+        --surface-muted: #1f2227;
+        --border: #2b2f37;
+        --ink: #eceef2;
+        --ink-muted: #9ca3af;
+        --accent: #60a5fa;
+        --accent-soft: rgba(96, 165, 250, 0.12);
+      }
+    }
+    .canvas { fill: var(--bg); stroke: var(--border); stroke-width: 1; }
+    .group { fill: var(--surface-muted); stroke: var(--border); stroke-width: 1; }
+    .node { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
+    .node-dashed { fill: var(--surface); stroke: var(--border); stroke-width: 1; stroke-dasharray: 4 3; }
+    .node-accent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.25; }
+    .edge { fill: none; stroke: var(--ink-muted); stroke-width: 1.25; }
+    .arrow-head { fill: none; stroke: var(--ink-muted); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+    .kicker { font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; fill: var(--ink-muted); }
+    .title { font-family: var(--sans); font-size: 13px; font-weight: 600; fill: var(--ink); }
+    .body { font-family: var(--sans); font-size: 12px; font-weight: 400; fill: var(--ink-muted); }
+    .code { font-family: var(--mono); font-size: 11.5px; font-weight: 500; fill: var(--ink); }
+    .code-sm { font-family: var(--mono); font-size: 11px; font-weight: 500; fill: var(--ink-muted); }
+    .code-accent { font-family: var(--mono); font-size: 11.5px; font-weight: 600; fill: var(--accent); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="arrow-head" d="M 1.5 1.25 L 6.5 4 L 1.5 6.75"/>
+    </marker>
+  </defs>
+
+  <rect class="canvas" x="0.5" y="0.5" width="759" height="363" rx="6"/>
+
+  <!-- Top: stringline check -->
+  <rect class="group" x="16" y="16" width="728" height="128" rx="6"/>
+  <text class="kicker" x="32" y="36">WHILE YOU EDIT · stringline check (OFFLINE, IN SECONDS)</text>
+
+  <rect class="node-accent" x="32" y="48" width="164" height="80" rx="6"/>
+  <text class="code-accent" x="44" y="70">stringline check</text>
+  <text class="body" x="44" y="90">Reads estate files</text>
+  <text class="body" x="44" y="108">&amp; Git merge-base</text>
+
+  <line class="edge" x1="196" y1="88" x2="217" y2="88" marker-end="url(#arrow)"/>
+
+  <rect class="node" x="220" y="48" width="162" height="80" rx="6"/>
+  <text class="title" x="232" y="68">References &amp; owners</text>
+  <text class="body" x="232" y="88">Every ID resolves;</text>
+  <text class="body" x="232" y="105">catalog = CODEOWNERS</text>
+
+  <rect class="node" x="393" y="48" width="162" height="80" rx="6"/>
+  <text class="title" x="405" y="68">Fixtures &amp; copies</text>
+  <text class="body" x="405" y="88">Event &amp; sink payloads;</text>
+  <text class="body" x="405" y="105">copied fields &amp; PII</text>
+
+  <rect class="node" x="566" y="48" width="162" height="80" rx="6"/>
+  <text class="title" x="578" y="68">Diffs &amp; naming</text>
+  <text class="body" x="578" y="88">Schema changes vs</text>
+  <text class="body" x="578" y="105">base; ID &amp; path rules</text>
+
+  <!-- Bottom: make check -->
+  <rect class="group" x="16" y="160" width="728" height="188" rx="6"/>
+  <text class="kicker" x="32" y="180">BEFORE PUSH &amp; IN CI · make check (PINNED VALIDATORS IN ORDER)</text>
+  <text class="body" x="728" y="180" text-anchor="end">Skips steps with no files</text>
+
+  <!-- Row 1: steps 1..4 -->
+  <rect class="node" x="32" y="194" width="158" height="52" rx="6"/>
+  <text class="code" x="44" y="214">1 · backstage</text>
+  <text class="code-sm" x="44" y="232">Entity validator</text>
+
+  <line class="edge" x1="190" y1="220" x2="207" y2="220" marker-end="url(#arrow)"/>
+
+  <rect class="node" x="210" y="194" width="158" height="52" rx="6"/>
+  <text class="code" x="222" y="214">2 · openapi</text>
+  <text class="code-sm" x="222" y="232">Vacuum + oasdiff</text>
+
+  <line class="edge" x1="368" y1="220" x2="385" y2="220" marker-end="url(#arrow)"/>
+
+  <rect class="node" x="388" y="194" width="158" height="52" rx="6"/>
+  <text class="code" x="400" y="214">3 · events</text>
+  <text class="code-sm" x="400" y="232">check-jsonschema</text>
+
+  <line class="edge" x1="546" y1="220" x2="563" y2="220" marker-end="url(#arrow)"/>
+
+  <rect class="node" x="566" y="194" width="162" height="52" rx="6"/>
+  <text class="code" x="578" y="214">4 · contracts</text>
+  <text class="code-sm" x="578" y="232">datacontract + ODCS</text>
+
+  <!-- Connector Row 1 -> Row 2 -->
+  <path class="edge" d="M 647 246 L 647 256 L 111 256 L 111 263" marker-end="url(#arrow)"/>
+
+  <!-- Row 2: steps 5..8 -->
+  <rect class="node" x="32" y="266" width="158" height="52" rx="6"/>
+  <text class="code" x="44" y="286">5 · semantic</text>
+  <text class="code-sm" x="44" y="304">Ossie validator</text>
+
+  <line class="edge" x1="190" y1="292" x2="207" y2="292" marker-end="url(#arrow)"/>
+
+  <rect class="node" x="210" y="266" width="158" height="52" rx="6"/>
+  <text class="code" x="222" y="286">6 · policy</text>
+  <text class="code-sm" x="222" y="304">cedar validate &amp; fmt</text>
+
+  <line class="edge" x1="368" y1="292" x2="385" y2="292" marker-end="url(#arrow)"/>
+
+  <rect class="node-accent" x="388" y="266" width="158" height="52" rx="6"/>
+  <text class="code-accent" x="400" y="286">7 · stringline</text>
+  <text class="code-sm" x="400" y="304">stringline check</text>
+
+  <line class="edge" x1="546" y1="292" x2="563" y2="292" marker-end="url(#arrow)"/>
+
+  <rect class="node" x="566" y="266" width="162" height="52" rx="6"/>
+  <text class="code" x="578" y="286">8 · agent-map</text>
+  <text class="code-sm" x="578" y="304">AGENTS.md + skill</text>
+
+  <text class="body" x="32" y="336">Followed by any custom <tspan class="code">ESTATE_CHECKS</tspan> targets defined in <tspan class="code">estate.mk</tspan>.</text>
+</svg>

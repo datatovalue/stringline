@@ -15,6 +15,8 @@ uses:
   - {dataset: dataset:shop/orders, columns: [order_id, total_minor]}
 ```
 
+![Diagram: A code repository pins a 40-character estate commit SHA in stringline.yaml; stringline sync writes stringline.lock.json and flattened event schemas under stringline/events/; stringline check verifies listed uses offline while your test suite validates application payloads against the synced schemas.](images/linking.svg)
+
 ## Set it up
 
 1. Write `stringline.yaml` as above.

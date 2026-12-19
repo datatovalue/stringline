@@ -5,6 +5,8 @@ owners and access policies on open standards, checked in CI.
 
 v0.2.0 · [stringline.org](https://stringline.org)
 
+![Diagram: A data estate in Git declares events, owners, services, concepts, contracts, ontology, metrics, sinks and policies joined by typed IDs; on a pull request, make check runs stringline check and pinned validators offline against the merge base, passing clean changes and failing broken references or breaking schema edits with stable diagnostic codes.](docs/images/overview.svg)
+
 - **Open standards, pinned.** No new schema language and no platform to run.
   The layers use existing standards at pinned versions: Backstage, JSON
   Schema, CloudEvents, ODCS, Apache Ossie (ontology, mappings and metrics),
