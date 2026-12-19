@@ -79,9 +79,9 @@ In one pull request:
    hidden and untracked files. Move anything you want to keep outside that
    directory. Sync removes files there that it does not manage.
 
-   Add this line to `.gitattributes` after the existing
-   `stringline/** text eol=lf` rule if present. It preserves the exact contract
-   bytes so the lock digest matches after checkout.
+   Add this line to `.gitattributes`. It preserves the exact contract bytes
+   so the lock digest matches after checkout. Place it after
+   `stringline/** text eol=lf` if that rule is present.
 
    ```gitattributes
    stringline/contracts/** -text

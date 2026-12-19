@@ -186,9 +186,10 @@ make check
 `make check` runs `stringline check` for the packaged
 schemas, plus OpenAPI and ODCS breaking-change checks and the OpenAPI,
 Ossie and Cedar validators. A layer you have not
-used yet is skipped. When the estate has OpenAPI files or Cedar policies,
-run [`make install-ci`](reference.md#the-makefile) with `pipx` available to
-install Vacuum, oasdiff and Cedar before running the full check.
+used yet is skipped. Before running the full check on an estate with OpenAPI
+files or Cedar policies, run [`make install-ci`](reference.md#the-makefile)
+with `pipx` available. It installs Vacuum and oasdiff for OpenAPI files and
+the Cedar CLI for Cedar policies.
 
 CI runs the same target. The workflow that `init` wrote,
 `.github/workflows/stringline.yml`, runs it on every pull request and
