@@ -251,8 +251,9 @@ cd my-estate &amp;&amp; git init &amp;&amp; make check</code></pre>
           <h2 id="limits-h">What {tag} does not do</h2>
           <ul class="limits prose">
             <li>
-              <strong>Declarations only.</strong> Nothing compares application code or live events with the estate. A producer can
-              still send a field the estate does not declare.
+              <strong>Declarations only.</strong> Stringline checks declarations. A
+              <a href="/docs/linking/#test-your-producer">producer test</a> can validate emitted payloads against exported or
+              synced schemas. A producer can still send a field the estate does not declare.
             </li>
             <li>
               <strong>One estate.</strong> References resolve inside one estate. A code repository
