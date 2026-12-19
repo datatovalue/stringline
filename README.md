@@ -9,8 +9,8 @@ v0.2.0 · [stringline.org](https://stringline.org)
   The layers use existing standards at pinned versions: Backstage, JSON
   Schema, CloudEvents, ODCS, Apache Ossie (ontology, mappings and metrics),
   OpenAPI and Cedar. Only sink profiles are Stringline's own format.
-- **Checked in CI.** A broken reference, a catalog owner that differs from
-  `CODEOWNERS`, an invalid example payload or a breaking schema change fails
+- **Checked in CI.** A broken reference, a missing code owner, an invalid
+  example payload or an unapproved breaking schema change fails
   the pull request.
 - **For people and agents.** YAML and Markdown read well in review. A skill
   and an `AGENTS.md` block tell coding agents to declare a data change before
