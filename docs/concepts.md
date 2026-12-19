@@ -207,10 +207,11 @@ each repository that produces or consumes data. See the
 
 ## Limits
 
-- **Declarations only.** Stringline checks declarations. A
-  [producer test](linking.md#test-your-producer) can validate emitted payloads
-  against exported or synced schemas. A producer can still send a field the
-  estate does not declare. Stringline has no ontology reasoner or graph database.
+- **Declarations only.** Nothing compares application code or live events
+  with the estate. A [producer test](linking.md#test-your-producer) can validate
+  emitted payloads against exported or synced schemas.
+  A producer can still send a field the estate does not
+  declare. Stringline has no ontology reasoner or graph database.
 - **Dataset fields.** Stringline does not compare Ossie fields with ODCS
   columns. Renaming a field used by a mapping fails `stringline check --full` until the
   mapping is updated. Renaming only the ODCS column passes that check.
