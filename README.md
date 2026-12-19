@@ -18,7 +18,7 @@ v0.2.0 · [stringline.org](https://stringline.org)
 
 ## Quickstart
 
-You need Git, [uv](https://docs.astral.sh/uv/), Make and Node.js (for `npx`).
+You need Git, [uv](https://docs.astral.sh/uv/) and Make.
 
 ```sh
 uvx stringline@0.2.0 init my-estate

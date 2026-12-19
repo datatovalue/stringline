@@ -9,7 +9,7 @@ standards. Stringline checks that the declarations agree with each other.
 
 ## Before you start
 
-You need Git, [uv](https://docs.astral.sh/uv/), Make and Node.js (for `npx`).
+You need Git, [uv](https://docs.astral.sh/uv/) and Make.
 
 ## 1. Create the estate
 
