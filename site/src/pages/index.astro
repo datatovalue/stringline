@@ -3,7 +3,7 @@ import "../styles/global.css";
 import Wordmark from "../components/Wordmark.astro";
 
 // The latest release. Update it with the release tag, here and in README.md and docs/.
-const tag = "v0.1.0";
+const tag = "v0.2.0";
 
 // From examples/commerce, trimmed after the first property.
 const eventYaml = `$schema: https://json-schema.org/draft/2020-12/schema
@@ -66,7 +66,7 @@ const layers = [
   ["Data contracts", "contracts/", "Open Data Contract Standard (ODCS) v3.2.0", "Stringline for schemas and references, datacontract breaking"],
   ["Ontology", "semantic/", "Apache Ossie", "Ossie's validator; Stringline for references"],
   ["Metrics", "semantic/", "Apache Ossie", "Stringline for model schemas and references, Ossie's validator"],
-  ["Analytics sinks", "sinks/", "Stringline's own sink profiles, with fixture pairs", "Stringline for profiles and fixture pairs"],
+  ["Analytics sinks", "sinks/", "Stringline's own sink profiles, with optional fixture pairs for copies", "Stringline for profiles and fixture pairs"],
   ["Access policy", "policies/", "Cedar", "Cedar CLI; Stringline for IDs and references"],
   ["Agent map", "AGENTS.md", "AGENTS.md and the stringline skill", "Stringline"],
 ];
@@ -151,8 +151,8 @@ const description =
             <li>
               <h3>Checked in CI</h3>
               <p>
-                A broken reference, a catalog owner that differs from <code>CODEOWNERS</code>, an invalid example payload or a
-                breaking schema change fails the pull request.
+                A broken reference, a missing code owner, an invalid example payload or a breaking schema change
+                fails the pull request.
               </p>
             </li>
             <li>
@@ -236,7 +236,7 @@ const description =
         <div class="wrap">
           <h2 id="quickstart-h">Start an estate in two commands</h2>
           <p class="prose">
-            You need Git, <a href="https://docs.astral.sh/uv/">uv</a>, Make and Node.js (for <code>npx</code>).
+            You need Git, <a href="https://docs.astral.sh/uv/">uv</a> and Make.
           </p>
           <pre tabindex="0"><code>uvx stringline@{tag.slice(1)} init my-estate
 cd my-estate &amp;&amp; git init &amp;&amp; make check</code></pre>
@@ -251,8 +251,9 @@ cd my-estate &amp;&amp; git init &amp;&amp; make check</code></pre>
           <h2 id="limits-h">What {tag} does not do</h2>
           <ul class="limits prose">
             <li>
-              <strong>Declarations only.</strong> Nothing compares application code or live events with the estate. A producer can
-              still send a field the estate does not declare.
+              <strong>Declarations only.</strong> Nothing compares application code or live events with the estate. A
+              <a href="/docs/linking/#test-your-producer">producer test</a> can validate emitted payloads against exported or
+              synced schemas. A producer can still send a field the estate does not declare.
             </li>
             <li>
               <strong>One estate.</strong> References resolve inside one estate. A code repository

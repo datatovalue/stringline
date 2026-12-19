@@ -1,22 +1,39 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-19)
 
-- Events can omit `x-event.concept`. A supplied concept is still checked,
-  and every event still needs a producer.
 - `stringline init` scaffolds `org/`, `services/`, `events/` and
   `contracts/`. Estates can add the other layers as needed.
-- Copy the new workflow and Makefile into existing estates, keeping the
-  workflow's estate directory. After each push to a pull request, remove
+- Events can omit `x-event.concept`. A supplied concept is still checked,
+  and every event still needs a producer.
+- Accept hyphenated GitHub team slugs in group IDs and owner references.
+- Require a non-empty string `type` in OKF context frontmatter (`SL-CTX-002`).
+  When upgrading, choose a short type name such as `Business Concept` for
+  pages that lack one.
+- Use YAML 1.2 core scalar types and reject duplicate keys in schema-checked declarations.
+  Write plain `true` or `false` for booleans and plain integers without separators, such as `1000`.
+- `stringline check` enforces the same packaged schemas as `make check`, including for disabled sinks.
+  Other disabled-sink findings such as missing payload files and unresolved references still warn.
+- **Copy mappings.** Use a bare name for a same-name field copy. Mappings
+  with `fields` can omit fixture pairs and derive their payload schema from
+  the copied event properties or dataset columns.
+
+- Require code owners for estate declarations and control files. Warn when a
+  declaration's owner is absent from its review rule. Sync checks both against
+  the pinned estate commit.
+- After each push to a pull request, remove
   and re-add `schema-change-reviewed` to review the new commit. The commit
   status records who added the label. Fork pull requests run without a waiver.
 - A push to `main` compares with the commit it replaced when that commit
   is available. If the base is `HEAD` and the estate is clean,
   `stringline check` reports `SL-GIT-004`.
-- Use YAML 1.2 core scalar types and reject duplicate keys in schema-checked declarations.
-  Write plain `true` or `false` for booleans and plain integers without separators, such as `1000`.
-- `stringline check` enforces the same packaged schemas as `make check`, including for disabled sinks.
-  Other disabled-sink findings such as missing payload files and unresolved references still warn.
+- `stringline check` reports each change accepted by the
+  `schema-change-reviewed` label as a note in text and JSON output.
+- Removing an assessed column's personal-data label requires
+  `schema-change-reviewed` (`SL-EVO-011`).
+- `check --full` accepts a breaking dataset contract change with a higher major
+  version and `schema-change-reviewed`. The same label allows removing a
+  contract that was retired at the merge base.
 - Sink payload schema diagnostics preserve the detail of changes that do not
   reference unsafe names, even when other changes in the same schema do.
 - **Patterns on closed objects.** A property added to an object with
@@ -29,29 +46,39 @@
 - **Property names that are no strings.** An unquoted key such as `true` under
   `properties` no longer stops the schema comparison; `SL-EVT-007` reports
   it, and every other change is still reported.
-- `stringline check` reports each change accepted by the
-  `schema-change-reviewed` label as a note in text and JSON output.
+
 - **Producer tests.** Export working-tree event schemas with `stringline export`
   and validate emitted payloads against them. Linked manifests warn when they
   pin their own repository.
-- Require code owners for estate declarations and control files. Warn when a
-  declaration's owner is absent from its review rule. Sync checks both against
-  the pinned estate commit.
 - **Dataset contracts.** Sync copies each used dataset's ODCS file to
   `stringline/contracts/` and reports version changes. Run `stringline sync`
   to upgrade a format-2 lock. Working-tree export also writes contracts.
-- Accept hyphenated GitHub team slugs in group IDs and owner references.
-- Report malformed ODCS server entries at their field path. Set
-  `STRINGLINE_DEBUG=1` to get tracebacks for unexpected failures.
-- Require a non-empty string `type` in OKF context frontmatter (`SL-CTX-002`).
-  When upgrading, choose a short type name such as `Business Concept` for
-  pages that lack one.
+- Add recipes for testing warehouse contracts, importing table schemas,
+  building a contract catalog and capturing sink fixtures from adapters.
+
+- Run `stringline init --update` with the new release to refresh managed files
+  in an estate or linked repository. Review the diff before committing.
+- Full estate checks fail on Makefile, skill or exact release pin drift and
+  warn on workflow drift. A major.minor pin mismatch points to the update command.
+- `stringline check --full` runs the core and external estate checks. Each
+  successful step prints one line. Validator failures report `SL-TOOL-001`,
+  and missing tools report `SL-TOOL-002`.
+- Run `make install-ci` to install the pinned validators, including the
+  SHA-256-verified Vacuum binary. Update references to `make semantic` in
+  your own instructions. Keep estate-specific checks and settings in `estate.mk`.
+- Install Cedar, oasdiff and Vacuum with `stringline install-tools`. Each
+  release archive is verified against its SHA-256 pin before any binary is installed.
+- Stringline, the datacontract CLI and the Ossie validator use fully version-pinned
+  Python dependencies. New estates pin the PyPI release in `requirements-stringline.txt`.
 - **Estate checks.** Drop the Roadie validator, Markdown lint and line cap
   for `AGENTS.md`, and `datacontract lint` from `make check`.
+
+- Report malformed ODCS server entries at their field path. Set
+  `STRINGLINE_DEBUG=1` to get tracebacks for unexpected failures.
 - **CLI.** Remove `stringline selftest` in favor of the conformance suite
   and drop case folding and Unicode normalization for agent installation paths.
-- Removing an assessed column's personal-data label requires
-  `schema-change-reviewed` (`SL-EVO-011`).
+- Checking, indexing, exporting and syncing now keep the caller's working directory throughout the operation.
+- Split estate validation into one module per declaration layer, preserving diagnostic order and export output.
 
 ## 0.1.0
 

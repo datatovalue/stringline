@@ -44,6 +44,28 @@ Dependabot can bump the exact pin. Run `stringline init --update` with that
 release in the same pull request to bring the managed files up to date.
 Refresh personal skill copies with `stringline agents install --global`.
 
+### From 0.1 to 0.2
+
+Start on an upgrade branch. To run step 2 with the new release, use
+`uvx --from stringline==0.2.0 stringline init --update`. The update sets the
+`stringline:` pin to `"0.2"`.
+
+Before running `make check`, move custom checks that used the old Makefile's
+internal targets or variables into [`estate.mk`](reference.md#estatemk).
+List the custom targets in `ESTATE_CHECKS` so `make check` runs them. Use
+`check`, `index` and `install-ci` as the supported estate targets.
+
+An estate that passed 0.1 can report these diagnostics under 0.2:
+
+| Diagnostic | How to fix it |
+| --- | --- |
+| `SL-CTX-002` | Give each `context/<namespace>/*.md` page a non-blank string `type` in its OKF frontmatter, such as `type: Business Concept`. |
+| `SL-OWN-004` | Cover the reported declaration or control file in the repository's `CODEOWNERS`. A rule such as `* @acme/data` can supply a default owner. Keep finer rules where different people or teams review a path, and make sure the last matching rule names an owner. |
+| `SL-TOOL-002` | For a missing validator, run `make install-ci` with `pipx` available, then rerun the check. If installation fails, follow the error for the affected tool. |
+
+In the repository's branch protection settings or ruleset, require review from
+code owners and require the Stringline workflow's `check` status before merge.
+
 ## Upgrading a linked repository
 
 In one pull request:
@@ -53,18 +75,42 @@ In one pull request:
 2. Review the diff and reapply any workflow customizations. For a committed
    wheel, replace the file and set its path in `STRINGLINE_SOURCE` and its
    `STRINGLINE_SHA256` again.
-3. Run `stringline sync` and `stringline check` with the new release, and
+3. Before the first 0.2 sync, inspect `stringline/contracts/`, including
+   hidden and untracked files. Move anything you want to keep outside that
+   directory. Sync removes files there that it does not manage.
+
+   Add this line to `.gitattributes`. It preserves the exact contract bytes
+   so the lock digest matches after checkout. Place it after
+   `stringline/** text eol=lf` if that rule is present.
+
+   ```gitattributes
+   stringline/contracts/** -text
+   ```
+
+4. If the repository has the `stringline` skill installed, refresh it with
+   `stringline agents install --repo .` using the new release.
+5. Run `stringline sync` and `stringline check` with the new release, and
    commit the result.
 
 The layout of the synced files follows the release that wrote them, so use
 one release per repository. The lock carries a format number: a lock in
 another format fails `check` and `sync --check` with `SL-LOCK-002` until the
-`sync` in step 3 rewrites it.
+`sync` in step 5 rewrites it.
 
 For the move to format 3, upgrade the estate first. Pin its upgraded commit
 in each linked repository and run `stringline sync`. The linked CLI checks
 the pinned estate with its own rules. Wait until all linked repositories
 have upgraded before using declaration syntax only the new release reads.
+
+For a mapping-form pin in `stringline.yaml`, set `estate.rev` to the full SHA
+of the estate's upgrade commit or a later commit. For `owner/repo@SHA` form,
+replace the SHA after `@`. The new lock uses format 3, and `stringline sync`
+writes each used dataset's ODCS file under `stringline/contracts/`.
+
+Point producer tests at the synced schemas in `stringline/events/`. For a
+repository with warehouse access, follow the
+[warehouse test recipe](recipes.md#test-against-a-warehouse) to test the synced
+contract.
 
 ## Pinned standards
 
@@ -81,6 +127,8 @@ Each release checks against fixed versions of the standards it builds on:
 
 The ODCS, Ossie and CloudEvents schemas and Ossie's validator ship inside
 Stringline, each recorded with its upstream commit and SHA-256 in
-[`VERSIONS`](../src/stringline/data/vendor/VERSIONS). The estate `Makefile`
-pins every validator it runs. A release that moves one of these says so in
-the changelog.
+[`VERSIONS`](../src/stringline/data/vendor/VERSIONS). `stringline install-tools`
+verifies the SHA-256 digests of the pinned Vacuum, oasdiff and Cedar release
+archives before installing their binaries. Checks can use an executable already
+on `PATH` without verifying its version. A release that moves one of these says
+so in the changelog.

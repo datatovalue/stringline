@@ -9,7 +9,7 @@ standards. Stringline checks that the declarations agree with each other.
 
 ## Before you start
 
-You need Git, [uv](https://docs.astral.sh/uv/), Make and Node.js (for `npx`).
+You need Git, [uv](https://docs.astral.sh/uv/) and Make.
 
 ## 1. Create the estate
 
@@ -186,9 +186,10 @@ make check
 `make check` runs `stringline check` for the packaged
 schemas, plus OpenAPI and ODCS breaking-change checks and the OpenAPI,
 Ossie and Cedar validators. A layer you have not
-used yet is skipped. The validators are pinned and fetched on first use,
-except two you [install yourself](reference.md#the-makefile): oasdiff once
-the estate has an API, and the Cedar CLI once it has policies.
+used yet is skipped. Before running the full check on an estate with OpenAPI
+files or Cedar policies, run [`make install-ci`](reference.md#the-makefile)
+with `pipx` available. It installs Vacuum and oasdiff for OpenAPI files and
+the Cedar CLI for Cedar policies.
 
 CI runs the same target. The workflow that `init` wrote,
 `.github/workflows/stringline.yml`, runs it on every pull request and

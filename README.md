@@ -3,25 +3,24 @@
 Declare your data estate in Git: events, data contracts, an ontology, metrics,
 owners and access policies on open standards, checked in CI.
 
-v0.1.0 · [stringline.org](https://stringline.org)
+v0.2.0 · [stringline.org](https://stringline.org)
 
 - **Open standards, pinned.** No new schema language and no platform to run.
   The layers use existing standards at pinned versions: Backstage, JSON
   Schema, CloudEvents, ODCS, Apache Ossie (ontology, mappings and metrics),
   OpenAPI and Cedar. Only sink profiles are Stringline's own format.
-- **Checked in CI.** A broken reference, a catalog owner that differs from
-  `CODEOWNERS`, an invalid example payload or a breaking schema change fails
-  the pull request.
+- **Checked in CI.** A broken reference, a missing code owner, an invalid
+  example payload or a breaking schema change fails the pull request.
 - **For people and agents.** YAML and Markdown read well in review. A skill
   and an `AGENTS.md` block tell coding agents to declare a data change before
   they write the code.
 
 ## Quickstart
 
-You need Git, [uv](https://docs.astral.sh/uv/), Make and Node.js (for `npx`).
+You need Git, [uv](https://docs.astral.sh/uv/) and Make.
 
 ```sh
-uvx stringline@0.1.0 init my-estate
+uvx stringline@0.2.0 init my-estate
 cd my-estate && git init && make check
 ```
 
@@ -30,7 +29,7 @@ it, in about ten minutes.
 
 ## Example
 
-An event names its owner, its producer and its concept by ID. From
+An event names its owner and its producer by ID and can also name a concept. From
 [`examples/commerce`](examples/commerce/):
 
 ```yaml
