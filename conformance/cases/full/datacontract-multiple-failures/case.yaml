@@ -1,7 +1,8 @@
-description: Execution failures from multiple contract comparisons retain their paths and order.
+description: A dangling contract and failed comparisons retain their paths and order.
 base: commerce
 command: check --full
 history:
+  contracts/commerce/broken.odcs.yaml: {symlink: missing.yaml}
   contracts/commerce/legacy.odcs.yaml: |
     apiVersion: v3.2.0
     kind: DataContract
@@ -24,10 +25,13 @@ env:
 expect:
   exit: 1
   diagnostics:
+    - {code: SL-READ-004, path: contracts/commerce/broken.odcs.yaml}
+    - {code: SL-TOOL-001, path: contracts/commerce/broken.odcs.yaml, contains: No such file or directory}
     - {code: SL-TOOL-001, path: contracts/commerce/legacy.odcs.yaml, contains: simulated-DATACONTRACT-output}
     - {code: SL-TOOL-001, path: contracts/commerce/orders.odcs.yaml, contains: simulated-DATACONTRACT-output}
   stdout_absent: ["datacontract breaking: passed"]
   stderr_contains:
     - |
+      SL-TOOL-001 contracts/commerce/broken.odcs.yaml: No such file or directory
       SL-TOOL-001 contracts/commerce/legacy.odcs.yaml: datacontract breaking exited 2: simulated-DATACONTRACT-output
       SL-TOOL-001 contracts/commerce/orders.odcs.yaml: datacontract breaking exited 2: simulated-DATACONTRACT-output

@@ -1,9 +1,11 @@
 """Unit tests for the packaged core: vendored schemas, version pin, init and agent install."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import errno
 import hashlib
 from http.client import IncompleteRead
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
 import itertools
 import json
@@ -2162,6 +2164,44 @@ sys.exit(1)
                 self.assertEqual(result.exception.code, 1)
                 self.assertIn("SL-TOOL-002 stringline: cedar: https://github.com/cedar-policy/", stderr.getvalue())
                 self.assertIn(detail, stderr.getvalue())
+
+    def test_install_tools_distinguishes_short_http_transfer_from_wrong_digest(self):
+        class Release(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response_only(200)
+                if self.path != "/unknown-length":
+                    self.send_header("Content-Length", "103" if self.path == "/short" else "3")
+                self.end_headers()
+                self.wfile.write(b"abc")
+
+        dest = self.tmp / "bin"
+        script(dest / "cedar", "#!/bin/sh\necho existing\n")
+        before = snapshot(dest)
+        machine = ("Linux", "x86_64")
+        expected = hashlib.sha256(b"a different payload").hexdigest()
+        with HTTPServer(("127.0.0.1", 0), Release) as server, ThreadPoolExecutor(1) as pool:
+            pool.submit(server.serve_forever)
+            try:
+                for path, detail in (("short", "100 bytes missing"), ("complete", "SHA-256 mismatch"),
+                                     ("unknown-length", "SHA-256 mismatch")):
+                    url = f"http://127.0.0.1:{server.server_port}/{path}"
+                    with self.subTest(path=path):
+                        with (mock.patch.dict("stringline.tools.RELEASES", {"cedar": (url, "cedar", {machine: ("x", expected)})}),
+                              mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1", "CEDAR_DIR": str(dest)}),
+                              mock.patch("platform.system", return_value=machine[0]),
+                              mock.patch("platform.machine", return_value=machine[1]),
+                              contextlib.redirect_stderr(io.StringIO()) as stderr,
+                              self.assertRaises(SystemExit) as result):
+                            main(["install-tools"])
+                        self.assertEqual(result.exception.code, 1)
+                        prefix = "SL-TOOL-002 stringline: cedar: "
+                        if path == "short":
+                            prefix += f"{url}: "
+                        self.assertIn(prefix, stderr.getvalue())
+                        self.assertIn(detail, stderr.getvalue())
+                        self.assertEqual(snapshot(dest), before)
+            finally:
+                server.shutdown()
 
     def test_install_tools_rejects_a_wrong_digest(self):
         dest = self.tmp / "bin"
