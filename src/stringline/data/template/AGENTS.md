@@ -41,9 +41,11 @@ A sink with `enabled: false` is checked in full; linked repositories do
 not see it. Invalid profiles and payload schemas fail `stringline check`.
 Other sink findings usually warn while it is off. A schema an enabled
 sink or an event shares can still fail.
-An event mapping may list `fields`, `[source, target]` pairs checked as
-copies in each fixture pair, and `lands_in`, a dataset whose columns and
-personal-data labels the targets must meet. A changed payload schema or
+An event mapping may list `fields`, which describe copies as
+`[source, target]` pairs or bare names for same-name copies. Stringline checks
+the copied values in each fixture pair supplied. The mapping may also list
+`lands_in`, a dataset whose columns and personal-data labels the targets must
+meet. A changed payload schema or
 `fields` list, or a sink turned on, needs the `schema-change-reviewed` label.
 Label personal data `none`, `indirect` or `direct`: `x-personal-data` on
 an event property, `personalData` in a column's `customProperties`. A
