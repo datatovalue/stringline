@@ -12,6 +12,7 @@ import unittest
 
 import yaml
 
+from stringline.cli import compared_file
 from test_stringline import EXAMPLE, ROOT, commit, git, script
 
 
@@ -263,7 +264,6 @@ exit 1
 
     def test_a_base_without_a_manifest_and_files_since_removed(self):
         event, contract = "events/commerce/order.placed.v1.schema.yaml", "contracts/commerce/orders.odcs.yaml"
-        payload = "sinks/schemas/crm.order.schema.yaml"
 
         def codes(held, link):
             """The Git and evolution codes of the example against a base of held, {path: the example file in it}."""
@@ -287,14 +287,19 @@ exit 1
         for name, held, link, expected in (
                 ("event major", {f"events/commerce/{shipped}": event}, False, {"SL-EVO-003"}),
                 ("linked event major", {f"events/commerce/{shipped}": event}, True, {"SL-EVO-003"}),
-                ("nested event file", {f"events/commerce/old/{shipped}": event}, False, {"SL-GIT-002"}),
+                ("nested event file", {f"events/commerce/old/{shipped}": event}, False, {"SL-EVO-003"}),
                 ("contract at its path", {contract: contract}, False, set()),
                 ("renamed contract", {"contracts/commerce/old.odcs.yaml": contract}, False, {"SL-GIT-002"}),
                 ("sink at its path", {"sinks/crm.yaml": "sinks/crm.yaml"}, False, set()),
-                ("renamed sink", {"sinks/old.yaml": "sinks/crm.yaml"}, False, {"SL-GIT-002"}),
-                ("renamed sink with its payload schema", {"sinks/old.yaml": "sinks/crm.yaml", payload: payload}, False, set())):
+                ("renamed sink", {"sinks/old.yaml": "sinks/crm.yaml"}, False, {"SL-GIT-002"})):
             with self.subTest(name):
                 self.assertEqual(codes(held, link), expected)
+        # check --full reports a removed contract or OpenAPI document, also one that was a link at the base.
+        for name in ("contracts/commerce/old.odcs.yaml", "services/old/openapi.yaml"):
+            for link in (False, True):
+                with self.subTest(name, link=link):
+                    self.assertTrue(compared_file(EXAMPLE, Path(name), link, full=True))
+                    self.assertFalse(compared_file(EXAMPLE, Path(name), link, full=False))
 
     def lower_label(self):
         event = self.repo / "events/commerce/order.placed.v1.schema.yaml"

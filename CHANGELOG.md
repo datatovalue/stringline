@@ -14,8 +14,6 @@
   `SL-GIT-004`), the `check` summary says so instead of listing event
   compatibility as passed. `SL-GIT-002` now appears only when the base holds
   neither a `stringline.yaml` nor any declarations to compare.
-- A schema nested below `events/<namespace>/` never was an event major, so
-  removing one no longer reports `SL-EVO-003`.
 - Estates pick up the new workflow with `stringline init --update`.
 
 ## 0.2.0 (2026-12-19)
