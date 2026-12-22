@@ -127,8 +127,8 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
         if sources:
             spelled[id_] = sources[0]
         for name in sources:
-            head, _, rest = name.partition(".")
-            located.setdefault(f"{head.lower()}.{rest}", set()).add(id_)
+            head, rest = name.rsplit(".", 2)[0], name.rsplit(".", 2)[1:]
+            located.setdefault(".".join((head.lower(), *rest)), set()).add(id_)
 
         columns, path = table["columns"], table["path"]
         partition = table["partition"]
@@ -175,7 +175,8 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
     def find(name):
         """The contracts a reader resolves the three-part table name to: its physical name exactly, the project
         lowercased, then the same name case aside."""
-        parts = name.strip().strip("`").split(".")
+        # A domain-scoped project such as example.com:acme-prod holds dots of its own.
+        parts = name.strip().strip("`").rsplit(".", 2)
         if len(parts) != 3 or not all(parts):
             return []
         exact = ".".join((parts[0].lower(), *parts[1:]))
@@ -188,6 +189,11 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
         folded = {}
         for key, ids in located.items():
             folded.setdefault(key.lower(), {}).update(dict.fromkeys(ids, key))
+        # A table placed by dataset alone lives in the reader's default project, the same for each.
+        for id_, table in tables.items():
+            if table["dataset"] and not table["project"] and id_ not in spelled and isinstance(table["table"], str):
+                key = f"{table['dataset']}.{table['table']}"
+                folded.setdefault(f"(default project).{key.lower()}", {})[id_] = key
         for keys in folded.values():
             if len(set(keys.values())) > 1:
                 for id_ in sorted(keys):
@@ -245,7 +251,7 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                             "metric, case aside; a reader runs it by that name", f"{where}.name")
         for id_ in find(sources[0]) if executable else ():
             # The reader checks the table as its contract spells it, and runs it only inside its allowed datasets.
-            project, dataset, table_name = spelled[id_].split(".")
+            project, dataset, table_name = spelled[id_].rsplit(".", 2)
             if not (PROJECT.fullmatch(project) and all(NAME.fullmatch(part) and not part.upper().startswith(
                     ("INFORMATION_SCHEMA", "__TABLES")) for part in (dataset, table_name))):
                 reporter.report("SL-SEM-003", path, f"an executable metric reads a plain BigQuery table, not {spelled[id_]}",

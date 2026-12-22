@@ -142,6 +142,21 @@ class Serving(Fixture):
               "items": {"name": "item", "logicalType": "object", "customProperties": none,
                         "properties": [{"name": "email", "logicalType": "string", "customProperties": none}]}}, []),
             ({"physicalType": "ARRAY<STRING>", "logicalType": "array"}, []),
+            # Every field the type names needs a declaration, whatever the spacing.
+            ({"physicalType": "STRUCT<country STRING, email STRING>", "logicalType": "object",
+              "properties": [{"name": "country", "logicalType": "string", "customProperties": none}]}, [hidden]),
+            ({"physicalType": "ARRAY<\n  STRUCT<email STRING>>", "logicalType": "array"}, [hidden]),
+            ({"physicalType": "STRUCT<a STRUCT<email STRING>>", "logicalType": "object",
+              "properties": [{"name": "a", "logicalType": "object", "customProperties": none}]},
+             [(*hidden[:2], hidden[2].replace("properties[6]:", "properties[6].properties[0]:"))]),
+            ({"physicalType": "STRUCT<email STRING", "logicalType": "object"}, [hidden]),
+            # A repeated record declares its fields as items; a map is an array of key and value structs.
+            ({"physicalType": "RECORD", "logicalType": "array",
+              "items": {"name": "item", "logicalType": "object", "customProperties": none,
+                        "properties": [{"name": "email", "logicalType": "string", "customProperties": none}]}}, []),
+            ({"physicalType": "ARRAY<STRUCT<key STRING, value STRING>>", "logicalType": "map",
+              "map": {"key": {"name": "key", "logicalType": "string", "customProperties": none},
+                      "value": {"name": "value", "logicalType": "string", "customProperties": none}}}, []),
         ):
             with self.subTest(fields=fields):
                 self.setUp()
@@ -162,6 +177,14 @@ class Serving(Fixture):
         self.serve({"maxPersonalData": "direct", "datasets": ["acme-prod.commerce"]})
         self.assertEqual([text.split(":", 1)[0] for _, _, text in self.findings(self.check(), {"SL-SRV-001"})],
                          [str(CONTRACT), str(CONTRACT.with_name("refunds.odcs.yaml"))])
+        # Placed by dataset alone, both live in the reader's default project.
+        self.properties(("bigqueryDataset", "commerce"))
+        self.edit(CONTRACT, lambda doc: doc.pop("servers"))
+        self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["commerce", "orders"]))
+        self.edit(CONTRACT.with_name("refunds.odcs.yaml"), lambda doc: doc.update(customProperties=[
+            row for row in doc["customProperties"] if row["property"] != "bigqueryProject"]))
+        self.assertEqual(len([text for _, _, text in self.findings(self.check(), {"SL-SRV-001"})
+                              if "differs only in case" in text]), 2)
 
     def test_a_reader_reads_only_mapping_forms(self):
         self.column("status", customProperties=[{"property": "personalData", "value": "none"}])

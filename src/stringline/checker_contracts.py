@@ -1,6 +1,7 @@
 """Check dataset contracts."""
 from collections import defaultdict
 from copy import deepcopy
+import re
 
 import yaml
 
@@ -13,17 +14,113 @@ from .event_schema import LABELS, lowered, pointer, rule
 UNDECLARED = "undeclared"
 
 
-def hides_fields(field):
-    """Whether field's type holds fields that field does not declare: a struct without properties, or an array of
-    structs without items that declare them."""
+TOKEN = re.compile(r"\s*(`[^`]*`|[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[<>(),])")
+PUNCTUATION = set("<>(),")
+STRUCT = object()  # A struct whose fields its type does not list.
+
+
+def bigquery_type(text):
+    """A BigQuery column type as ("array", element), ("struct", {lowercased field name: type} or STRUCT) or
+    ("scalar", name); None when it cannot be read, so the caller fails closed."""
+    tokens, end = [], 0
+    while end < len(text) and (match := TOKEN.match(text, end)):
+        tokens.append(match.group(1).strip("`"))
+        end = match.end()
+    if text[end:].strip():
+        return None
+
+    def parse(i):
+        name = tokens[i].upper() if i < len(tokens) else None
+        if name is None or name in PUNCTUATION:
+            raise ValueError
+        if name == "ARRAY":
+            if tokens[i + 1:i + 2] != ["<"]:
+                raise ValueError
+            element, i = parse(i + 2)
+            if tokens[i:i + 1] != [">"]:
+                raise ValueError
+            return ("array", element), i + 1
+        if name in ("STRUCT", "RECORD"):
+            if tokens[i + 1:i + 2] != ["<"]:
+                return ("struct", STRUCT), i + 1
+            fields, i = {}, i + 2
+            while True:
+                field = tokens[i].lower() if i < len(tokens) else None
+                if field is None or field in PUNCTUATION:
+                    raise ValueError
+                kind, i = parse(i + 1)
+                # NOT NULL, OPTIONS(...) and the like say nothing about the fields.
+                depth = 0
+                while i < len(tokens) and (depth or tokens[i] not in ",>"):
+                    depth += {"(": 1, ")": -1}.get(tokens[i], 0)
+                    i += 1
+                fields[field] = kind
+                if tokens[i:i + 1] == [">"]:
+                    return ("struct", fields), i + 1
+                if tokens[i:i + 1] != [","]:
+                    raise ValueError
+                i += 1
+        i += 1
+        if tokens[i:i + 1] == ["("]:  # STRING(10), NUMERIC(10, 2)
+            while i < len(tokens) and tokens[i] != ")":
+                i += 1
+            i += 1
+        return ("scalar", name), i
+
+    try:
+        kind, i = parse(0)
+    except (ValueError, IndexError):
+        return None
+    return kind if i == len(tokens) else None
+
+
+def field_kind(field, kind=None):
+    """The BigQuery type of an ODCS property: its own physicalType, else the type its parent's type gives it (kind),
+    else what its logicalType implies. ("unreadable", None) when its physicalType cannot be read."""
     physical = field.get("physicalType")
-    physical = physical.strip().upper().replace(" ", "") if isinstance(physical, str) else ""
-    if physical.startswith(("STRUCT", "RECORD")) or field.get("logicalType") == "object":
-        return not field.get("properties")
-    if physical.startswith(("ARRAY<STRUCT", "ARRAY<RECORD")):
-        items = field.get("items")
-        return not (isinstance(items, dict) and items.get("properties"))
+    if isinstance(physical, str):
+        return bigquery_type(physical) or ("unreadable", None)
+    if kind is not None:
+        return kind
+    logical = field.get("logicalType")
+    return ("struct", STRUCT) if logical == "object" else ("array", None) if logical == "array" else ("scalar", None)
+
+
+def repeated(field, kind):
+    """Whether field is a repeated record: an ODCS array whose items declare the record's fields."""
+    return kind[0] == "struct" and field.get("logicalType") == "array" and isinstance(field.get("items"), dict)
+
+
+def key_value(kind):
+    """Whether kind is an array of key and value structs, which ODCS declares as a map."""
+    return (kind[0] == "array" and kind[1] is not None and kind[1][0] == "struct" and kind[1][1] is not STRUCT
+            and set(kind[1][1]) == {"key", "value"})
+
+
+def hides_fields(field, kind):
+    """Whether field, of BigQuery type kind (field_kind), holds fields it does not declare, so no label covers them.
+    What it declares inside is checked on its own."""
+    shape, inner = kind
+    if shape == "unreadable":
+        return True
+    if shape == "struct" and not repeated(field, kind):
+        named = {row[key].lower() for row in field.get("properties") or [] if isinstance(row, dict)
+                 for key in ("name", "physicalName") if isinstance(row.get(key), str)}
+        return not named if inner is STRUCT else not set(inner) <= named
+    if shape == "array" and inner is not None and inner[0] != "scalar":
+        return not (isinstance(field.get("items"), dict) or (key_value(kind) and isinstance(field.get("map"), dict)))
     return False
+
+
+def inner_kinds(field, kind):
+    """The BigQuery type kind gives each property, the items and the map key and value declared inside field."""
+    shape, inner = kind
+    if repeated(field, kind):
+        return {}, kind, {}
+    fields = inner if shape == "struct" and inner is not STRUCT else {}
+    if key_value(kind):
+        return {}, inner, inner[1]
+    return fields, inner if shape == "array" else None, {}
 
 
 # The contract custom properties that say where its table lives and how it is partitioned.
@@ -105,10 +202,11 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
                             if index not in matches and name in strongest})
         return assessments
 
-    def label(path, field, at, every=None):
+    def label(path, field, at, every=None, kind=None):
         """The personalData label of the ODCS property field at at, or unassessed. The properties declared inside it,
-        as an object's properties, an array's items or a map's key and value, are checked too; only a column's own label is exported.
-        every collects (at, label) for the property and each one inside it."""
+        as an object's properties, an array's items or a map's key and value, are checked too; only a column's own
+        label is exported. every collects (at, label) for the property and each one inside it, and (at, UNDECLARED)
+        for one whose BigQuery type holds fields it does not declare. kind is the type its parent's type gives it."""
         labels = column_labels(field)
         for k, _ in labels[1:]:
             reporter.report("SL-CON-005", path, "repeats personalData; a property takes one label", f"{at}.customProperties[{k}]")
@@ -116,18 +214,21 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
             reporter.require(value in LABELS, "SL-CON-005", path, "personalData must be none, indirect or direct",
                              f"{at}.customProperties[{k}].value")
         own = labels[0][1] if len(labels) == 1 and labels[0][1] in LABELS else UNASSESSED
+        kind = field_kind(field, kind)
         if every is not None:
             every.append((at, own))
-            if hides_fields(field):
+            if hides_fields(field, kind):
                 every.append((at, UNDECLARED))
+        fields, item, entries = inner_kinds(field, kind)
         for m, child in mapping_rows(field.get("properties")):
-            label(path, child, f"{at}.properties[{m}]", every)
+            name = child.get("physicalName", child.get("name"))
+            label(path, child, f"{at}.properties[{m}]", every, fields.get(name.lower()) if isinstance(name, str) else None)
         if isinstance(field.get("items"), dict):
-            label(path, field["items"], f"{at}.items", every)
+            label(path, field["items"], f"{at}.items", every, item)
         if isinstance(field.get("map"), dict):
             for part in ("key", "value"):
                 if isinstance(field["map"].get(part), dict):
-                    label(path, field["map"][part], f"{at}.map.{part}", every)
+                    label(path, field["map"][part], f"{at}.map.{part}", every, entries.get(part))
         return own
 
     def explicit_labels(node, at):

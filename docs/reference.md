@@ -676,8 +676,10 @@ dataset, nested properties, array items and map keys and values included,
 needs an explicit label at or below `maxPersonalData` (`SL-SRV-002`). A column
 without a label fails, even under `maxPersonalData: direct`, and so does a
 served contract that does not declare and name all its columns, or a
-`STRUCT`, `RECORD` or array-of-struct column that does not declare the fields
-inside it as `properties` or `items`. A label in
+`STRUCT`, `RECORD` or array-of-struct column that does not declare every
+field its `physicalType` names, as `properties`, as `items` for a repeated
+record, or as a map's `key` and `value`. A `physicalType` Stringline cannot
+read fails too. A label in
 any other place ODCS allows custom properties, such as the contract, its
 table, a server or an enum value, must also be at or below the ceiling.
 
