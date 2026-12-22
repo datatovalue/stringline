@@ -17,6 +17,7 @@ from . import __version__, agents, federation
 from .checker import Estate, HANDLE, PIN, WORKFLOW, cedar_entities, check, git, hidden, manifest, read_manifest, visible
 from .full import estate_binaries, full_check, semantic_reader
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
+from .checker_events import EVENT_FILE
 from .event_schema import SHARED_DIR
 from .tools import install_tools
 
@@ -68,12 +69,21 @@ def has_history(root):
         raise Invalid(f"cannot read Git history: {reason}", code="SL-GIT-003") from None
 
 
-# The base files breaking-change checks compare: event schemas, contracts, sinks and OpenAPI documents.
-COMPARED = ("events/*/*.schema.yaml", "contracts/*/*.odcs.yaml", "sinks/*.yaml", "services/*/openapi.yaml")
+def compared_file(path, full):
+    """Whether a breaking-change check compares this base file: an event major, a contract, a sink profile, and
+    with --full an OpenAPI document."""
+    if hidden(path) or path.parent == SHARED_DIR:
+        return False
+    layer, depth = path.parts[0], len(path.parts)
+    return ((layer == "events" and depth == 3 and bool(EVENT_FILE.fullmatch(path.name)))
+            or (layer == "contracts" and depth == 3 and path.name.endswith(".odcs.yaml"))
+            or (layer == "sinks" and depth == 2 and path.suffix == ".yaml")
+            or (full and layer == "services" and depth == 3 and path.name == "openapi.yaml"))
 
 
-def merge_base(root, ref, *, note_clean=True):
-    """Return the commit to diff against, or None outside Git or on an unborn branch, and the notes on it."""
+def merge_base(root, ref, *, note_clean=True, full=False):
+    """Return the commit to diff against, or None outside Git or on an unborn branch, and the notes on it.
+    full says whether check --full also compares OpenAPI documents."""
     if not has_history(root):
         if ref != "HEAD":
             raise Invalid(f"--base {ref} needs Git history", code="SL-GIT-003")
@@ -87,12 +97,12 @@ def merge_base(root, ref, *, note_clean=True):
         listed = git("ls-tree", "--name-only", base, "--", "stringline.yaml", root=root).strip()
         # The layers check and check --full compare these files with the base, which can hold them without a
         # stringline.yaml. Placeholders such as events/.gitkeep compare nothing.
-        entries = git("ls-tree", "-r", "-z", "--name-only", base, "--", "events", "contracts", "sinks", "services",
+        entries = git("ls-tree", "-r", "-z", base, "--", "events", "contracts", "sinks", "services",
                       text=False, root=root).split(b"\0")
-        compared = listed or any(
-            not hidden(path) and path.parent != SHARED_DIR and
-            any(len(path.parts) == len(Path(pattern).parts) and path.match(pattern) for pattern in COMPARED)
-            for path in (Path(os.fsdecode(entry)) for entry in entries if entry))
+        # Git holds a symbolic link, not what it led to, so the checks never read one.
+        compared = listed or any(compared_file(Path(os.fsdecode(name)), full)
+                                 for mode, _, name in (entry.partition(b"\t") for entry in entries if entry)
+                                 if not mode.startswith(b"120000 "))
         # The estate's place in its repository, never on this machine.
         prefix = git("rev-parse", "--show-prefix", root=root).strip()
     except subprocess.CalledProcessError as error:
@@ -543,7 +553,8 @@ def run(argv):
         emit(output(argv), pin_notes + diagnostics, index)
         return int(any(d.severity == "error" for d in diagnostics))
     # Export validates the working estate and reports unreadable destinations at the typed path.
-    base, notes = merge_base(root, "HEAD", note_clean=False) if args.command == "export" else merge_base(root, args.base)
+    base, notes = (merge_base(root, "HEAD", note_clean=False) if args.command == "export"
+                   else merge_base(root, args.base, full=args.command == "check" and args.full))
     contracts = {}
     read = federation.contract_reader(estate, contracts) if args.command == "export" else estate.read
     documents = {}

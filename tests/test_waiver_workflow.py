@@ -231,7 +231,10 @@ exit 1
             repo = Path(tempfile.mkdtemp(dir=self.tmp)) / "estate"
             for name in placeholders:
                 (repo / name).parent.mkdir(parents=True, exist_ok=True)
-                (repo / name).touch()
+                if name == "sinks/prior.yaml":
+                    (repo / name).symlink_to("elsewhere.yaml")
+                else:
+                    (repo / name).touch()
             if schema:
                 shutil.copytree(EXAMPLE / "events", repo / "events", dirs_exist_ok=True)
             commit(repo, "before the manifest")
@@ -242,9 +245,11 @@ exit 1
             return subprocess.run([sys.executable, "-m", "stringline.cli", "check", "--base", "HEAD~1"], cwd=repo,
                                   env=os.environ, capture_output=True, text=True)
 
-        # None of these is compared: a placeholder, a shared schema, a file at the wrong depth.
+        # None of these is compared: a placeholder, a shared schema, a file at the wrong depth, an event file
+        # without a major, an OpenAPI document outside --full, a symbolic link.
         placeholders = ["events/.gitkeep", "services/README.md", "events/_shared/money.schema.yaml",
-                        "services/example/sinks/mock.yaml"]
+                        "services/example/sinks/mock.yaml", "events/commerce/order.placed.schema.yaml",
+                        "services/checkout/openapi.yaml", "sinks/prior.yaml"]
         for placeholder in placeholders:
             with self.subTest(placeholder):
                 result = check([placeholder], schema=False)
