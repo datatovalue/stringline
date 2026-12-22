@@ -17,6 +17,7 @@ from . import __version__, agents, federation
 from .checker import Estate, HANDLE, PIN, WORKFLOW, cedar_entities, check, git, hidden, manifest, read_manifest, visible
 from .full import estate_binaries, full_check, semantic_reader
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
+from .event_schema import SHARED_DIR
 from .tools import install_tools
 
 TOKENS = {"@STRINGLINE_VERSION@": __version__, "@STRINGLINE_PIN@": PIN}
@@ -86,10 +87,12 @@ def merge_base(root, ref, *, note_clean=True):
         listed = git("ls-tree", "--name-only", base, "--", "stringline.yaml", root=root).strip()
         # The layers check and check --full compare these files with the base, which can hold them without a
         # stringline.yaml. Placeholders such as events/.gitkeep compare nothing.
+        entries = git("ls-tree", "-r", "-z", "--name-only", base, "--", "events", "contracts", "sinks", "services",
+                      text=False, root=root).split(b"\0")
         compared = listed or any(
-            not hidden(path) and any(path.match(pattern) for pattern in COMPARED)
-            for path in map(Path, git("ls-tree", "-r", "-z", "--name-only", base, "--", "events", "contracts", "sinks",
-                                      "services", root=root).split("\0")) if path.parts)
+            not hidden(path) and path.parent != SHARED_DIR and
+            any(len(path.parts) == len(Path(pattern).parts) and path.match(pattern) for pattern in COMPARED)
+            for path in (Path(os.fsdecode(entry)) for entry in entries if entry))
         # The estate's place in its repository, never on this machine.
         prefix = git("rev-parse", "--show-prefix", root=root).strip()
     except subprocess.CalledProcessError as error:

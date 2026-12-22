@@ -235,17 +235,22 @@ exit 1
             if schema:
                 shutil.copytree(EXAMPLE / "events", repo / "events", dirs_exist_ok=True)
             commit(repo, "before the manifest")
-            (repo / "services/README.md").unlink()
+            for name in placeholders:
+                (repo / name).unlink()
             shutil.copytree(EXAMPLE, repo, dirs_exist_ok=True)
             commit(repo)
             return subprocess.run([sys.executable, "-m", "stringline.cli", "check", "--base", "HEAD~1"], cwd=repo,
                                   env=os.environ, capture_output=True, text=True)
 
-        placeholders = ["events/.gitkeep", "services/README.md"]
-        result = check(placeholders, schema=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("SL-GIT-002", result.stderr)
-        self.assertIn("breaking changes not compared", result.stdout)
+        # None of these is compared: a placeholder, a shared schema, a file at the wrong depth.
+        placeholders = ["events/.gitkeep", "services/README.md", "events/_shared/money.schema.yaml",
+                        "services/example/sinks/mock.yaml"]
+        for placeholder in placeholders:
+            with self.subTest(placeholder):
+                result = check([placeholder], schema=False)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("SL-GIT-002", result.stderr)
+                self.assertIn("breaking changes not compared", result.stdout)
         result = check(placeholders, schema=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("SL-GIT-002", result.stderr)
