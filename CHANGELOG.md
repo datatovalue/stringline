@@ -27,11 +27,12 @@
   `observed/sqlmesh.json`. With `--domain` it also creates missing contracts.
   `--check` writes nothing and fails on a stale snapshot, an unknown or
   misdeclared model schema, a column or type difference and missing partition
-  properties. A served column passes only when SQLMesh lineage shows it reads source columns labelled `none` or
-  `indirect`, or nothing at all. Any other source fails unless the column
-  carries a `lineageWaiver` with a reason. So does anything lineage may not
-  see, such as an unknown function, an unexpanded `*`, a statement that may
-  change the table or a query that differs per run in more than its literals.
+  properties. A served column passes only when SQLMesh lineage shows it reads
+  source columns labelled `none` or `indirect`, or nothing at all. Any other
+  source fails unless the column carries a `lineageWaiver` with a reason. So
+  does anything lineage may not see, such as an unknown function, an unexpanded
+  `*`, a statement that may change the table or a query that differs in more
+  than its literals across the run dates, stages and table states it samples.
 - **Honest push check.** A push to `main` accepts review-class changes only
   when exactly one merged, same-repository pull request accounts for the whole
   push, it still has the `schema-change-reviewed` label, and its head carries
