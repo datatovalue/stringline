@@ -98,9 +98,10 @@ protect who can change those workflows.
 
 A waiver also binds to the target branch. After retargeting a pull request,
 remove and re-add the label to review the comparison with the new target.
-When two events arrive together, the check retries a missing status at
-ten-second intervals for up to twelve retries. If the writer finishes later,
-rerun the check.
+When two events arrive together, the pull request check retries a missing
+status at ten-second intervals for up to twelve retries. If the writer
+finishes later, rerun the check. The check on `main` does not retry: if you
+merge before the status is there, rerun it.
 
 In a [linked repository](linking.md), `check` verifies what `uses` lists
 instead, and ignores `--base`.
