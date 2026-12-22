@@ -17,20 +17,21 @@
 - **Metric keys.** A top-level Ossie metric's `source_tables`, `executable` and
   `date_field` must resolve against the contracts: each source table is a
   contract's table, an executable metric reads one table, and `date_field` is a
-  `DATE` column that matches a required partition filter (`SL-SEM-003`).
+  `DATE` column. Where the contract requires a partition filter, it is the
+  partition column (`SL-SEM-003`).
 - `partitionField`, `requirePartitionFilter`, `bigqueryProject` and
   `bigqueryDataset` are checked on contracts (`SL-CON-007`).
 - **SQLMesh recipe.** `examples/observe-sqlmesh` keeps a SQLMesh project on
   BigQuery and an estate in step from `ESTATE_CHECKS`. It loads the project
-  offline, writes each model's view, columns and partition to
-  `observed/sqlmesh.json` and creates missing contracts. `--check` fails on a
-  stale snapshot, an unknown or misdeclared model schema, a column or type
-  difference and missing partition properties. A served column passes only
-  when SQLMesh lineage shows it reads source columns labelled `none` or
-  `indirect`, or nothing at all. Anything lineage may not see, such as an
-  unknown function, an unexpanded `*`, a statement beside the query or a query
-  that renders differently per run, fails unless the column carries a
-  `lineageWaiver`.
+  offline and writes each model's view, columns and partition to
+  `observed/sqlmesh.json`. With `--domain` it also creates missing contracts.
+  `--check` writes nothing and fails on a stale snapshot, an unknown or
+  misdeclared model schema, a column or type difference and missing partition
+  properties. A served column passes only when SQLMesh lineage shows it reads source columns labelled `none` or
+  `indirect`, or nothing at all. Any other source fails unless the column
+  carries a `lineageWaiver` with a reason. So does anything lineage may not
+  see, such as an unknown function, an unexpanded `*`, a statement that may
+  change the table or a query that differs per run in more than its literals.
 - **Honest push check.** A push to `main` accepts review-class changes only
   when exactly one merged, same-repository pull request accounts for the whole
   push, it still has the `schema-change-reviewed` label, and its head carries
