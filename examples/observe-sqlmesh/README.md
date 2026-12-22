@@ -10,29 +10,41 @@ python scripts/observe_sqlmesh.py --domain commerce path/to/sqlmesh   # write
 python scripts/observe_sqlmesh.py --check path/to/sqlmesh             # CI
 ```
 
-It loads the project with `sqlmesh.Context` and no warehouse connection: the
-selected gateway's connection is swapped for an in-memory DuckDB whose catalog
-is the gateway's default project, as SQLMesh's own unit tests do. The
-gateway's connection must name its project (`project` for BigQuery). SQLMesh's
-cache goes to a temporary folder, so the checkout stays untouched.
+It loads the project with `sqlmesh.Context` and no warehouse connection:
+every gateway's connection is swapped for an in-memory DuckDB whose catalog
+is that gateway's default project, as SQLMesh's own unit tests do. SQLMesh
+builds every gateway while loading, so each gateway's connection must name
+its project (`project` for BigQuery). SQLMesh's cache goes to a temporary
+folder, so the checkout stays untouched.
 
 ## What it does
 
 A model is any SQLMesh model that SQLMesh builds: external and embedded models
-have no view of their own. Its contract is the one whose Ossie
-`source.identifier`, `bigqueryProject` and `bigqueryDataset` with its physical
-name, or BigQuery server names the model's view, as an agent reader places it
-(see [Serving](../../docs/reference.md#serving)).
+have no view of their own. Its contract is the one an agent reader places at
+the model's view (see [Serving](../../docs/reference.md#serving)): the Ossie
+`source.identifier` of the contract's dataset if it has one, else
+`bigqueryProject` and `bigqueryDataset` with its physical name. The project
+matches case aside; the dataset and table match as spelled. ODCS `servers`
+make a table served but place nothing, and a contract with `bigqueryDataset`
+but no `bigqueryProject` places nothing either, since a reader would look for
+it in its own default project. When a contract misses a view only by case or
+by its project, the failure says which contract and what to change.
 
 - **Snapshot.** It writes `observed/sqlmesh.json`: each model's view as
   `project.dataset.table`, its column names, types and descriptions, its grain
   and its partition column. A model without `columns (...)` gets the types
   SQLMesh infers, marked `"columnsDeclared": false`. `--check` fails when the
   regenerated snapshot differs from the committed one.
+- **Schema.** A model whose columns or column types SQLMesh cannot tell (a
+  `SELECT *` from an undeclared table, say) fails, and gets no contract,
+  until `columns (...)` or the source's columns in `external_models.yaml`
+  declare them. A model's declared `columns (...)` must match the names its
+  query selects, in the same order: SQLMesh names the query's columns by
+  position, so a reordered list would serve one column under another's name.
 - **Columns.** A contract must declare exactly the model's columns, with the
-  same types. Types compare as BigQuery types, so `INTEGER` matches `INT64`.
-  For a missing column it prints the block to paste. It never rewrites an
-  existing contract.
+  same types and no column twice, case aside. Types compare as BigQuery types,
+  so `INTEGER` matches `INT64`. For a missing column it prints the block to
+  paste. It never rewrites an existing contract.
 - **Missing contracts.** Without `--check`, it creates
   `contracts/<domain>/<table>.odcs.yaml` for a model with no contract: its
   columns, types, descriptions and coordinates, and no `personalData` label.
@@ -42,14 +54,45 @@ name, or BigQuery server names the model's view, as an agent reader places it
   model's contract must declare `partitionField` as the model's partition
   column and `requirePartitionFilter: true`. SQLMesh partitions an
   `INCREMENTAL_BY_TIME_RANGE` model by its time column.
-- **Served lineage.** A model is served when its contract or its view lands
-  in `serving.datasets` from `stringline.yaml`. A served model must declare
+- **Served lineage.** A model is served when its contract's place,
+  `bigqueryProject` and `bigqueryDataset`, or a BigQuery server lands in
+  `serving.datasets` from `stringline.yaml`. A served model must declare
   `columns (...)`. For each of its columns the script follows SQLMesh column
   lineage through every SQL model to the source columns: external models,
-  seeds, Python models and tables SQLMesh does not define. A column fails when
-  a source column is labelled `direct` or left unassessed, has no contract, or
-  when lineage cannot resolve a column, unless the served column carries a
-  waiver.
+  seeds and tables SQLMesh does not define. A served seed is its own source,
+  checked against its own contract. The column passes only when lineage shows
+  where every part of it comes from, and each source column has a contract
+  that labels it `none` or `indirect`, nested properties included. Anything
+  else fails unless the column carries a waiver: a `direct` or unassessed
+  source column, a source no contract places, and everything lineage cannot
+  resolve.
+
+### Unresolved by design
+
+The script reports these as unresolved rather than guess. Each one names the
+model to change, and a waiver accepts it.
+
+- An expression that reads no column lineage can name, unless it holds only
+  literals, `COUNT(*)` and the current date or time, and a column SQLMesh
+  cannot place in one table. A function of no column is unresolved even
+  beside columns lineage follows: `SESSION_USER()` returns the email of
+  whoever runs the query.
+- A whole-row reference (`TO_JSON_STRING(o)`, `ANY_VALUE(o).email`,
+  `ARRAY_AGG(o ORDER BY ...)[OFFSET(0)]`), a named window (`OVER w` with
+  `WINDOW w AS (...)`) and a set operation `BY NAME`, which lineage follows by
+  position.
+- A Python model, a managed SCD column (`valid_from`, `valid_to`), and a
+  model that reads its own earlier rows.
+- A model of a kind other than `VIEW`, `FULL`, `EMBEDDED`,
+  `INCREMENTAL_BY_TIME_RANGE`, `INCREMENTAL_BY_UNIQUE_KEY`,
+  `INCREMENTAL_BY_PARTITION`, `INCREMENTAL_UNMANAGED`, `SCD_TYPE_2_BY_TIME`
+  and `SCD_TYPE_2_BY_COLUMN`, one with a custom `when_matched` merge, and one
+  with statements after its query, which can change the table.
+- A query whose columns or tables depend on a runtime macro. Lineage reads
+  the query rendered for 1970 while loading; the script renders it again for
+  2000 and 2100 while evaluating, and for 2100 while creating, and fails a
+  model whose renders differ beyond their literals. A `@start_ds` and
+  `@end_ds` date filter only changes literals, so it passes.
 
 ### Lineage waivers
 
@@ -71,20 +114,22 @@ rest of the contract, by the contract's code owners.
 
 ## Wire it into an estate
 
-The estate pins the SQLMesh repository at a commit and checks that checkout.
-Add this to `estate.mk`, with `.sqlmesh/` in `.gitignore`. The runner needs
-read access to the SQLMesh repository, and the last line runs the script in
-that project's environment; this one assumes a uv project.
+The estate pins the SQLMesh repository at a commit and checks a fresh
+checkout of it each run, so no model, macro or `.env` file left by an earlier
+pin or a local edit is read. Add this to `estate.mk`. The runner needs read
+access to the SQLMesh repository, and the last line runs the script in that
+project's environment; this one assumes a uv project.
 
 ```make
 SQLMESH_REPO := https://github.com/acme/warehouse.git
 SQLMESH_SHA := 0123456789abcdef0123456789abcdef01234567
 ESTATE_CHECKS += observe-sqlmesh
 observe-sqlmesh:
-	git init -q .sqlmesh
-	git -C .sqlmesh fetch -q --depth 1 "$(SQLMESH_REPO)" "$(SQLMESH_SHA)"
-	git -C .sqlmesh checkout -q --force --detach FETCH_HEAD
-	cd .sqlmesh && uv run --locked python ../scripts/observe_sqlmesh.py --estate .. --check .
+	set -e; estate=$$PWD; checkout=$$(mktemp -d); trap 'rm -rf "$$checkout"' EXIT; \
+	git -C "$$checkout" init -q; \
+	git -C "$$checkout" fetch -q --depth 1 "$(SQLMESH_REPO)" "$(SQLMESH_SHA)"; \
+	git -C "$$checkout" checkout -q --detach FETCH_HEAD; \
+	cd "$$checkout" && uv run --locked python "$$estate/scripts/observe_sqlmesh.py" --estate "$$estate" --check .
 ```
 
 To move the pin, raise `SQLMESH_SHA` in an estate pull request, run the script
@@ -101,10 +146,10 @@ an inferred `commerce.orders` model, and two served models in
 `direct` email and passes only with its waiver.
 
 `make observe-sqlmesh` in the Stringline repository runs
-`test_observe_sqlmesh.py` with SQLMesh at the version `requirements.txt` pins
-(compiled from `requirements.in`); nothing else in Stringline installs
-SQLMesh. To regenerate the snapshot after changing the project, run from
-`estate/`:
+`test_observe_sqlmesh.py`, six tests at a time, with SQLMesh at the version
+`requirements.txt` pins (compiled from `requirements.in`); nothing else in
+Stringline installs SQLMesh. To regenerate the snapshot after changing the
+project, run from `estate/`:
 
 ```sh
 uv run --isolated --no-project --python 3.12 --with-requirements ../requirements.txt \
@@ -117,7 +162,8 @@ uv run --isolated --no-project --python 3.12 --with-requirements ../requirements
   types.
 - Views are the production names: each model's name with the gateway's
   default project. `environment_catalog_mapping` is not applied.
-- Only the selected gateway goes offline. A model bound to another gateway
-  needs that gateway's connection.
 - Column lineage follows what a column is computed from. A column used only
   in a filter or join condition does not count.
+- The runtime-macro check sees a macro only where its renders for 1970, 2000
+  and 2100, or for its runtime stage, differ. One that switches only inside a
+  window those runs miss, such as during 2026 alone, passes.

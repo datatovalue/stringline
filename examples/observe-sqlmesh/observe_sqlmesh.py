@@ -6,8 +6,9 @@ Run it from the estate root, in the SQLMesh project's own environment:
 
 Without --check it writes observed/sqlmesh.json and creates a contract for each model that has none. With --check it
 writes nothing. Either way it fails on any difference between a model and its contract, on a partitioned model whose
-contract does not require the partition filter, and on a served column whose lineage reaches a direct or unassessed
-source column without a lineageWaiver. See examples/observe-sqlmesh/README.md in Stringline.
+contract does not require the partition filter, and on a served column unless its lineage shows that it reads only
+source columns labelled none or indirect. A lineageWaiver with a reason accepts the rest. See
+examples/observe-sqlmesh/README.md in Stringline.
 """
 import argparse
 import json
@@ -24,6 +25,7 @@ from sqlmesh.core.config import Config, DuckDBConnectionConfig
 from sqlmesh.core.config.loader import load_configs
 from sqlmesh.core.dialect import normalize_model_name
 from sqlmesh.core.lineage import lineage
+from sqlmesh.core.macros import RuntimeStage
 
 SNAPSHOT = Path("observed/sqlmesh.json")
 DIALECT = "bigquery"
@@ -31,6 +33,19 @@ LABELS = ("none", "indirect", "direct")
 NAMESPACE, NAME = re.compile(r"[a-z][a-z0-9]{0,30}"), re.compile(r"[a-z][a-z0-9_]{0,62}")
 PLAIN = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
 YAML11_WORDS = {"y", "n", "yes", "no", "on", "off", "true", "false", "null"}
+# The kinds whose table holds what their query selects and nothing else, managed SCD columns aside.
+KINDS = {"VIEW", "FULL", "EMBEDDED", "INCREMENTAL_BY_TIME_RANGE", "INCREMENTAL_BY_UNIQUE_KEY",
+         "INCREMENTAL_BY_PARTITION", "INCREMENTAL_UNMANAGED", "SCD_TYPE_2_BY_TIME", "SCD_TYPE_2_BY_COLUMN"}
+# All a column with no source column may hold: literals, COUNT(*), and the current date and time.
+NOTHING = (exp.Alias, exp.Identifier, exp.Literal, exp.Null, exp.Boolean, exp.Neg, exp.Paren, exp.Cast, exp.DataType,
+           exp.DataTypeParam, exp.Count, exp.Star, exp.CurrentDate, exp.CurrentDatetime, exp.CurrentTime,
+           exp.CurrentTimestamp)
+# Lineage reads a query rendered for 1970 while loading. One that renders differently for these runs, literals aside,
+# selects by run date or stage.
+RUNS = [{"start": day, "end": day, "execution_time": day, "runtime_stage": stage} for day, stage in
+        (("2000-01-01", RuntimeStage.EVALUATING), ("2100-01-01", RuntimeStage.EVALUATING),
+         ("2100-01-01", RuntimeStage.CREATING))]
+REWRITE = "rewrite the SQL so lineage can follow it"
 
 
 def scalar(value):
@@ -40,19 +55,22 @@ def scalar(value):
 
 
 def load(project, gateway, cache):
-    """The project's models, loaded without a warehouse connection."""
+    """The project's models, loaded with every gateway's warehouse replaced by an empty in-memory one."""
     configs = load_configs(None, Config, [project])
     for path, config in configs.items():
-        selected = config.get_gateway(gateway)
-        catalog = config.get_connection(gateway).get_catalog()
-        if not catalog:
-            sys.exit(f"{path}: the gateway's connection names no default project; set it, or pass --gateway")
-        # As SQLMesh's own unit tests do: an in-memory DuckDB whose catalog is the warehouse's default project.
-        offline = selected.model_copy(update={"connection": DuckDBConnectionConfig(catalogs={catalog: ":memory:"}),
-                                              "state_connection": None, "test_connection": None})
-        gateways = ({key: offline if value is selected else value for key, value in config.gateways.items()}
-                    if isinstance(config.gateways, dict) else offline)
-        configs[path] = config.model_copy(update={"gateways": gateways, "cache_dir": cache})
+        gateways = config.gateways if isinstance(config.gateways, dict) else {"": config.gateways}
+        offline = {}
+        for name, settings in gateways.items():
+            connection = settings.connection or config.default_connection
+            catalog = connection.get_catalog() if connection else None
+            if not catalog:
+                sys.exit(f"{path}: gateway {name or '(default)'} names no default project; give its connection one")
+            # As SQLMesh's own unit tests do: an in-memory DuckDB whose catalog is the warehouse's default project.
+            offline[name] = settings.model_copy(update={
+                "connection": DuckDBConnectionConfig(catalogs={catalog: ":memory:"}), "state_connection": None,
+                "test_connection": None})
+        configs[path] = config.model_copy(update={
+            "gateways": offline if isinstance(config.gateways, dict) else offline[""], "cache_dir": cache})
     return Context(paths=project, config=configs, gateway=gateway)
 
 
@@ -85,6 +103,21 @@ def observe(context):
     return models, entries, json.dumps(snapshot, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
 
 
+def shape(model, entry):
+    """Why SQLMesh's columns for a model cannot be trusted, or None: unknown columns or types, or declared columns
+    that rename the query's by position."""
+    unknown = [column["name"] for column in entry["columns"] if "UNKNOWN" in column["type"]]
+    if unknown or not entry["columns"]:
+        return (f"SQLMesh cannot tell {'the type of ' + ', '.join(unknown) if unknown else 'its columns'}; declare "
+                "them with columns (...) in its MODEL block, or its sources' columns in external_models.yaml")
+    declared = [name.lower() for name in model.columns_to_types_ or {} if name not in model.managed_columns]
+    selected = [name.lower() for name in model.render_query_or_raise().named_selects] if model.is_sql else declared
+    if selected != declared and declared:
+        return (f"its MODEL block declares columns ({', '.join(declared)}) but its query selects "
+                f"({', '.join(selected)}); SQLMesh names the query's columns by position, so declare the same names "
+                "in the same order")
+
+
 def read_yaml(path):
     return YAML(typ="safe", pure=True).load(path.read_text(encoding="utf-8"))
 
@@ -96,8 +129,13 @@ def values(node, key):
 
 
 def label(field):
+    """A column's personalData, or direct or unassessed if a property nested in it is."""
     found = values(field, "personalData")
-    return found[0] if len(found) == 1 and found[0] in LABELS else "unassessed"
+    every = [found[0] if len(found) == 1 and found[0] in LABELS else "unassessed"]
+    items = field.get("items")
+    for nested in [*(field.get("properties") or []), *([items] if isinstance(items, dict) else [])]:
+        every.append(label(nested) if isinstance(nested, dict) else "unassessed")
+    return next((worst for worst in ("direct", "unassessed") if worst in every), every[0])
 
 
 def type_of(text):
@@ -108,37 +146,53 @@ def type_of(text):
         return str(text).strip().upper()
 
 
+def key(name, parts):
+    """A dataset (2 parts) or table (3) as a reader keys it: BigQuery project IDs are lowercase, the rest keeps case."""
+    head, *rest = str(name).rsplit(".", parts - 1)
+    return ".".join([head.lower(), *rest])
+
+
 def index(estate):
-    """Each contract under every table name a reader places it at, lowercased, and the served datasets."""
+    """The contracts by dataset.table case aside, each with the place a reader finds its table at (None for a
+    dataset without a project). As in Stringline: an Ossie identifier places a table, else bigqueryProject and
+    bigqueryDataset; servers and bigqueryDataset count for serving either way."""
     datasets = ((read_yaml(estate / "stringline.yaml") or {}).get("serving") or {}).get("datasets", [])
-    served = {f"{d.rsplit('.', 1)[0].lower()}.{d.rsplit('.', 1)[1]}" for d in datasets}
+    served = {key(dataset, 2) for dataset in datasets}
     ossie = {}
     for path in sorted(estate.glob("semantic/*.ossie.yaml")):
         for dataset in (read_yaml(path) or {}).get("datasets") or []:
             source = dataset.get("source")
             parts = source.get("identifier") if isinstance(source, dict) else None
             if isinstance(parts, list) and len(parts) == 3:
-                ossie.setdefault(f"{path.name.removesuffix('.ossie.yaml')}/{dataset.get('name')}", []).append(parts)
-    located = {}
+                name = f"{path.name.removesuffix('.ossie.yaml')}/{dataset.get('name')}"
+                ossie.setdefault(name, set()).add(".".join(map(str, parts)))
+    tables = {}
     for path in sorted(estate.glob("contracts/*/*.odcs.yaml")):
         doc = read_yaml(path)
         table = doc["schema"][0]
-        name = table.get("physicalName") or table.get("name") or doc.get("name")
-        places = [tuple(map(str, p)) for p in ossie.get(f"{path.parent.name}/{path.name.removesuffix('.odcs.yaml')}", [])]
-        project, dataset = (values(doc, key)[:1] or [None] for key in ("bigqueryProject", "bigqueryDataset"))
-        if dataset[0]:
-            places.append((project[0] or "*", dataset[0], name))
-        places += [(s["project"], s["dataset"], name) for s in doc.get("servers") or []
-                   if isinstance(s, dict) and s.get("type") == "bigquery" and s.get("project") and s.get("dataset")]
-        # A table placed by dataset alone lives in the reader's default project, which may be a served one.
-        homes = {f"{p.lower()}.{d}" for p, d, _ in places if p != "*"}
-        homes |= {home for home in served for p, d, _ in places if p == "*" and home.rsplit(".", 1)[1] == d}
-        contract = {"path": path.relative_to(estate), "doc": doc, "served": bool(homes & served),
-                    "columns": {str(f.get("physicalName") or f.get("name")).lower(): f
-                                for f in table.get("properties") or [] if isinstance(f, dict)}}
-        for place in {".".join(place).lower() for place in places}:
-            located.setdefault(place, []).append(contract)
-    return located, served
+        name = str(table.get("physicalName") or table.get("name") or doc.get("name"))
+        (project,), (dataset,) = (values(doc, prop)[:1] or [None] for prop in ("bigqueryProject", "bigqueryDataset"))
+        places = ossie.get(f"{path.parent.name}/{path.name.removesuffix('.odcs.yaml')}") or (
+            {f"{project}.{dataset}.{name}"} if project and dataset else set())
+        homes = {key(place.rsplit(".", 1)[0], 2) for place in places} | {
+            key(f"{s['project']}.{s['dataset']}", 2) for s in doc.get("servers") or []
+            if isinstance(s, dict) and s.get("type") == "bigquery" and s.get("project") and s.get("dataset")}
+        if project and dataset:
+            homes.add(key(f"{project}.{dataset}", 2))
+        columns, twice = {}, set()
+        for field in table.get("properties") or []:
+            if isinstance(field, dict):
+                match = str(field.get("physicalName") or field.get("name")).lower()
+                if match in columns:
+                    twice.add(match)
+                columns.setdefault(match, field)
+        contract = {"path": path.relative_to(estate), "doc": doc, "columns": columns, "twice": twice,
+                    "served": bool(homes & served) or bool(dataset and not project and any(
+                        d.rsplit(".", 1)[1] == dataset for d in served))}
+        for place in places or ([None] if dataset else []):
+            short = ".".join(place.rsplit(".", 2)[1:]) if place else f"{dataset}.{name}"
+            tables.setdefault(short.lower(), []).append((contract, place))
+    return tables
 
 
 def read_estate(estate):
@@ -148,9 +202,19 @@ def read_estate(estate):
         sys.exit(f"cannot read the estate's stringline.yaml, contracts or Ossie models; nothing was checked: {error!r}")
 
 
-def find(located, name):
-    """The contracts that name this project.dataset.table, or one placed by dataset alone."""
-    return located.get(name.lower()) or located.get(".".join(["*", *name.lower().rsplit(".", 2)[1:]]), [])
+def find(tables, name):
+    """The contracts placed at exactly this project.dataset.table, and what to fix in those that place it only case
+    aside or give its dataset without a project."""
+    found, fixes = [], []
+    for contract, place in tables.get(".".join(name.rsplit(".", 2)[1:]).lower(), []):
+        if place and key(place, 3) == key(name, 3):
+            found.append(contract)
+        elif place is None:
+            fixes.append(f"{contract['path']} gives bigqueryDataset without bigqueryProject; add bigqueryProject "
+                         f"{name.rsplit('.', 2)[0]}")
+        elif place.lower() == name.lower():
+            fixes.append(f"{contract['path']} places its table at {place}; spell its dataset and table as {name}")
+    return found, "; ".join(fixes)
 
 
 def column_line(column):
@@ -178,7 +242,7 @@ def new_contract(entry, domain, owner):
     if entry["partition"]:
         lines += partition_lines(entry["partition"])
     lines += ["schema:", f"  - name: {table}", f"    physicalName: {table}", "    physicalType: view",
-              "    properties:" + ("" if entry["columns"] else " []"), *map(column_line, entry["columns"])]
+              "    properties:", *map(column_line, entry["columns"])]
     return "\n".join(lines) + "\n"
 
 
@@ -210,90 +274,145 @@ def create(entry, estate, args, problems, notes):
 def compare(entry, contract, problems):
     """Columns, types and partition properties of a model against its contract."""
     at, columns = contract["path"], {c["name"].lower(): c for c in entry["columns"]}
+    problems += [f"{at}: names column {name} more than once, case aside; keep one" for name in sorted(contract["twice"])]
     missing = [c for name, c in columns.items() if name not in contract["columns"]]
     if missing:
         problems.append(f"{at}: lacks columns of {entry['view']}; add them under schema[0].properties and label their "
                         "personalData:\n" + "\n".join(map(column_line, missing)))
     for name, field in contract["columns"].items():
         if name not in columns:
-            problems.append(f"{at}: declares column {name}, which {entry['view']} does not have")
+            problems.append(f"{at}: declares column {name}, which {entry['view']} does not have; remove it")
             continue
         declared, actual = field.get("physicalType") or field.get("logicalType"), columns[name]["type"]
         if declared is None or type_of(declared) != type_of(actual):
-            problems.append(f"{at}: column {name} is {actual} in {entry['view']} but {declared or 'untyped'} here")
+            problems.append(f"{at}: column {name} is {actual} in {entry['view']} but {declared or 'untyped'} here; "
+                            f"set its physicalType to {actual}")
     partition = entry["partition"]
     if partition:
         field = values(contract["doc"], "partitionField")[:1]
         required = values(contract["doc"], "requirePartitionFilter")[:1]
         if "," in partition:
-            problems.append(f"{at}: {entry['view']} is partitioned by more than one column ({partition})")
+            problems.append(f"{at}: {entry['view']} is partitioned by more than one column ({partition}); "
+                            "partitionField takes one, so partition the model by one column")
         elif not (field and str(field[0]).lower() == partition.lower()
                   and required and str(required[0]).lower() == "true"):
             problems.append(f"{at}: {entry['view']} is partitioned by {partition}, which its view does not show; "
                             "declare under customProperties:\n" + "\n".join(partition_lines(partition)))
 
 
+def normalized(query):
+    """The query's SQL with every literal blanked, so a date filter renders the same for every run."""
+    return query.transform(lambda node: exp.Literal.string("") if isinstance(node, exp.Literal) else node).sql(DIALECT)
+
+
+def unsupported(model):
+    """Why lineage of this SQL model's query may not show what its table holds, or None."""
+    if model.kind.name not in KINDS:
+        return f"is a {model.kind.name} model"
+    if getattr(model.kind, "when_matched", None):
+        return "merges rows with a custom when_matched"
+    if model.post_statements:
+        return "runs statements after its query, which may change the table"
+    query = model.render_query_or_raise()
+    if any(operation.args.get("by_name") for operation in query.find_all(exp.SetOperation)):
+        return "has a set operation BY NAME, which lineage matches by position"
+    if any(normalized(model.render_query_or_raise(**run)) != normalized(query) for run in RUNS):
+        return "renders another query for another run date or stage"
+    return None
+
+
 def trace(context, model, column, memo):
-    """The (table, column) pairs a model column reads, followed through every SQL model, and what lineage cannot
-    resolve."""
-    key = (model.fqn, column)
-    if key not in memo:
-        sources, unresolved = set(), set()
+    """The (table, column) pairs a model column reads through every SQL model, and (finding, fix) pairs for all
+    that lineage cannot show. A column is clean only where lineage shows what it reads, or that it reads nothing."""
+    slot, name = (model.fqn, column.lower()), view(model.fully_qualified_table)
+    if slot in memo:
+        return memo[slot]
+    sources, unresolved = set(), set()
+    if model.fqn not in memo and model.is_sql:
+        memo[model.fqn] = unsupported(model)
+    if model.kind.name in ("SEED", "EXTERNAL"):
+        sources.add((name, column))
+    elif not model.is_sql:
+        unresolved.add((f"comes from {name}, a Python model whose code lineage cannot read", "rewrite it in SQL"))
+    elif column in model.managed_columns:
+        unresolved.add((f"comes from {name}.{column}, which SQLMesh fills in itself", None))
+    elif memo[model.fqn]:
+        unresolved.add((f"comes from {name}, which {memo[model.fqn]}", "change that model so lineage can follow it"))
+    else:
         for node in lineage(exp.column(column, quoted=True), model, trim_selects=False).walk():
-            if node.downstream:
+            # Lineage follows neither a whole row nor a named window into the columns they read, and cannot tell what
+            # a function of no column returns, such as SESSION_USER(), beside the columns it does follow.
+            hidden = {(f"reads the whole row {row.sql(dialect=DIALECT)} in {name}", "select its columns by name")
+                      for row in node.expression.find_all(exp.TableColumn)} | {
+                (f"uses the named window {window.args['alias'].name} in {name}", "write the window inline")
+                for window in node.expression.find_all(exp.Window) if window.args.get("alias")} | {
+                (f"reads {call.sql(dialect=DIALECT)[:120]} in {name}, which lineage cannot trace to a table column",
+                 REWRITE) for call in node.expression.find_all(exp.Func) if not isinstance(call, NOTHING)
+                and not isinstance(call.parent, exp.Window) and not call.find(exp.Column, exp.Star, exp.TableColumn)}
+            unresolved |= hidden
+            if node.downstream or hidden:
                 continue
-            table = node.expression.find(exp.Table)
-            if table is None:
-                # A column no table owns; a literal or COUNT(*) reads nothing.
-                if isinstance(node.expression, exp.Placeholder) or node.expression.find(exp.Column, exp.Placeholder):
-                    unresolved.add(node.name)
+            table = node.expression
+            if not isinstance(table, exp.Table):
+                if not all(isinstance(part, NOTHING) for part in table.walk()):
+                    read = (exp.to_column(node.name).name if isinstance(table, exp.Placeholder)
+                            else table.unalias().sql(dialect=DIALECT))
+                    unresolved.add((f"reads {read[:120]} in {name}, which lineage cannot trace to a table column",
+                                    REWRITE))
                 continue
             parent = context.get_model(normalize_model_name(table, default_catalog=context.default_catalog,
                                                             dialect=model.dialect))
-            name = exp.to_column(node.name).name
-            if parent is not None and parent.is_sql and parent.fqn != model.fqn:
-                found, missing = trace(context, parent, name, memo)
+            source = exp.to_column(node.name).name
+            if parent is not None and parent.fqn == model.fqn:
+                unresolved.add((f"reads earlier rows of {name} itself", None))
+            elif parent is not None:
+                found, missing = trace(context, parent, source, memo)
                 sources |= found
                 unresolved |= missing
-            elif parent is not None:
-                sources.add((view(parent.fully_qualified_table), name))
             else:
-                sources.add((f"{table.catalog or context.default_catalog}.{table.db}.{table.name}", name))
-        memo[key] = sources, unresolved
-    return memo[key]
+                sources.add((f"{table.catalog or context.default_catalog}.{table.db}.{table.name}", source))
+    memo[slot] = sources, unresolved
+    return memo[slot]
 
 
-def check_lineage(context, model, entry, contract, located, memo, problems, notes):
-    """Fail a served column that reads a direct or unassessed source column, unless it carries a lineageWaiver."""
+def check_lineage(context, model, entry, contract, tables, memo, problems, notes):
+    """Fail a served column unless lineage shows it reads only none or indirect source columns, or it carries a
+    lineageWaiver with a reason."""
     at = contract["path"]
     for column in entry["columns"]:
         name = column["name"]
         try:
-            sources, unresolved = trace(context, model, name, memo)
-            findings = [f"reads {item}, which SQLMesh lineage cannot resolve to a table" for item in sorted(unresolved)]
+            sources, findings = trace(context, model, name, memo)
+            findings = sorted(findings, key=lambda finding: finding[0])
         except Exception as error:  # An untraced column fails unless waived.
-            sources, findings = set(), [f"cannot be traced ({str(error)[:200]})"]
+            sources, findings = set(), [(f"cannot be traced ({str(error)[:200]})", REWRITE)]
         for table, source in sorted(sources):
-            owners = find(located, table)
+            owners, hint = find(tables, table)
             field = owners[0]["columns"].get(source.lower()) if len(owners) == 1 else None
             if len(owners) != 1:
-                findings.append(f"traces to {table}.{source}, which {'more than one' if owners else 'no'} contract "
-                                "declares")
+                findings.append((f"traces to {table}.{source}, which {'more than one' if owners else 'no'} contract "
+                                 "places", "keep one" if owners else hint or f"write a contract for {table} with "
+                                 "personalData labels"))
+            elif source.lower() in owners[0]["twice"]:
+                findings.append((f"traces to {table}.{source}, which {owners[0]['path']} names more than once, case "
+                                 "aside", "keep one"))
             elif field is None:
-                findings.append(f"traces to {table}.{source}, which {owners[0]['path']} does not declare")
+                findings.append((f"traces to {table}.{source}, which {owners[0]['path']} does not declare",
+                                 "declare it with a personalData label"))
             elif label(field) in ("direct", "unassessed"):
-                findings.append(f"traces to {table}.{source}, labelled {label(field)} in {owners[0]['path']}")
+                findings.append((f"traces to {table}.{source}, labelled {label(field)} in {owners[0]['path']}", None))
         waivers = values(contract["columns"].get(name.lower()), "lineageWaiver")
         if waivers and not (isinstance(waivers[0], str) and waivers[0].strip()):
-            problems.append(f"{at}: column {name}: lineageWaiver needs a reason")
+            problems.append(f"{at}: column {name}: lineageWaiver needs a reason; say what was reviewed, by whom, "
+                            "and when")
         elif waivers and not findings:
-            problems.append(f"{at}: column {name} has a lineageWaiver but reads no direct or unassessed column; "
-                            "remove it")
+            problems.append(f"{at}: column {name} has a lineageWaiver, but lineage shows it reads only none or "
+                            "indirect columns; remove the waiver")
         elif waivers:
-            notes += [f"{at}: column {name} {finding}; waived: {waivers[0].strip()}" for finding in findings]
+            notes += [f"{at}: column {name} {finding}; waived: {waivers[0].strip()}" for finding, _ in findings]
         else:
-            problems += [f"{at}: served column {name} {finding}; add a reviewed lineageWaiver or stop serving it"
-                         for finding in findings]
+            problems += [f"{at}: served column {name} {finding}; {fix + ', ' if fix else ''}add a reviewed "
+                         "lineageWaiver, or stop serving it" for finding, fix in findings]
 
 
 def run(context, estate, args):
@@ -308,28 +427,37 @@ def run(context, estate, args):
         if not unlinked(estate, target):
             sys.exit(f"{SNAPSHOT}: is or lies behind a link; replace it with a file in the estate")
         target.write_text(snapshot, encoding="utf-8")
-    located, _ = read_estate(estate)
+    known = []
     for entry in entries:
-        if find(located, entry["view"]):
+        try:
+            found = shape(models[entry["view"]], entry)
+        except Exception as error:  # A query SQLMesh cannot render fails here, not in lineage.
+            found = f"SQLMesh cannot render its query ({str(error)[:200]}); fix the model"
+        problems += [f"{entry['view']}: {found}"] if found else []
+        known += [] if found else [entry]
+    tables = read_estate(estate)
+    for entry in known:
+        contracts, hint = find(tables, entry["view"])
+        if contracts:
             continue
-        if args.check:
-            problems.append(f"{entry['view']}: no contract names this view; run without --check to create one")
+        if args.check or hint:
+            problems.append(f"{entry['view']}: no contract names this view; {hint or 'run without --check to create one'}")
         else:
             create(entry, estate, args, problems, notes)
-    located, served = read_estate(estate)
+    tables = read_estate(estate)
     memo = {}
-    for entry in entries:
-        contracts = find(located, entry["view"])
+    for entry in known:
+        contracts, _ = find(tables, entry["view"])
         if len(contracts) > 1:
             problems.append(f"{entry['view']}: named by more than one contract: "
-                            + ", ".join(str(contract["path"]) for contract in contracts))
+                            + ", ".join(str(contract["path"]) for contract in contracts) + "; keep one")
         if len(contracts) != 1:
             continue
         compare(entry, contracts[0], problems)
-        if contracts[0]["served"] or entry["view"].rsplit(".", 1)[0].lower() in served:
+        if contracts[0]["served"]:
             if not entry["columnsDeclared"]:
                 problems.append(f"{entry['view']}: a served model must declare columns (...) in its MODEL block")
-            check_lineage(context, models[entry["view"]], entry, contracts[0], located, memo, problems, notes)
+            check_lineage(context, models[entry["view"]], entry, contracts[0], tables, memo, problems, notes)
     for note in notes:
         print(f"note: {note}")
     for problem in problems:

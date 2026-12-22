@@ -287,28 +287,38 @@ partition column. For a model with no contract it creates a draft one, with
 every column unassessed; for a contract that lacks a column it prints the
 block to paste.
 
-With `--check` it writes nothing and fails when the snapshot is stale, when a
-model's columns or types differ from its contract, when a partitioned model's
-contract lacks `partitionField` or `requirePartitionFilter: true`, and when a
-served column's lineage reaches a source column labelled `direct` or left
-unassessed. A `lineageWaiver` custom property on the served column, with the
-reviewed reason as its value, accepts that lineage.
+With `--check` it writes nothing and fails when the snapshot is stale, when
+SQLMesh cannot tell a model's columns or types, when a model's declared
+columns differ from what its query selects, when a model's columns or types
+differ from its contract, and when a partitioned model's contract lacks
+`partitionField` or `requirePartitionFilter: true`. A served column passes
+only when SQLMesh lineage shows that every part of it comes from source
+columns labelled `none` or `indirect`, or from literals, `COUNT(*)` and the
+current date or time. A `direct` or unassessed source fails, and so does
+everything lineage cannot resolve: whole-row references, named windows,
+`BY NAME` set operations, Python models, managed SCD columns, custom merges,
+statements after the query, self-references and runtime macros that change
+the query. A `lineageWaiver` custom property on the served column, with the
+reviewed reason as its value, accepts a failure.
 
-Pin the SQLMesh repository's commit in `estate.mk` and check that checkout,
-with `.sqlmesh/` in `.gitignore`. The last line runs the script in the SQLMesh
-project's environment, here a uv project.
+Pin the SQLMesh repository's commit in `estate.mk` and check a fresh checkout
+of it each run, so nothing an earlier pin or a local edit left behind is read.
+The last line runs the script in the SQLMesh project's environment, here a uv
+project.
 
 ```make
 SQLMESH_REPO := https://github.com/acme/warehouse.git
 SQLMESH_SHA := 0123456789abcdef0123456789abcdef01234567
 ESTATE_CHECKS += observe-sqlmesh
 observe-sqlmesh:
-	git init -q .sqlmesh
-	git -C .sqlmesh fetch -q --depth 1 "$(SQLMESH_REPO)" "$(SQLMESH_SHA)"
-	git -C .sqlmesh checkout -q --force --detach FETCH_HEAD
-	cd .sqlmesh && uv run --locked python ../scripts/observe_sqlmesh.py --estate .. --check .
+	set -e; estate=$$PWD; checkout=$$(mktemp -d); trap 'rm -rf "$$checkout"' EXIT; \
+	git -C "$$checkout" init -q; \
+	git -C "$$checkout" fetch -q --depth 1 "$(SQLMESH_REPO)" "$(SQLMESH_SHA)"; \
+	git -C "$$checkout" checkout -q --detach FETCH_HEAD; \
+	cd "$$checkout" && uv run --locked python "$$estate/scripts/observe_sqlmesh.py" --estate "$$estate" --check .
 ```
 
 To move the pin, raise `SQLMESH_SHA`, run the script without `--check` against
 the new commit and commit what it writes. The example's
-[README](../examples/observe-sqlmesh/README.md) covers waivers and limits.
+[README](../examples/observe-sqlmesh/README.md) covers what is unresolved by
+design, waivers and limits.
