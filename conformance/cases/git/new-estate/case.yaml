@@ -1,4 +1,4 @@
-description: A base without a manifest compares nothing.
+description: A base without a manifest may compare nothing.
 base: empty
 files:
   CODEOWNERS: "* @acme/ops"

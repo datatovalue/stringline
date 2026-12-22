@@ -98,9 +98,10 @@ protect who can change those workflows.
 
 A waiver also binds to the target branch. After retargeting a pull request,
 remove and re-add the label to review the comparison with the new target.
-When two events arrive together, the check retries a missing status at
-ten-second intervals for up to twelve retries. If the writer finishes later,
-rerun the check.
+When two events arrive together, the pull request check retries a missing
+status at ten-second intervals for up to twelve retries. If the writer
+finishes later, rerun the check. The check on `main` does not retry: if you
+merge before the status is there, rerun it.
 
 In a [linked repository](linking.md), `check` verifies what `uses` lists
 instead, and ignores `--base`.
@@ -570,11 +571,21 @@ the target branch in the generated pull request workflow. A file that is outside
 [JSON Schema subset](#json-schema-subset) at the merge base is not compared,
 and `check` prints a note.
 
-On a push to `main`, CI uses the commit that the push replaced, even after
-a force push. If there is no previous commit or the checkout lacks it, CI
-uses `HEAD`. With a clean estate this prints `SL-GIT-004`. The push check
-reports review-class changes as accepted notes and still fails on breaking
-changes.
+On a push to `main`, CI compares with the commit that the push replaced,
+even after a force push. If the checkout lacks that commit, the check fails:
+it cannot compare. A push that creates the branch has nothing to compare, so
+CI uses `HEAD` and a clean estate prints `SL-GIT-004`. When there may be
+nothing to compare, the text summary says event compatibility is not confirmed
+instead of listing it as passed.
+
+A push counts as reviewed only when one merged pull request accounts for all
+of it: the new commit's first parent is the replaced commit, GitHub lists
+exactly one merged same-repository pull request into `main` with that commit
+as its merge commit, the pull request still has the `schema-change-reviewed`
+label, and its head carries the review status. Squash merges, merge commits
+and single-commit rebases qualify. A direct push, a rebase of several commits
+or a failed GitHub lookup does not, so changes that need review fail and
+breaking changes fail as always.
 
 **Fails:**
 
@@ -1009,7 +1020,7 @@ A released code keeps its meaning.
 | `SL-SNK-022` | a sink profile does not match the packaged schema |
 | `SL-SNK-023` | a copied dataset column needs an authored payload schema |
 | `SL-GIT-001` | there is no Git history, so breaking-change checks are skipped |
-| `SL-GIT-002` | the base has no stringline.yaml, so breaking-change checks compare nothing |
+| `SL-GIT-002` | the base has no stringline.yaml, so breaking-change checks may compare nothing |
 | `SL-GIT-003` | Git history cannot be read |
 | `SL-GIT-004` | the base is HEAD and the estate is clean |
 | `SL-EXP-001` | a schema or contract file differs from what export writes for the working estate |
