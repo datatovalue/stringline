@@ -261,6 +261,41 @@ exit 1
         self.assertNotIn("SL-GIT-002", result.stderr)
         self.assertIn("event compatibility", result.stdout)
 
+    def test_a_base_without_a_manifest_and_files_since_removed(self):
+        event, contract = "events/commerce/order.placed.v1.schema.yaml", "contracts/commerce/orders.odcs.yaml"
+        payload = "sinks/schemas/crm.order.schema.yaml"
+
+        def codes(held, link):
+            """The Git and evolution codes of the example against a base of held, {path: the example file in it}."""
+            repo = Path(tempfile.mkdtemp(dir=self.tmp)) / "estate"
+            for name, source in held.items():
+                (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                if link:
+                    (repo / name).symlink_to("elsewhere.yaml")
+                else:
+                    shutil.copy(EXAMPLE / source, repo / name)
+            commit(repo, "before the manifest")
+            for name in held:
+                (repo / name).unlink()
+            shutil.copytree(EXAMPLE, repo, dirs_exist_ok=True)
+            commit(repo)
+            result = subprocess.run([sys.executable, "-m", "stringline.cli", "check", "--base", "HEAD~1", "--json"],
+                                    cwd=repo, env=os.environ | {"SCHEMA_CHANGE_REVIEWED": "0"}, capture_output=True, text=True)
+            return {d["code"] for d in json.loads(result.stdout) if d["code"].startswith(("SL-GIT", "SL-EVO"))}
+
+        shipped = "order.shipped.v1.schema.yaml"
+        for name, held, link, expected in (
+                ("event major", {f"events/commerce/{shipped}": event}, False, {"SL-EVO-003"}),
+                ("linked event major", {f"events/commerce/{shipped}": event}, True, {"SL-EVO-003"}),
+                ("nested event file", {f"events/commerce/old/{shipped}": event}, False, {"SL-GIT-002"}),
+                ("contract at its path", {contract: contract}, False, set()),
+                ("renamed contract", {"contracts/commerce/old.odcs.yaml": contract}, False, {"SL-GIT-002"}),
+                ("sink at its path", {"sinks/crm.yaml": "sinks/crm.yaml"}, False, set()),
+                ("renamed sink", {"sinks/old.yaml": "sinks/crm.yaml"}, False, {"SL-GIT-002"}),
+                ("renamed sink with its payload schema", {"sinks/old.yaml": "sinks/crm.yaml", payload: payload}, False, set())):
+            with self.subTest(name):
+                self.assertEqual(codes(held, link), expected)
+
     def lower_label(self):
         event = self.repo / "events/commerce/order.placed.v1.schema.yaml"
         event.write_text(event.read_text().replace("x-personal-data: indirect", "x-personal-data: none", 1))

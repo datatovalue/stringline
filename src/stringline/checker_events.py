@@ -222,7 +222,8 @@ def check_events(ctx: CheckContext, history: set[str], verbs: set[str],
 
     for removed in sorted(history - current):
         match = EVENT_FILE.fullmatch(Path(removed).name)
-        if match:
+        # Only events/<namespace>/ holds event majors; a file nested deeper never was one.
+        if match and len(Path(removed).parts) == 3:
             try:
                 draft = base_status(removed) == "draft"
             except OSError:

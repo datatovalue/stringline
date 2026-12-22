@@ -116,7 +116,7 @@ CODES = {
     "SL-SNK-022": "a sink profile does not match the packaged schema",
     "SL-SNK-023": "a copied dataset column needs an authored payload schema",
     "SL-GIT-001": "there is no Git history, so breaking-change checks are skipped",
-    "SL-GIT-002": "the base has no stringline.yaml and no declarations, so breaking-change checks compare nothing",
+    "SL-GIT-002": "the base has no stringline.yaml and no declarations to compare, so breaking-change checks compare nothing",
     "SL-GIT-003": "Git history cannot be read",
     "SL-GIT-004": "the base is HEAD and the estate is clean",
     "SL-EXP-001": "a schema or contract file differs from what export writes for the working estate",

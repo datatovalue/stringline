@@ -69,16 +69,26 @@ def has_history(root):
         raise Invalid(f"cannot read Git history: {reason}", code="SL-GIT-003") from None
 
 
-def compared_file(path, full):
-    """Whether a breaking-change check compares this base file: an event major, a contract, a sink profile, and
-    with --full an OpenAPI document."""
-    if hidden(path) or path.parent == SHARED_DIR:
-        return False
-    layer, depth = path.parts[0], len(path.parts)
-    return ((layer == "events" and depth == 3 and bool(EVENT_FILE.fullmatch(path.name)))
-            or (layer == "contracts" and depth == 3 and path.name.endswith(".odcs.yaml"))
-            or (layer == "sinks" and depth == 2 and path.suffix == ".yaml")
-            or (full and layer == "services" and depth == 3 and path.name == "openapi.yaml"))
+def compared_files(root, files, full):
+    """The base files a breaking-change check compares, out of files, a dict of each path and whether it is a link.
+    A removed event major or, with --full, a removed contract or OpenAPI document is itself a breaking change. Plain
+    check compares a contract or sink profile with the file now at its path, and a removed profile's payload schemas."""
+    payloads = any(path.match("sinks/schemas/*.schema.yaml") for path, link in files.items() if not link)
+
+    def compared(path, link):
+        if hidden(path) or path.parent == SHARED_DIR:
+            return False
+        layer, depth = path.parts[0], len(path.parts)
+        if layer == "events":
+            return depth == 3 and bool(EVENT_FILE.fullmatch(path.name))
+        # Git holds a symbolic link, not what it led to, so the other checks never read one.
+        if link:
+            return False
+        return ((layer == "contracts" and depth == 3 and path.name.endswith(".odcs.yaml") and (full or (root / path).exists()))
+                or (layer == "sinks" and depth == 2 and path.suffix == ".yaml" and (payloads or (root / path).exists()))
+                or (full and layer == "services" and depth == 3 and path.name == "openapi.yaml"))
+
+    return [path for path, link in files.items() if compared(path, link)]
 
 
 def merge_base(root, ref, *, note_clean=True, full=False):
@@ -99,10 +109,9 @@ def merge_base(root, ref, *, note_clean=True, full=False):
         # stringline.yaml. Placeholders such as events/.gitkeep compare nothing.
         entries = git("ls-tree", "-r", "-z", base, "--", "events", "contracts", "sinks", "services",
                       text=False, root=root).split(b"\0")
-        # Git holds a symbolic link, not what it led to, so the checks never read one.
-        compared = listed or any(compared_file(Path(os.fsdecode(name)), full)
-                                 for mode, _, name in (entry.partition(b"\t") for entry in entries if entry)
-                                 if not mode.startswith(b"120000 "))
+        held = {Path(os.fsdecode(name)): mode.startswith(b"120000 ")
+                for mode, _, name in (entry.partition(b"\t") for entry in entries if entry)}
+        compared = listed or compared_files(root, held, full)
         # The estate's place in its repository, never on this machine.
         prefix = git("rev-parse", "--show-prefix", root=root).strip()
     except subprocess.CalledProcessError as error:
