@@ -14,7 +14,7 @@ import sys
 import yaml
 
 from . import __version__, agents, federation
-from .checker import Estate, HANDLE, PIN, WORKFLOW, cedar_entities, check, git, manifest, read_manifest, visible
+from .checker import Estate, HANDLE, PIN, WORKFLOW, cedar_entities, check, git, hidden, manifest, read_manifest, visible
 from .full import estate_binaries, full_check, semantic_reader
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
 from .tools import install_tools
@@ -67,6 +67,10 @@ def has_history(root):
         raise Invalid(f"cannot read Git history: {reason}", code="SL-GIT-003") from None
 
 
+# The base files breaking-change checks compare: event schemas, contracts, sinks and OpenAPI documents.
+COMPARED = ("events/*/*.schema.yaml", "contracts/*/*.odcs.yaml", "sinks/*.yaml", "services/*/openapi.yaml")
+
+
 def merge_base(root, ref, *, note_clean=True):
     """Return the commit to diff against, or None outside Git or on an unborn branch, and the notes on it."""
     if not has_history(root):
@@ -80,9 +84,12 @@ def merge_base(root, ref, *, note_clean=True):
         else:
             base = git("merge-base", "HEAD", ref, root=root).strip()
         listed = git("ls-tree", "--name-only", base, "--", "stringline.yaml", root=root).strip()
-        # The layers check and check --full compare with the base, which can hold them without a stringline.yaml.
-        compared = listed or git("ls-tree", "--name-only", base, "--", "events", "contracts", "sinks", "services",
-                                 root=root).strip()
+        # The layers check and check --full compare these files with the base, which can hold them without a
+        # stringline.yaml. Placeholders such as events/.gitkeep compare nothing.
+        compared = listed or any(
+            not hidden(path) and any(path.match(pattern) for pattern in COMPARED)
+            for path in map(Path, git("ls-tree", "-r", "-z", "--name-only", base, "--", "events", "contracts", "sinks",
+                                      "services", root=root).split("\0")) if path.parts)
         # The estate's place in its repository, never on this machine.
         prefix = git("rev-parse", "--show-prefix", root=root).strip()
     except subprocess.CalledProcessError as error:

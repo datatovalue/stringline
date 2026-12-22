@@ -226,6 +226,31 @@ exit 1
                 self.assertIn("Cannot compare", result.stderr)
                 self.assertEqual(exports, {})
 
+    def test_a_base_without_a_manifest_compares_what_it_holds(self):
+        def check(placeholders, schema):
+            repo = Path(tempfile.mkdtemp(dir=self.tmp)) / "estate"
+            for name in placeholders:
+                (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                (repo / name).touch()
+            if schema:
+                shutil.copytree(EXAMPLE / "events", repo / "events", dirs_exist_ok=True)
+            commit(repo, "before the manifest")
+            (repo / "services/README.md").unlink()
+            shutil.copytree(EXAMPLE, repo, dirs_exist_ok=True)
+            commit(repo)
+            return subprocess.run([sys.executable, "-m", "stringline.cli", "check", "--base", "HEAD~1"], cwd=repo,
+                                  env=os.environ, capture_output=True, text=True)
+
+        placeholders = ["events/.gitkeep", "services/README.md"]
+        result = check(placeholders, schema=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("SL-GIT-002", result.stderr)
+        self.assertIn("breaking changes not compared", result.stdout)
+        result = check(placeholders, schema=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("SL-GIT-002", result.stderr)
+        self.assertIn("event compatibility", result.stdout)
+
     def lower_label(self):
         event = self.repo / "events/commerce/order.placed.v1.schema.yaml"
         event.write_text(event.read_text().replace("x-personal-data: indirect", "x-personal-data: none", 1))
@@ -249,8 +274,9 @@ exit 1
         self.pulls(merged, [self.pull])
         return head, merged
 
-    def pulls(self, sha, pulls):
-        (self.tmp / f"pulls-{sha}").write_text(json.dumps(pulls))
+    def pulls(self, sha, *pages):
+        """Store the pull requests GitHub lists for sha, one JSON document per page."""
+        (self.tmp / f"pulls-{sha}").write_text("\n".join(map(json.dumps, pages)))
 
     def push(self, reviewed):
         result, exports = self.select(GITHUB_EVENT_NAME="push", BEFORE=self.base)
@@ -282,13 +308,15 @@ exit 1
             "fork": lambda pull: [pull | {"head": pull["head"] | {"repo": {"full_name": "acme/fork"}}}],
             "deleted fork": lambda pull: [pull | {"head": pull["head"] | {"repo": None}}],
             "two pull requests": lambda pull: [pull, pull | {"number": 18}],
+            "two pull requests on two pages": lambda pull: ([pull], [pull | {"number": 18}]),
             "not a list": lambda pull: pull,
         }
         for name, pulls in cases.items():
             with self.subTest(name):
                 self.setUp()
                 _, merged = self.merged_pull_request()
-                self.pulls(merged, pulls(self.pull))
+                pages = pulls(self.pull)
+                self.pulls(merged, *(pages if isinstance(pages, tuple) else (pages,)))
                 self.assertIn("No reviewed pull request", self.push(reviewed=False).stderr)
 
     def test_push_review_needs_the_waiver_status(self):
@@ -312,11 +340,12 @@ exit 1
             status[0].insert(0, status[0][0] | {"state": "failure"})
             (self.tmp / head).write_text(json.dumps(status))
             self.push(reviewed=False)
-        with self.subTest("label removed while reading the status"):
-            self.setUp()
-            self.merged_pull_request()
-            (self.tmp / "unlabel").write_text(json.dumps([self.pull | {"labels": []}]))
-            self.push(reviewed=False)
+        for change in ({"labels": []}, {"head": {"sha": "c" * 40, "repo": {"full_name": "acme/estate"}}}):
+            with self.subTest("changed while reading the status", change=change):
+                self.setUp()
+                self.merged_pull_request()
+                (self.tmp / "unlabel").write_text(json.dumps([self.pull | change]))
+                self.push(reviewed=False)
         with self.subTest("other pull request"):
             self.setUp()
             _, merged = self.merged_pull_request()
