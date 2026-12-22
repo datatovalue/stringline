@@ -2,7 +2,7 @@ description: Setting property_names to any permits non-snake event property name
 base: commerce
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     org: acme
     property_names: any
     external: {}

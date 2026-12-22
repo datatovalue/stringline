@@ -4,7 +4,7 @@ estate:
   CODEOWNERS: "* @acme/ops"
   hubs/database/unrelated: {symlink: ../data/stringline.yaml}
   hubs/data/stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     org: acme
     external: {}
   hubs/data/contracts/shop/orders.odcs.yaml: &contract |
@@ -19,7 +19,7 @@ estate:
 command: sync --check
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     estate: {repo: acme/estate, rev: "@ESTATE_REV@", path: hubs/data/}
     uses: [{dataset: dataset:shop/orders}]
   stringline.lock.json: |
@@ -51,7 +51,7 @@ files:
           "repo": "acme/estate",
           "rev": "@ESTATE_REV@",
           "sinks": [],
-          "stringline": "0.2"
+          "stringline": "0.3"
         }
       },
       "format": 3

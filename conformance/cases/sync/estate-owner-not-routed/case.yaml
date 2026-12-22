@@ -7,7 +7,7 @@ estate:
 command: sync
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     estate: acme/estate@@ESTATE_REV@
     uses: [{event: event:commerce/order.placed, major: 1}]
 expect:

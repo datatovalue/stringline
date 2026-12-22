@@ -2,7 +2,7 @@ description: Setting org alongside an estate pin is invalid even when org is emp
 base: minimal
 files:
   stringline.yaml: |-
-    stringline: "0.2"
+    stringline: "0.3"
     org: ""
     external: {}
     estate: acme/estate@1111111111111111111111111111111111111111

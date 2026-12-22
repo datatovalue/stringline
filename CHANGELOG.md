@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.3.0 (2026-12-22)
+
+- **Serving ceiling.** `serving` in `stringline.yaml` names the BigQuery
+  datasets an agent reader serves from and `maxPersonalData`. Every column of
+  a served contract needs an explicit `personalData` label at or below it, a
+  served contract must declare all its columns, and each must be one flat
+  scalar, as Refdesk's strict flat profile serves (`SL-SRV-002`). A table
+  counts as served by its Ossie identifier, its
+  `bigqueryProject`/`bigqueryDataset` custom properties or a BigQuery server,
+  projects case aside. With `serving` set, a contract without an Ossie
+  identifier or `bigqueryDataset` fails, and so does a contract or model a
+  reader loads outside the layout Stringline checks or parses differently as
+  YAML 1.1 (`SL-SRV-001`). Removing a served dataset or raising the ceiling
+  needs `schema-change-reviewed` (`SL-EVO-014`).
+- **Metric keys.** A top-level Ossie metric's `source_tables`, `executable` and
+  `date_field` must resolve against the contracts: each source table is a
+  contract's table, an executable metric reads one table, and `date_field` is a
+  `DATE` column that matches a required partition filter (`SL-SEM-003`).
+- `partitionField`, `requirePartitionFilter`, `bigqueryProject` and
+  `bigqueryDataset` are checked on contracts (`SL-CON-007`).
+- **SQLMesh recipe.** `examples/observe-sqlmesh` keeps a SQLMesh project on
+  BigQuery and an estate in step from `ESTATE_CHECKS`. It loads the project
+  offline, writes each model's view, columns and partition to
+  `observed/sqlmesh.json` and creates missing contracts. `--check` fails on a
+  stale snapshot, an unknown or misdeclared model schema, a column or type
+  difference and missing partition properties. A served column passes only
+  when SQLMesh lineage shows it reads source columns labelled `none` or
+  `indirect`, or nothing at all. Anything lineage may not see, such as an
+  unknown function, an unexpanded `*`, a statement beside the query or a query
+  that renders differently per run, fails unless the column carries a
+  `lineageWaiver`.
+- **Honest push check.** A push to `main` accepts review-class changes only
+  when exactly one merged, same-repository pull request accounts for the whole
+  push, it still has the `schema-change-reviewed` label, and its head carries
+  the waiver status that adding the label recorded. Direct pushes,
+  multi-commit rebases and failed GitHub lookups now fail on those changes
+  instead of passing them as accepted notes.
+- A push whose replaced commit is missing from the checkout fails instead of
+  silently comparing with `HEAD`.
+- When there may be nothing to compare (`SL-GIT-001`, `SL-GIT-002`,
+  `SL-GIT-004`), the `check` summary says event compatibility is not confirmed
+  instead of listing it as passed. `SL-GIT-002` no longer claims that nothing
+  was compared: a base without a `stringline.yaml` can still hold declarations.
+- Estates pick up the new workflow with `stringline init --update`.
+- Include the release URL and failure reason when `stringline install-tools` cannot download a tool.
+- Report every failed comparison in the breaking-change steps and every failed policy in the Cedar steps of `stringline check --full`.
+
 ## 0.2.0 (2026-12-19)
 
 - `stringline init` scaffolds `org/`, `services/`, `events/` and

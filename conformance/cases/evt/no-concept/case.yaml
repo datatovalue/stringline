@@ -2,7 +2,7 @@ description: An event needs an owner and a producer and can omit its concept.
 base: minimal
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     org: acme
     external: {}
   org/catalog-info.yaml: |

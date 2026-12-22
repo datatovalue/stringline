@@ -2,7 +2,7 @@ description: A boolean cannot select event major one.
 base: empty
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     estate: acme/estate@1111111111111111111111111111111111111111
     uses: [{event: event:shop/order.placed, major: true}]
 expect:

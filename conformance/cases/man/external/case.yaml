@@ -2,7 +2,7 @@ description: An estate must have an empty external map.
 base: minimal
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     org: acme
     external: {unused: true}
 expect:

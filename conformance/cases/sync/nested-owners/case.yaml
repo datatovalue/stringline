@@ -4,7 +4,7 @@ estate:
   CODEOWNERS: "* @acme/ops"
   .github/CODEOWNERS: "* @acme/other"
   hubs/data/stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     org: acme
     external: {}
   hubs/data/org/catalog-info.yaml: |
@@ -18,7 +18,7 @@ estate:
 command: sync
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     estate: {repo: acme/estate, rev: "@ESTATE_REV@", path: hubs/data}
 expect:
   exit: 1

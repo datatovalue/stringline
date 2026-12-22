@@ -2,7 +2,7 @@ description: Only a full commit ID may pin an estate.
 base: empty
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     estate: acme/estate@main
     uses: [{dataset: dataset:commerce/orders}]
 expect:

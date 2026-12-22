@@ -2,7 +2,7 @@ description: An empty org is rejected once the estate declares any layer file.
 base: empty
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     org: ""
     external: {}
   context/shop/order.md: |

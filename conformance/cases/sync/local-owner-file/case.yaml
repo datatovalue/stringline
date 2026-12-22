@@ -4,13 +4,13 @@ estate:
   CODEOWNERS: null
   data/CODEOWNERS: "* @acme/platform"
   data/stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     org: acme
     external: {}
 command: sync
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     estate: {repo: acme/estate, rev: "@ESTATE_REV@", path: data}
 expect:
   exit: 1

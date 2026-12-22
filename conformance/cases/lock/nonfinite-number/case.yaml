@@ -2,7 +2,7 @@ description: A lock requires finite JSON numbers at every depth.
 base: empty
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     estate: acme/estate@1111111111111111111111111111111111111111
     uses: [{dataset: dataset:shop/tags}]
   stringline.lock.json: '{"format":1e400,"external":{}}'

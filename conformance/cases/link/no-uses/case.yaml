@@ -2,7 +2,7 @@ description: A linked check requires at least one use.
 base: empty
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     estate: acme/estate@1111111111111111111111111111111111111111
 expect:
   exit: 2

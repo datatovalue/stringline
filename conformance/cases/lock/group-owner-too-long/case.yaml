@@ -2,7 +2,7 @@ description: Linked check rejects a group owner above the 63-character limit.
 base: empty
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     estate: acme/estate@1111111111111111111111111111111111111111
     uses: [{dataset: dataset:commerce/orders}]
   stringline.lock.json: |
@@ -23,7 +23,7 @@ files:
         "repo": "acme/estate",
         "rev": "1111111111111111111111111111111111111111",
         "sinks": [],
-        "stringline": "0.2"
+        "stringline": "0.3"
       }},
       "format": 3
     }

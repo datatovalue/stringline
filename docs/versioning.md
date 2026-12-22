@@ -15,12 +15,12 @@ An estate pins Stringline twice:
 
 ```yaml
 # stringline.yaml: the major.minor this estate is written for
-stringline: "0.2"
+stringline: "0.3"
 ```
 
 ```text
 # requirements-stringline.txt contains the exact release that make check and CI install
-stringline==0.2.0
+stringline==0.3.0
 ```
 
 A CLI of another major.minor refuses to run `check` or `index` on the
@@ -43,6 +43,26 @@ settings in [`estate.mk`](reference.md#estatemk).
 Dependabot can bump the exact pin. Run `stringline init --update` with that
 release in the same pull request to bring the managed files up to date.
 Refresh personal skill copies with `stringline agents install --global`.
+
+### From 0.2 to 0.3
+
+Run step 2 as `uvx --from stringline==0.3.0 stringline init --update`. It sets
+the `stringline:` pin to `"0.3"` and installs the new workflow.
+
+With that workflow, a push to `main` counts as reviewed only when one merged,
+labelled pull request accounts for all of it. Merge changes that need
+`schema-change-reviewed` with a squash, a merge commit or a single-commit
+rebase. See [Schema changes](reference.md#schema-changes).
+
+An estate that passed 0.2 can report these diagnostics under 0.3:
+
+| Diagnostic | How to fix it |
+| --- | --- |
+| `SL-CON-007` | Correct the `partitionField`, `requirePartitionFilter`, `bigqueryProject` or `bigqueryDataset` custom property the message names. |
+| `SL-SEM-003` | Make the metric's `source_tables`, `executable` and `date_field` match a contract, as [Metric keys](reference.md#metric-keys) describes, or remove those keys. |
+
+The checks under [Serving](reference.md#serving) start only when you add
+`serving` to `stringline.yaml`.
 
 ### From 0.1 to 0.2
 

@@ -2,13 +2,13 @@ description: Offline check detects edits to a locked dataset contract.
 base: empty
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     estate: acme/estate@1111111111111111111111111111111111111111
     uses: [{dataset: dataset:commerce/orders}]
   stringline.lock.json: |
     {"format": 3, "external": {"estate": {
       "repo": "acme/estate", "rev": "1111111111111111111111111111111111111111", "path": ".",
-      "committed": "2026-01-01T00:00:00+00:00", "org": "acme", "stringline": "0.2", "sinks": [],
+      "committed": "2026-01-01T00:00:00+00:00", "org": "acme", "stringline": "0.3", "sinks": [],
       "definitions": {"dataset:commerce/orders": {
         "file": "contracts/commerce/orders.odcs.yaml", "owner": "group:default/commerce",
         "version": "1.0.0", "sha256": "82c56a035653ac56781eaa68ec02676efbafd85336c02578d06de41ca3bd5510", "status": "active", "address": [], "columns": {}
