@@ -247,6 +247,18 @@ class Serving(Fixture):
         self.assertIn(f"{CONTRACT}: an agent reader skips this file, as it reads no linked folder; move the file into "
                       "the estate", found)
 
+    def test_a_reader_follows_a_linked_layer_folder(self):
+        shared = self.estate / "shared"
+        (shared / "contracts").mkdir(parents=True)
+        shutil.move(self.estate / "contracts/commerce", shared / "contracts/commerce")
+        (self.estate / "contracts").rmdir()
+        (self.estate / "contracts").symlink_to("shared")
+        (shared / "old.odcs.yaml").symlink_to("missing.odcs.yaml")
+        self.serve({"maxPersonalData": "none", "datasets": ["acme-prod.commerce"]})
+        self.assertEqual(sorted(text.split(":", 1)[0] for _, _, text in self.findings(self.check(), {"SL-SRV-001"})
+                                if "an agent reader loads this file" in text),
+                         ["contracts/contracts/commerce/orders.odcs.yaml", "contracts/old.odcs.yaml"])
+
     def test_a_contract_without_coordinates_is_still_checked_when_a_server_serves_it(self):
         self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["commerce", "orders"]))
         self.serve({"maxPersonalData": "direct", "datasets": ["acme-prod.commerce"]})

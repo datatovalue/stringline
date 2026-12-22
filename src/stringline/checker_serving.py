@@ -86,14 +86,14 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                                 "schema-change-reviewed", "serving.maxPersonalData")
 
     if serving is not None:
-        # An agent reader loads every contract and model below these folders, hidden or nested, but not through a
-        # linked folder. The checks read the files in ctx.texts, so each side must hold exactly the other's files.
+        # An agent reader loads every match below these folders, hidden or nested, following a linked layer folder but
+        # no linked folder inside it, and fails on a dangling link. The checks read the files in ctx.texts, so each
+        # side must hold exactly the other's files.
         for layer, pattern, layout in (("contracts", "*.odcs.yaml", "contracts/*/*.odcs.yaml"),
                                        ("semantic", "*.ossie.yaml", "semantic/*.ossie.yaml")):
             checked = {path for path in ctx.texts if path.match(layout)}
             folder = ctx.root / layer
-            loaded = {found.relative_to(ctx.root) for found in folder.rglob(pattern) if found.is_file()} \
-                if folder.is_dir() and not folder.is_symlink() else set()
+            loaded = {found.relative_to(ctx.root) for found in folder.rglob(pattern)} if folder.is_dir() else set()
             for path in sorted(loaded - checked):
                 reporter.report("SL-SRV-001", path, f"an agent reader loads this file, but Stringline checks only "
                                 f"{layout}; move it there or out of {layer}/")
