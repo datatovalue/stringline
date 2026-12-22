@@ -2,7 +2,7 @@ description: An estate cannot also pin another estate.
 base: minimal
 files:
   stringline.yaml: |-
-    stringline: "0.2"
+    stringline: "0.3"
     org: acme
     external: {}
     estate: acme/estate@main

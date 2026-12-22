@@ -2,7 +2,7 @@ description: Every label of a served contract must be explicit and at or below t
 base: commerce
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     org: acme
     external: {}
     serving: {maxPersonalData: none, datasets: [acme-prod.commerce]}

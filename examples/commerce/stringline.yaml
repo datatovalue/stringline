@@ -1,5 +1,5 @@
 # Stringline release (major.minor) this estate is checked with.
-stringline: "0.2"
+stringline: "0.3"
 # GitHub organization handle: CODEOWNERS teams @acme/<group>, x-acme-owner, Ossie vendor acme, Cedar Acme::,
 # CloudEvents com.acme.<event>.
 org: acme

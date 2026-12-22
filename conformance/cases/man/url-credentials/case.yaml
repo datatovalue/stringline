@@ -2,7 +2,7 @@ description: An estate URL cannot carry embedded credentials.
 base: empty
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     estate:
       url: https://user:secret@example.com/acme/estate.git
       rev: 1111111111111111111111111111111111111111

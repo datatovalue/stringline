@@ -4,7 +4,7 @@ estate: {}
 command: sync --check
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     estate: acme/estate@@ESTATE_REV@
     component: component:commerce/checkout
   stringline.lock.json: |
@@ -24,7 +24,7 @@ files:
           "repo": "acme/estate",
           "rev": "@ESTATE_REV@",
           "sinks": [],
-          "stringline": "0.2"
+          "stringline": "0.3"
         }
       },
       "format": 3

@@ -2,7 +2,7 @@ description: A user owner matches a bare @<login> handle in CODEOWNERS without t
 base: empty
 files:
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     org: acme
     external: {}
   CODEOWNERS: |

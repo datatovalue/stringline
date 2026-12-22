@@ -15,12 +15,12 @@ An estate pins Stringline twice:
 
 ```yaml
 # stringline.yaml: the major.minor this estate is written for
-stringline: "0.2"
+stringline: "0.3"
 ```
 
 ```text
 # requirements-stringline.txt contains the exact release that make check and CI install
-stringline==0.2.0
+stringline==0.3.0
 ```
 
 A CLI of another major.minor refuses to run `check` or `index` on the
@@ -43,6 +43,36 @@ settings in [`estate.mk`](reference.md#estatemk).
 Dependabot can bump the exact pin. Run `stringline init --update` with that
 release in the same pull request to bring the managed files up to date.
 Refresh personal skill copies with `stringline agents install --global`.
+
+### From 0.2 to 0.3
+
+Run step 2 as `uvx --from stringline==0.3.0 stringline init --update`. It sets
+the `stringline:` pin to `"0.3"` and installs the new workflow.
+
+If your `estate.mk` sets `STRINGLINE_SOURCE` to a wheel, replace that wheel
+with the 0.3.0 one and change the path before you run `make check`. The update
+never writes `estate.mk`, and `STRINGLINE_SOURCE` overrides the pin in
+`requirements-stringline.txt`.
+
+With that workflow, a push to `main` counts as reviewed only when one merged,
+labelled pull request accounts for all of it. Merge changes that need
+`schema-change-reviewed` with a squash, a merge commit or a single-commit
+rebase. A push also fails when the commit it replaced is missing from the
+checkout, whatever it changes. See
+[Schema changes](reference.md#schema-changes).
+
+An estate that passed 0.2 can report these diagnostics under 0.3:
+
+| Diagnostic | How to fix it |
+| --- | --- |
+| `SL-CON-005` | Correct the `personalData` label on the `key` or `value` of a map column: one label, `none`, `indirect` or `direct`. 0.2 did not check labels there. |
+| `SL-CON-007` | Correct the `partitionField`, `requirePartitionFilter`, `bigqueryProject` or `bigqueryDataset` custom property the message names. |
+| `SL-SEM-003` | Make the metric's `source_tables`, `executable` and `date_field` match a contract, as [Metric keys](reference.md#metric-keys) describes, or remove those keys. |
+
+The personal-data ceiling and the other checks on served contracts start only
+when `stringline.yaml` has a `serving` key. 0.2 ignored that key, so correct or
+remove one you already have if it reports `SL-MAN-011`. See
+[Serving](reference.md#serving).
 
 ### From 0.1 to 0.2
 
@@ -101,6 +131,10 @@ For the move to format 3, upgrade the estate first. Pin its upgraded commit
 in each linked repository and run `stringline sync`. The linked CLI checks
 the pinned estate with its own rules. Wait until all linked repositories
 have upgraded before using declaration syntax only the new release reads.
+
+The same order helps from 0.2 to 0.3. `stringline sync` checks the whole pinned
+estate, so 0.3 can report `SL-SYNC-003` for an estate commit that passed 0.2.
+Fix the diagnostic it names in the estate, then pin that commit and sync again.
 
 For a mapping-form pin in `stringline.yaml`, set `estate.rev` to the full SHA
 of the estate's upgrade commit or a later commit. For `owner/repo@SHA` form,

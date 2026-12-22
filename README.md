@@ -3,7 +3,7 @@
 Declare your data estate in Git: events, data contracts, an ontology, metrics,
 owners and access policies on open standards, checked in CI.
 
-v0.2.0 · [stringline.org](https://stringline.org)
+v0.3.0 · [stringline.org](https://stringline.org)
 
 - **Open standards, pinned.** No new schema language and no platform to run.
   The layers use existing standards at pinned versions: Backstage, JSON
@@ -20,7 +20,7 @@ v0.2.0 · [stringline.org](https://stringline.org)
 You need Git, [uv](https://docs.astral.sh/uv/) and Make.
 
 ```sh
-uvx stringline@0.2.0 init my-estate
+uvx stringline@0.3.0 init my-estate
 cd my-estate && git init && make check
 ```
 

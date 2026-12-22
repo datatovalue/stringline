@@ -3,7 +3,7 @@ base: empty
 files:
   CODEOWNERS: "* @acme/ops"
   stringline.yaml: |
-    stringline: "0.2"
+    stringline: "0.3"
     org: acme
     external: {}
 expect:

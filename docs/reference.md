@@ -259,7 +259,7 @@ installs Stringline from a wheel the estate holds and runs the estate's own
 generator:
 
 ```make
-STRINGLINE_SOURCE := vendor/stringline-0.2.0-py3-none-any.whl
+STRINGLINE_SOURCE := vendor/stringline-0.3.0-py3-none-any.whl
 ESTATE_CHECKS := generated
 generated: ; python scripts/build_estate.py --check
 ```
@@ -281,7 +281,7 @@ that regenerates and fails on any difference, and run that from
 In an estate:
 
 ```yaml
-stringline: "0.2"       # the Stringline major.minor, quoted
+stringline: "0.3"       # the Stringline major.minor, quoted
 org: "acme"             # your GitHub organization, lowercase
 verbs: [clicked]        # optional: past-tense event actions beyond the built-in list
 property_names: any     # optional: snake, the default, or any
