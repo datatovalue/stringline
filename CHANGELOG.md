@@ -4,11 +4,13 @@
 
 - **Serving ceiling.** `serving` in `stringline.yaml` names the BigQuery
   datasets an agent reader serves from and `maxPersonalData`. Every column of
-  a served contract, nested properties included, needs an explicit
-  `personalData` label at or below it (`SL-SRV-002`). A table counts as served
-  by its Ossie identifier, its `bigqueryProject`/`bigqueryDataset` custom
-  properties or a BigQuery server. With `serving` set, a contract without an
-  Ossie identifier or `bigqueryDataset` fails (`SL-SRV-001`). Removing a served
+  a served contract, nested properties, array items and maps included, needs
+  an explicit `personalData` label at or below it, and a served contract must
+  declare all its columns (`SL-SRV-002`). A table counts as served by its Ossie
+  identifier, its `bigqueryProject`/`bigqueryDataset` custom properties or a
+  BigQuery server, projects case aside. With `serving` set, a contract without
+  an Ossie identifier or `bigqueryDataset` fails, and so does a contract or
+  model a reader loads outside the layout Stringline checks (`SL-SRV-001`). Removing a served
   dataset or raising the ceiling needs `schema-change-reviewed` (`SL-EVO-014`).
 - **Metric keys.** A top-level Ossie metric's `source_tables`, `executable` and
   `date_field` must resolve against the contracts: each source table is a

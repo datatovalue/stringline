@@ -1,4 +1,4 @@
-description: A metric's executable key is true or false, never a string.
+description: A metric's executable key must be true or false.
 base: commerce
 files:
   semantic/commerce.ossie.yaml:

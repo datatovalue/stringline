@@ -672,17 +672,24 @@ that logical name removes a base column from this fallback.
 `serving` in `stringline.yaml` names the BigQuery datasets an agent reader
 such as Refdesk serves from, and the highest `personalData` label a served
 column may carry. Every column of a contract whose table lives in a served
-dataset, nested properties included, needs an explicit label at or below
-`maxPersonalData` (`SL-SRV-002`). A column without a label fails, even under
-`maxPersonalData: direct`.
+dataset, nested properties, array items and map keys and values included,
+needs an explicit label at or below `maxPersonalData` (`SL-SRV-002`). A column
+without a label fails, even under `maxPersonalData: direct`, and so does a
+served contract that does not declare and name all its columns.
 
 A table lives where a reader looks for it: the three-part Ossie
 `source.identifier` of the dataset with the contract's ID, then the
 contract's `bigqueryProject` and `bigqueryDataset` custom properties. A
-BigQuery entry in ODCS `servers` also counts as served. With `serving` set,
-a contract needs an Ossie identifier or `bigqueryDataset` (`SL-SRV-001`),
-because a reader places a table without them in its own default dataset.
-Deleting a property therefore cannot take a table out of the check.
+BigQuery entry in ODCS `servers` also counts as served. Projects match case
+aside, as BigQuery project IDs are lowercase; datasets and tables match as
+spelled. With `serving` set, a contract needs an Ossie identifier or
+`bigqueryDataset` (`SL-SRV-001`), because a reader places a table without
+them in its own default dataset. Deleting a property therefore cannot take a
+table out of the check. A reader also loads contracts and models nested
+deeper or in hidden folders, so with `serving` set any `*.odcs.yaml` under
+`contracts/` other than `contracts/<namespace>/<name>.odcs.yaml`, and any
+`*.ossie.yaml` under `semantic/` other than `semantic/<namespace>.ossie.yaml`,
+fails too (`SL-SRV-001`).
 
 Removing a dataset from `serving.datasets`, removing `serving`, or raising
 `maxPersonalData` since the merge base needs `schema-change-reviewed`
@@ -717,8 +724,10 @@ nonportable_extensions:
 
 Each `source_tables` entry must be a contract's table, named
 `project.dataset.table` where its Ossie identifier or its `bigqueryProject`
-and `bigqueryDataset` place it. Without `source_tables`, the metric reads
-every dataset of its model that has a three-part identifier. An executable
+and `bigqueryDataset` place it. Like the reader, Stringline matches the
+project case aside, then the whole name case aside. Without `source_tables`,
+the metric reads every dataset of its model that has a three-part
+identifier, and a `date_field` with no table to read fails. An executable
 metric reads exactly one table and needs `date_field`. `date_field` must be
 a column of each table the metric reads, typed `DATE` in `physicalType`, or
 in `logicalType` when there is no `physicalType`. When the table sets
@@ -909,7 +918,7 @@ A released code keeps its meaning.
 | `SL-CON-005` | a column's personalData is not none, indirect or direct, or is given twice |
 | `SL-CON-006` | a contract does not match the packaged ODCS schema |
 | `SL-CON-007` | a contract's BigQuery or partition custom property is invalid |
-| `SL-SRV-001` | with serving set, a contract does not say where its table lives |
+| `SL-SRV-001` | with serving set, a contract does not say where its table lives, or a reader loads a file Stringline does not check |
 | `SL-SRV-002` | a served column has no personalData label or one above the serving ceiling |
 | `SL-ONT-001` | an ontology name does not match its file or its file is not named after a namespace |
 | `SL-ONT-002` | an ontology lacks its default owner |

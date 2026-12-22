@@ -54,7 +54,8 @@ CODES = {
     "SL-CON-005": "a column's personalData is not none, indirect or direct, or is given twice",
     "SL-CON-006": "a contract does not match the packaged ODCS schema",
     "SL-CON-007": "a contract's BigQuery or partition custom property is invalid",
-    "SL-SRV-001": "with serving set, a contract does not say where its table lives",
+    "SL-SRV-001": ("with serving set, a contract does not say where its table lives, or a reader loads a file "
+                   "Stringline does not check"),
     "SL-SRV-002": "a served column has no personalData label or one above the serving ceiling",
     "SL-ONT-001": "an ontology name does not match its file or its file is not named after a namespace",
     "SL-ONT-002": "an ontology lacks its default owner",

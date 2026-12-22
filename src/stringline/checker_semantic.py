@@ -266,13 +266,15 @@ def check_semantic(ctx: CheckContext, documents: list[Path], identifier: str) ->
                     for field, kind in (("concept", "concept"), ("owner", OWNER)):
                         reporter.link(path, f"{at}.{field}", data.get(field), kind)
 
-            # An agent reader takes each dataset's three-part identifier as where dataset:<model>/<dataset> lives, and
-            # reads the model's top-level metrics against them.
+            # An agent reader takes each dataset's three-part identifier as where dataset:<model>/<dataset> lives, the
+            # project lowercased as BigQuery spells it, and reads the model's top-level metrics against them.
             identifiers = []
             for dataset in doc.get("datasets", []):
-                parts = dataset.get("source", {}).get("identifier", [])
-                if len(parts) == 3:
-                    ctx.ossie_sources[f"dataset:{ns}/{dataset['name']}"].add(tuple(parts))
+                source = dataset.get("source")
+                parts = source.get("identifier") if isinstance(source, dict) else None
+                if isinstance(parts, list) and len(parts) == 3:
+                    parts = (str(parts[0]).lower(), str(parts[1]), str(parts[2]))
+                    ctx.ossie_sources[f"dataset:{ns}/{dataset['name']}"].add(parts)
                     identifiers.append(".".join(parts))
             ctx.metric_nodes.extend((path, f"metrics[{i}]", node, identifiers) for i, node in enumerate(doc.get("metrics", [])))
             for i, dataset in enumerate(doc.get("datasets", [])):

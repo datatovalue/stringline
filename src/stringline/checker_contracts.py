@@ -90,7 +90,7 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
 
     def label(path, field, at, every=None):
         """The personalData label of the ODCS property field at at, or unassessed. The properties declared inside it,
-        as an object's properties or an array's items, are checked too; only a column's own label is exported.
+        as an object's properties, an array's items or a map's key and value, are checked too; only a column's own label is exported.
         every collects (at, label) for the property and each one inside it."""
         labels = column_labels(field)
         for k, _ in labels[1:]:
@@ -105,6 +105,10 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
             label(path, child, f"{at}.properties[{m}]", every)
         if isinstance(field.get("items"), dict):
             label(path, field["items"], f"{at}.items", every)
+        if isinstance(field.get("map"), dict):
+            for part in ("key", "value"):
+                if isinstance(field["map"].get(part), dict):
+                    label(path, field["map"][part], f"{at}.map.{part}", every)
         return own
 
     def contract_shape(error, path, doc):
@@ -223,9 +227,11 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
                     column_sources[id_] = sources
                 ctx.contract_rows.append((id_, columns))
                 # BigQuery first: other server types have no address yet.
-                physical, located = table.get("physicalName", table.get("name")), set()
+                physical, located, datasets = table.get("physicalName", table.get("name")), set(), set()
                 for k, server in mapping_rows(doc.get("servers")):
                     at = f"servers[{k}]"
+                    if server.get("type") == "bigquery" and all(isinstance(server.get(key), str) for key in ("project", "dataset")):
+                        datasets.add(f"{server['project'].lower()}.{server['dataset']}")
                     if (server.get("type") == "bigquery" and "project" in server and "dataset" in server and
                             ("name" in table or "physicalName" in table) and all([
                             reporter.named(path, f"{at}.project", server["project"]),
@@ -237,8 +243,9 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
                     reporter.require(other == id_, "SL-CON-003", path, f"address {address} is also declared by {other}")
                 owner = next((field.get("value") for _, field in custom if field.get("property") == "owner"), None)
                 reporter.exported(path, None, {"owner": owner})
-                ctx.tables[id_] = {"path": path, "table": physical, "labels": every, "complete": not unnamed,
-                                   "servers": {address.removeprefix("bigquery:").rsplit(".", 1)[0] for address in located},
+                ctx.tables[id_] = {"path": path, "table": physical, "labels": every,
+                                   "complete": not unnamed and isinstance(fields, list) and bool(fields),
+                                   "servers": datasets,
                                    "columns": {name.lower(): column for name, column in
                                                ((f.get("name"), f) for _, f in mapping_rows(fields)) if isinstance(name, str)},
                                    **table_properties(path, custom)}

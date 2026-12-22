@@ -112,7 +112,66 @@ class Serving(Fixture):
              "source identifier: without them a reader places this table in its own default dataset, which may be served"),
         ])
 
+    def test_every_column_a_reader_could_serve_is_labelled(self):
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
+        self.serve({"maxPersonalData": "indirect", "datasets": ["acme-prod.commerce"]})
+        self.column("status", logicalType="map", physicalType="MAP",
+                    map={"key": {"name": "key", "logicalType": "string",
+                                 "customProperties": [{"property": "personalData", "value": "none"}]},
+                         "value": {"name": "value", "logicalType": "string"}})
+        self.assertEqual(self.findings(self.check(), {"SL-SRV-002"}), [
+            ("SL-SRV-002", "error", f"{CONTRACT}:schema[0].properties[6].map.value: served from acme-prod.commerce: "
+             "needs a personalData label at or below indirect")])
+        self.edit(CONTRACT, lambda doc: doc["schema"][0].update(properties=[]))
+        self.assertEqual(self.findings(self.check(), {"SL-SRV-002"}), [
+            ("SL-SRV-002", "error", f"{CONTRACT}: served from acme-prod.commerce, but its columns are not all declared "
+             "and named, so a reader could serve one no label covers")])
+
+    def test_a_reader_matches_projects_case_aside(self):
+        self.column("customer_id", customProperties=[{"property": "personalData", "value": "direct"}])
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
+        self.serve({"maxPersonalData": "indirect", "datasets": ["acme-prod.commerce"]})
+        servers = yaml.safe_load((self.estate / CONTRACT).read_text())["servers"]
+        self.edit(CONTRACT, lambda doc: doc.pop("servers"))
+        self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["ACME-PROD", "commerce", "orders"]))
+        self.assertEqual(len(self.findings(self.check(), {"SL-SRV-002"})), 1)
+        self.properties(("bigqueryProject", "ACME-PROD"), ("bigqueryDataset", "commerce"))
+        self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["commerce", "orders"]))
+        self.assertEqual(len(self.findings(self.check(), {"SL-SRV-002"})), 1)
+        # A server counts by its own project and dataset, whatever the table's physical name.
+        self.properties()
+        self.edit(CONTRACT, lambda doc: doc.update(servers=servers))
+        self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["acme-prod", "archive", "orders"]))
+        self.edit(CONTRACT, lambda doc: doc["schema"][0].update(physicalName="acme-prod.commerce.orders"))
+        self.assertEqual(len(self.findings(self.check(), {"SL-SRV-002"})), 1)
+
+    def test_a_reader_loads_files_outside_the_checked_layout(self):
+        stray = [Path("contracts/commerce/views/customers.odcs.yaml"), Path("contracts/.drafts/customers.odcs.yaml"),
+                 Path("semantic/drafts/commerce.ossie.yaml")]
+        for path in stray:
+            (self.estate / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(self.estate / (MODEL if path.suffixes[0] == ".ossie" else CONTRACT), self.estate / path)
+        self.assertEqual(self.findings(self.check(), {"SL-SRV-001"}), [])
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
+        self.serve({"maxPersonalData": "direct", "datasets": ["acme-prod.commerce"]})
+        self.assertEqual(sorted(text.split(":", 1)[0] for _, _, text in self.findings(self.check(), {"SL-SRV-001"})),
+                         sorted(map(str, stray)))
+
+    def test_a_contract_without_coordinates_is_still_checked_when_a_server_serves_it(self):
+        self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["commerce", "orders"]))
+        self.serve({"maxPersonalData": "direct", "datasets": ["acme-prod.commerce"]})
+        self.assertEqual([code for code, *_ in self.findings(self.check(), {"SL-SRV-001", "SL-SRV-002"})],
+                         ["SL-SRV-001", "SL-SRV-002"])
+
+    def test_a_string_source_is_no_identifier(self):
+        self.edit(MODEL, lambda doc: doc["datasets"][0].update(source="acme-prod.commerce.orders"))
+        result = self.check()
+        self.assertNotIn("SL-READ", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_invalid_serving(self):
+        self.edit(Path("stringline.yaml"), lambda doc: doc.update(serving=None))
+        self.assertEqual([code for code, *_ in self.findings(self.check(), {"SL-MAN-011"})], ["SL-MAN-011"])
         for serving in ({"maxPersonalData": "none"}, {"maxPersonalData": "low", "datasets": ["acme-prod.x"]},
                         {"maxPersonalData": "none", "datasets": []}, {"maxPersonalData": "none", "datasets": ["x"]},
                         {"maxPersonalData": "none", "datasets": ["acme-prod.x", "acme-prod.x"]}, ["acme-prod.x"]):
@@ -179,12 +238,24 @@ class MetricKeys(Fixture):
             ({"source_tables": ["acme-prod.commerce.orders", "acme-prod.commerce.orders"], "executable": True,
               "date_field": "placed_at"}, ["an executable metric reads exactly one source table, not 2"]),
             ({"source_tables": ["acme-prod.commerce.orders"], "executable": True, "date_field": "PLACED_AT"}, []),
+            # A reader lowercases the project, then falls back to the name case aside; a name has three parts.
+            ({"source_tables": ["ACME-PROD.commerce.orders", "acme-prod.commerce.ORDERS"]}, []),
+            ({"source_tables": ["acme-prod.commerce.commerce.orders"]},
+             ["source table acme-prod.commerce.commerce.orders is no contract's table; name it project.dataset.table as "
+              "its Ossie identifier or bigqueryProject and bigqueryDataset place it"]),
         ):
             with self.subTest(data=data):
                 self.setUp()
                 self.column("placed_at", physicalType="DATE")
                 self.metric(**data)
                 self.assertEqual(self.semantic(self.check()), expected)
+
+    def test_a_date_field_needs_a_source_table(self):
+        self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["commerce", "orders"]))
+        self.metric(date_field="missing")
+        self.assertEqual(self.semantic(self.check()), [
+            "date_field missing has no source table to check it against; list source_tables or give the model's "
+            "datasets three-part identifiers"])
 
     def test_a_required_partition_filter_is_the_date_field(self):
         self.column("placed_at", physicalType="DATE")
