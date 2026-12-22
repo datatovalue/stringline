@@ -97,8 +97,14 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
             for path in checked:
                 try:
                     text = ctx.read(path)
-                    differs = first_difference(yaml.load(text, Loader=SchemaLoader), yaml.safe_load(text))
+                    ours = yaml.load(text, Loader=SchemaLoader)
                 except (OSError, yaml.YAMLError, ValueError):
+                    continue
+                try:
+                    differs = first_difference(ours, yaml.safe_load(text))
+                except (yaml.YAMLError, ValueError) as error:
+                    reporter.report("SL-SRV-001", path, f"an agent reader cannot parse this file as YAML 1.1 ({error}); "
+                                    "quote the value")
                     continue
                 if differs:
                     reporter.report("SL-SRV-001", path, "an agent reader parses this value as YAML 1.1, which reads it "
@@ -106,14 +112,17 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
 
     # Where a reader finds each table: an Ossie identifier wins, then bigqueryProject and bigqueryDataset. BigQuery
     # project IDs are lowercase, so a reader lowercases the project and keeps the dataset and table as spelled.
-    located = {}
+    located, spelled = {}, {}
     for id_, table in tables.items():
         project = table["project"].lower() if table["project"] else None
-        sources = {".".join(parts) for parts in ctx.ossie_sources.get(id_, ())}
+        sources = sorted(".".join(parts) for parts in ctx.ossie_sources.get(id_, ()))
         if not sources and project and table["dataset"] and isinstance(table["table"], str):
-            sources = {f"{project}.{table['dataset']}.{table['table']}"}
+            sources = [f"{table['project']}.{table['dataset']}.{table['table']}"]
+        if sources:
+            spelled[id_] = sources[0]
         for name in sources:
-            located.setdefault(name, set()).add(id_)
+            head, _, rest = name.partition(".")
+            located.setdefault(f"{head.lower()}.{rest}", set()).add(id_)
 
         columns, path = table["columns"], table["path"]
         partition = table["partition"]
@@ -126,7 +135,7 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
         if serving is None:
             continue
         ceiling, datasets = serving
-        ossie = {".".join(parts[:2]) for parts in ctx.ossie_sources.get(id_, ())}
+        ossie = {f"{parts[0].lower()}.{parts[1]}" for parts in ctx.ossie_sources.get(id_, ())}
         declared = ossie | table["servers"]
         if project and table["dataset"]:
             declared.add(f"{project}.{table['dataset']}")
@@ -165,8 +174,12 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
             return sorted(located[exact])
         return sorted({id_ for key, ids in located.items() if key.lower() == exact.lower() for id_ in ids})
 
+    # A reader runs an executable metric by its exact name, so no other metric may share its name or ID.
+    names = [{str(node.get("name")).lower(), f"metric:{path.name.removesuffix('.ossie.yaml')}/{node.get('name')}".lower()}
+             for path, _, node, _ in ctx.metric_nodes]
+
     # The keys a reader takes from every nonportable extension of a top-level metric, whatever its vendor.
-    for path, where, node, identifiers in ctx.metric_nodes:
+    for index, (path, where, node, identifiers) in enumerate(ctx.metric_nodes):
         named, executable, date_field = [], False, None
         for j, extension in enumerate(node.get("nonportable_extensions", [])):
             data = extension.get("data")
@@ -207,13 +220,19 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
         if executable and not date_field:
             reporter.report("SL-SEM-003", path, "an executable metric needs date_field", f"{where}.nonportable_extensions")
             continue
-        if executable and find(sources[0]):
-            project, dataset, table_name = sources[0].strip().strip("`").split(".")
-            if not (PROJECT.fullmatch(project.lower()) and all(NAME.fullmatch(part) and not part.upper().startswith(
+        if executable and any(i != index and other & names[index] for i, other in enumerate(names)):
+            reporter.report("SL-SEM-003", path, f"executable metric {node.get('name')} shares its name or ID with another "
+                            "metric, case aside; a reader runs it by that name", f"{where}.name")
+        for id_ in find(sources[0]) if executable else ():
+            # The reader checks the table as its contract spells it, and runs it only inside its allowed datasets.
+            project, dataset, table_name = spelled[id_].split(".")
+            if not (PROJECT.fullmatch(project) and all(NAME.fullmatch(part) and not part.upper().startswith(
                     ("INFORMATION_SCHEMA", "__TABLES")) for part in (dataset, table_name))):
-                reporter.report("SL-SEM-003", path, f"an executable metric reads a plain BigQuery table, not {sources[0]}",
+                reporter.report("SL-SEM-003", path, f"an executable metric reads a plain BigQuery table, not {spelled[id_]}",
                                 f"{where}.nonportable_extensions")
-                continue
+            if serving is not None and f"{project.lower()}.{dataset}" not in serving[1]:
+                reporter.report("SL-SEM-003", path, f"executable metric source {spelled[id_]} is outside serving.datasets",
+                                f"{where}.nonportable_extensions")
         for name in sources:
             if not find(name) and not named:
                 reporter.report("SL-SEM-003", path, f"source table {name}, from the model's Ossie identifiers, is no "

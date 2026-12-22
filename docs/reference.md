@@ -675,8 +675,9 @@ column may carry. Every column of a contract whose table lives in a served
 dataset, nested properties, array items and map keys and values included,
 needs an explicit label at or below `maxPersonalData` (`SL-SRV-002`). A column
 without a label fails, even under `maxPersonalData: direct`, and so does a
-served contract that does not declare and name all its columns. A label on
-the contract or its table must also be at or below the ceiling.
+served contract that does not declare and name all its columns. A label in
+any other place ODCS allows custom properties, such as the contract, its
+table, a server or an enum value, must also be at or below the ceiling.
 
 A table lives where a reader looks for it: the three-part Ossie
 `source.identifier` of the dataset with the contract's ID, then the
@@ -692,8 +693,8 @@ deeper or in hidden folders, so with `serving` set any `*.odcs.yaml` under
 `*.ossie.yaml` under `semantic/` other than `semantic/<namespace>.ossie.yaml`,
 fails too (`SL-SRV-001`). Readers such as Refdesk parse YAML 1.1, where an
 unquoted `no` is false and `010` is eight, so with `serving` set a contract
-or model value that YAML 1.1 reads differently from YAML 1.2 must be quoted
-(`SL-SRV-001`).
+or model value that YAML 1.1 reads differently from YAML 1.2, or cannot read
+at all, must be quoted (`SL-SRV-001`).
 
 Removing a dataset from `serving.datasets`, removing `serving`, or raising
 `maxPersonalData` since the merge base needs `schema-change-reviewed`
@@ -732,8 +733,10 @@ and `bigqueryDataset` place it. Like the reader, Stringline matches the
 project case aside, then the whole name case aside. Without `source_tables`,
 the metric reads every dataset of its model that has a three-part
 identifier, and a `date_field` with no table to read fails. An executable
-metric reads exactly one table, with a plain BigQuery name (no wildcard or
-metadata table), and needs `date_field`. `date_field` must be
+metric reads exactly one table, with a plain BigQuery name as its contract
+spells it (no wildcard or metadata table) and, with `serving` set, inside
+`serving.datasets`. It needs `date_field`, and no other metric may share its
+name or ID, case aside, since a reader runs it by name. `date_field` must be
 a column of each table the metric reads, typed `DATE` in `physicalType`, or
 in `logicalType` when there is no `physicalType`. When the table sets
 `requirePartitionFilter: true`, `date_field` must be its `partitionField`

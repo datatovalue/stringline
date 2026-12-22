@@ -111,6 +111,20 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
                     label(path, field["map"][part], f"{at}.map.{part}", every)
         return own
 
+    def explicit_labels(node, at):
+        """(owner, row, label) for every personalData custom property in node, wherever ODCS allows one."""
+        if isinstance(node, dict):
+            for key, value in node.items():
+                here = f"{at}.{key}" if at else str(key)
+                if key == "customProperties":
+                    for k, row in mapping_rows(value):
+                        if row.get("property") == "personalData" and "value" in row:
+                            yield at, f"{here}[{k}]", row["value"]
+                yield from explicit_labels(value, here)
+        elif isinstance(node, list):
+            for i, item in enumerate(node):
+                yield from explicit_labels(item, f"{at}[{i}]")
+
     def contract_shape(error, path, doc):
         at = list(error.path)
         if error.validator == "required":
@@ -243,9 +257,9 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
                     reporter.require(other == id_, "SL-CON-003", path, f"address {address} is also declared by {other}")
                 owner = next((field.get("value") for _, field in custom if field.get("property") == "owner"), None)
                 reporter.exported(path, None, {"owner": owner})
-                # A reader reads labels only on columns, so one on the table or the contract must not claim more.
-                declared = [(at, value) for at, node in (("customProperties", doc), ("schema[0].customProperties", table))
-                            for _, value in column_labels(node)]
+                # A reader reads labels only on columns, so one anywhere else in the contract must not claim more.
+                columns_at = {at for at, _ in every}
+                declared = [(at, value) for parent, at, value in explicit_labels(doc, "") if parent not in columns_at]
                 name = table.get("physicalName") or table.get("name") or doc.get("name")
                 ctx.tables[id_] = {"path": path, "table": name if isinstance(name, str) else None, "labels": every,
                                    "declared": declared,

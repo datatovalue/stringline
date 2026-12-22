@@ -173,6 +173,13 @@ class Serving(Fixture):
                        "which reads it differently; quote it"), self.findings(self.check(), {"SL-SRV-001"}))
         (self.estate / MODEL).write_text(model.replace("  - name: orders ", "  - name: 'no' ", 1))
         self.assertNotIn("YAML 1.1", self.check().stderr)
+        # A value YAML 1.1 cannot read at all stops the reader.
+        (self.estate / MODEL).write_text(model)
+        self.column("placed_at", examples=["0000-00-00"])
+        contract = (self.estate / CONTRACT).read_text().replace("'0000-00-00'", "0000-00-00")
+        (self.estate / CONTRACT).write_text(contract)
+        self.assertEqual([text.split(":", 1)[0] for _, _, text in self.findings(self.check(), {"SL-SRV-001"})
+                          if "cannot parse" in text], [str(CONTRACT)])
 
     def test_a_label_on_the_table_claims_no_more_than_the_ceiling(self):
         self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
@@ -180,8 +187,13 @@ class Serving(Fixture):
         self.edit(CONTRACT, lambda doc: doc["schema"][0].update(
             customProperties=[{"property": "personalData", "value": "direct"}]))
         self.assertEqual(self.findings(self.check(), {"SL-SRV-002"}), [
-            ("SL-SRV-002", "error", f"{CONTRACT}:schema[0].customProperties: served from acme-prod.commerce: "
+            ("SL-SRV-002", "error", f"{CONTRACT}:schema[0].customProperties[0]: served from acme-prod.commerce: "
              "personalData direct is above the serving ceiling indirect")])
+        # Anywhere ODCS allows custom properties: here a column's enum entry.
+        self.edit(CONTRACT, lambda doc: doc["schema"][0].pop("customProperties"))
+        self.column("status", enum=[{"value": "x", "customProperties": [{"property": "personalData", "value": "direct"}]}])
+        self.assertEqual([text.split(":", 2)[1] for _, _, text in self.findings(self.check(), {"SL-SRV-002"})],
+                         ["schema[0].properties[6].enum[0].customProperties[0]"])
 
     def test_a_string_source_is_no_identifier(self):
         self.edit(MODEL, lambda doc: doc["datasets"][0].update(source="acme-prod.commerce.orders"))
@@ -276,6 +288,28 @@ class MetricKeys(Fixture):
         self.metric(executable=True, date_field="placed_at")
         self.assertEqual(self.semantic(self.check()), [
             "an executable metric reads a plain BigQuery table, not acme-prod.commerce.orders_*"])
+
+    def test_an_executable_metric_is_runnable_by_the_reader(self):
+        self.column("placed_at", physicalType="DATE")
+        self.metric(executable=True, date_field="placed_at")
+        self.assertEqual(self.semantic(self.check()), [])
+        # Checked as the contract spells it: an upper-case project is no plain name.
+        self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["ACME-PROD", "commerce", "orders"]))
+        self.assertEqual(self.semantic(self.check()), [
+            "an executable metric reads a plain BigQuery table, not ACME-PROD.commerce.orders"])
+        self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["acme-prod", "commerce", "orders"]))
+        # Run only inside the served datasets.
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
+        self.serve({"maxPersonalData": "direct", "datasets": ["acme-prod.agent_serving"]})
+        self.assertEqual(self.semantic(self.check()), [
+            "executable metric source acme-prod.commerce.orders is outside serving.datasets"])
+        self.serve(None)
+        # Run by its exact name, so no other metric may share it.
+        self.edit(MODEL, lambda doc: doc["metrics"].append({**doc["metrics"][0], "name": "NET_REVENUE",
+                                                           "nonportable_extensions": []}))
+        self.assertEqual(self.semantic(self.check()), [
+            "executable metric net_revenue shares its name or ID with another metric, case aside; a reader runs it by "
+            "that name"])
 
     def test_a_date_field_needs_a_source_table(self):
         self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["commerce", "orders"]))
