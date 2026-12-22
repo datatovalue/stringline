@@ -1,0 +1,22 @@
+version: 0.3.0.dev0
+name: commerce
+description: Commerce metrics served to agent readers.
+datasets:
+  - name: daily_revenue                           # dataset:commerce/daily_revenue
+    source: {kind: table, identifier: [acme-prod, agent_serving, daily_revenue]}
+    primary_key: [order_date]
+    fields:
+      - {name: order_date, expression: {sql: order_date}, datatype: Date}
+      - {name: net_revenue, expression: {sql: net_revenue}, datatype: Decimal}
+metrics:
+  - name: net_revenue                             # metric:commerce/net_revenue
+    display_name: Net revenue (EUR)
+    description: Net revenue excluding VAT, shipping and cancelled orders.
+    expression:
+      sql: SUM(daily_revenue.net_revenue)
+    datatype: Decimal
+    ai_context:
+      synonyms: [revenue, sales]
+    nonportable_extensions:
+      - vendor_name: refdesk
+        data: {source_tables: [acme-prod.agent_serving.daily_revenue], executable: true, date_field: order_date}

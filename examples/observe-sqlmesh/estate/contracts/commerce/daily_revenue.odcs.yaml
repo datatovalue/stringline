@@ -1,0 +1,24 @@
+# The Ossie model in semantic/commerce.ossie.yaml places this table, so it needs no bigqueryProject or bigqueryDataset.
+apiVersion: v3.2.0
+kind: DataContract
+id: dataset:commerce/daily_revenue
+domain: commerce
+name: daily_revenue
+version: 1.0.0
+status: active
+description:
+  purpose: Net revenue per order day, served to agent readers.
+customProperties:
+  - {property: owner, value: "group:default/commerce"}
+  - {property: sourceDataset, value: "dataset:commerce/orders"}
+  # The view hides the partitioning of the table SQLMesh builds under it.
+  - {property: partitionField, value: order_date}
+  - {property: requirePartitionFilter, value: true}
+schema:
+  - name: daily_revenue
+    physicalName: daily_revenue
+    physicalType: view
+    properties:
+      - {name: order_date, physicalType: DATE, customProperties: [{property: personalData, value: none}]}
+      - {name: orders, physicalType: INT64, customProperties: [{property: personalData, value: none}]}
+      - {name: net_revenue, physicalType: NUMERIC, customProperties: [{property: personalData, value: none}]}

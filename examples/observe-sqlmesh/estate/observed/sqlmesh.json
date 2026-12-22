@@ -1,0 +1,93 @@
+{
+  "generatedBy": "observe_sqlmesh.py from the pinned SQLMesh project; regenerate it, do not edit",
+  "models": [
+    {
+      "view": "acme-prod.agent_serving.customer_orders",
+      "description": "Orders per pseudonymous customer.",
+      "grain": [
+        "customer_key"
+      ],
+      "partition": null,
+      "columnsDeclared": true,
+      "columns": [
+        {
+          "name": "customer_key",
+          "type": "STRING",
+          "description": "SHA-256 of the customer email, hex encoded."
+        },
+        {
+          "name": "orders",
+          "type": "INT64",
+          "description": "Orders the customer placed."
+        }
+      ]
+    },
+    {
+      "view": "acme-prod.agent_serving.daily_revenue",
+      "description": "Net revenue per order day.",
+      "grain": [
+        "order_date"
+      ],
+      "partition": "order_date",
+      "columnsDeclared": true,
+      "columns": [
+        {
+          "name": "order_date",
+          "type": "DATE",
+          "description": "Day the orders were placed."
+        },
+        {
+          "name": "orders",
+          "type": "INT64",
+          "description": "Orders placed that day."
+        },
+        {
+          "name": "net_revenue",
+          "type": "NUMERIC",
+          "description": "Net revenue in EUR, excluding cancelled orders."
+        }
+      ]
+    },
+    {
+      "view": "acme-prod.commerce.orders",
+      "description": "One row per placed order.",
+      "grain": [
+        "order_id"
+      ],
+      "partition": null,
+      "columnsDeclared": false,
+      "columns": [
+        {
+          "name": "order_id",
+          "type": "STRING",
+          "description": null
+        },
+        {
+          "name": "customer_id",
+          "type": "STRING",
+          "description": null
+        },
+        {
+          "name": "customer_email",
+          "type": "STRING",
+          "description": null
+        },
+        {
+          "name": "net_minor",
+          "type": "INT64",
+          "description": null
+        },
+        {
+          "name": "status",
+          "type": "STRING",
+          "description": null
+        },
+        {
+          "name": "order_date",
+          "type": "DATE",
+          "description": null
+        }
+      ]
+    }
+  ]
+}

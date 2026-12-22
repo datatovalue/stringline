@@ -1,0 +1,9 @@
+- name: '`acme-prod`.raw.checkout_orders'
+  description: Orders as the checkout service writes them.
+  columns:
+    order_id: STRING
+    customer_id: STRING
+    customer_email: STRING
+    net_minor: INT64
+    status: STRING
+    placed_at: TIMESTAMP

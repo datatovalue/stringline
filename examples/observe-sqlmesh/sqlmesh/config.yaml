@@ -1,0 +1,11 @@
+# A synthetic SQLMesh project on BigQuery. observe_sqlmesh.py reads it without a connection.
+gateways:
+  warehouse:
+    connection:
+      type: bigquery
+      method: oauth
+      project: acme-prod
+default_gateway: warehouse
+model_defaults:
+  dialect: bigquery
+  start: 2026-01-01
