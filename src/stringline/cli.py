@@ -80,11 +80,14 @@ def merge_base(root, ref, *, note_clean=True):
         else:
             base = git("merge-base", "HEAD", ref, root=root).strip()
         listed = git("ls-tree", "--name-only", base, "--", "stringline.yaml", root=root).strip()
+        # The layers check and check --full compare with the base, which can hold them without a stringline.yaml.
+        compared = listed or git("ls-tree", "--name-only", base, "--", "events", "contracts", "sinks", "services",
+                                 root=root).strip()
         # The estate's place in its repository, never on this machine.
         prefix = git("rev-parse", "--show-prefix", root=root).strip()
     except subprocess.CalledProcessError as error:
         raise Invalid(f"cannot find the merge base of HEAD and {ref}: {git_failure(error)}", code="SL-GIT-003") from None
-    if not listed:
+    if not compared:
         return base, [Diagnostic("SL-GIT-002", f"{ref} has no {prefix}stringline.yaml; breaking-change checks compare nothing",
                                  severity="note")]
     if note_clean and base == git("rev-parse", "HEAD", root=root).strip():

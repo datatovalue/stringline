@@ -37,7 +37,7 @@ class WaiverWorkflow(unittest.TestCase):
         script(self.tmp / "gh", """#!/bin/bash
 set -eu
 statuses='^api --paginate --slurp repos/acme/estate/commits/([0-9a-f]{40})/statuses[?]per_page=100$'
-pulls='^api repos/acme/estate/commits/([0-9a-f]{40})/pulls$'
+pulls='^api --paginate --slurp repos/acme/estate/commits/([0-9a-f]{40})/pulls[?]per_page=100$'
 if [[ "$*" == "api --method POST repos/acme/estate/statuses/$PR_HEAD -f state=success -f context="*" -f description=schema-change-reviewed added by reviewer --silent" ]]; then
   jq -n --arg context "${8#context=}" '[[{context:$context, state:"success", creator:{login:"github-actions[bot]"}}]]' > "$STORE/status.tmp"
   mv "$STORE/status.tmp" "$STORE/$PR_HEAD"
@@ -45,8 +45,10 @@ elif [[ "$*" == "api repos/acme/estate/pulls/$PR_NUMBER" ]]; then
   cat "$STORE/pull"
 elif [[ "$*" =~ $statuses ]]; then
   if [[ -f "$STORE/${BASH_REMATCH[1]}" ]]; then cat "$STORE/${BASH_REMATCH[1]}"; else echo '[[]]'; fi
+  # A test hook: the label goes away while the check reads the status.
+  if [[ -f "$STORE/unlabel" ]]; then cp "$STORE/unlabel" "$(echo "$STORE"/pulls-*)"; fi
 elif [[ "$*" =~ $pulls ]]; then
-  if [[ -f "$STORE/pulls-${BASH_REMATCH[1]}" ]]; then cat "$STORE/pulls-${BASH_REMATCH[1]}"; else echo '[]'; fi
+  if [[ -f "$STORE/pulls-${BASH_REMATCH[1]}" ]]; then jq -s . "$STORE/pulls-${BASH_REMATCH[1]}"; else echo '[[]]'; fi
 else
   exit 1
 fi
@@ -217,7 +219,7 @@ exit 1
         self.assertEqual(human.returncode, 0, human.stderr)
         self.assertIn("breaking changes not compared: base is HEAD", human.stdout)
         self.assertNotIn("event compatibility", human.stdout)
-        for before in ("", "a" * 40, git(self.repo, "rev-parse", "HEAD^{tree}")):
+        for before in ("", "HEAD", "a" * 40, git(self.repo, "rev-parse", "HEAD^{tree}")):
             with self.subTest(before=before):
                 result, exports = self.select(GITHUB_EVENT_NAME="push", BEFORE=before)
                 self.assertEqual(result.returncode, 1)
@@ -303,6 +305,18 @@ exit 1
             head, _ = self.merged_pull_request()
             (self.tmp / head).unlink()
             self.push(reviewed=False)
+        with self.subTest("newer failure"):
+            self.setUp()
+            head, _ = self.merged_pull_request()
+            status = json.loads((self.tmp / head).read_text())
+            status[0].insert(0, status[0][0] | {"state": "failure"})
+            (self.tmp / head).write_text(json.dumps(status))
+            self.push(reviewed=False)
+        with self.subTest("label removed while reading the status"):
+            self.setUp()
+            self.merged_pull_request()
+            (self.tmp / "unlabel").write_text(json.dumps([self.pull | {"labels": []}]))
+            self.push(reviewed=False)
         with self.subTest("other pull request"):
             self.setUp()
             _, merged = self.merged_pull_request()
@@ -311,8 +325,13 @@ exit 1
 
     def test_push_review_fails_closed_when_github_fails(self):
         self.merged_pull_request()
-        script(self.tmp / "gh", "#!/bin/sh\nexit 1\n")
-        self.push(reviewed=False)
+        shutil.move(self.tmp / "gh", self.tmp / "gh-ok")
+        for failing in ("statuses", "pulls", ""):
+            with self.subTest(failing=failing or "all"):
+                # Print what GitHub returned, then fail, as gh does when a later page fails.
+                script(self.tmp / "gh", f'#!/bin/bash\n"$STORE/gh-ok" "$@" || exit\n[[ "$*" != *"{failing}"* ]]\n'
+                       if failing else "#!/bin/sh\nexit 1\n")
+                self.push(reviewed=False)
 
     def test_push_of_several_commits_is_not_reviewed(self):
         _, merged = self.merged_pull_request()

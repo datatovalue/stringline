@@ -82,23 +82,35 @@ jobs:
               echo "STRINGLINE_PUSH_BEFORE=$base" >> "$GITHUB_ENV"
               # A review counts only when one merged pull request accounts for the whole push.
               head=$(git rev-parse HEAD)
+              # The one merged pull request whose merge commit is HEAD, labelled; null for anything else.
+              merged_pull() {
+                local found
+                if found=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$head/pulls?per_page=100" |
+                  jq -ec --arg head "$head" --arg branch "${GITHUB_REF_NAME:?missing branch}" --arg repo "$GITHUB_REPOSITORY" '
+                    [(add // [])[] | select(.merged_at != null and .merge_commit_sha == $head and .base.ref == $branch and
+                                    .head.repo.full_name == $repo)] |
+                    if length == 1 and any(.[0].labels[]?; .name == "schema-change-reviewed")
+                    then .[0] | {number, head: .head.sha} else null end'); then
+                  echo "$found"
+                else
+                  echo null
+                fi
+              }
               pull=null
               if [[ "$(git rev-parse --verify --quiet 'HEAD^1' || true)" == "$BEFORE" ]]; then
-                pull=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/pulls" |
-                  jq -ec --arg head "$head" --arg branch "${GITHUB_REF_NAME:?missing branch}" --arg repo "$GITHUB_REPOSITORY" '
-                    [.[] | select(.merged_at != null and .merge_commit_sha == $head and .base.ref == $branch and
-                                  .head.repo.full_name == $repo)] |
-                    if length == 1 then .[0] | {number, head: .head.sha,
-                      labelled: any(.labels[]?; .name == "schema-change-reviewed")} else null end') || pull=null
+                pull=$(merged_pull)
               fi
-              if [[ "$(jq -r '.labelled // false' <<< "$pull")" == true ]]; then
+              if [[ "$pull" != null ]]; then
                 number=$(jq -r .number <<< "$pull")
                 target=$(printf '%s' "$GITHUB_REF_NAME" | shasum -a 256)
                 state=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$(jq -r .head <<< "$pull")/statuses?per_page=100" |
                   jq -er --arg context "stringline/waiver/pr-$number/${target%% *}" '
                     first(.[][] | select(.context == $context and .creator.login == "github-actions[bot]")).state // "missing"') ||
                   state=missing
-                [[ "$state" != success ]] || reviewed=1
+                # The label may have been removed while reading the status.
+                if [[ "$state" == success && "$(merged_pull)" == "$pull" ]]; then
+                  reviewed=1
+                fi
               fi
               if [[ "$reviewed" == 1 ]]; then
                 echo "Reviewed in pull request #$number" >&2
