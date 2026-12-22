@@ -33,6 +33,21 @@ def flat(field):
     return length is None or int(length) <= (1 << 63) - 1
 
 
+def aliased(fields):
+    """The columns an agent reader, which reads a column by its name, would read as another: a physicalName that is not
+    the name case aside, or a name another column also has case aside."""
+    found, seen = [], set()
+    for j, field in enumerate(fields if isinstance(fields, list) else []):
+        name = field.get("name") if isinstance(field, dict) else None
+        if not isinstance(name, str):
+            continue
+        physical = field.get("physicalName", name)
+        if not isinstance(physical, str) or physical.lower() != name.lower() or name.lower() in seen:
+            found.append(f"schema[0].properties[{j}]")
+        seen.add(name.lower())
+    return found
+
+
 # The contract custom properties that say where its table lives and how it is partitioned.
 TABLE_PROPERTIES = ("bigqueryProject", "bigqueryDataset", "partitionField", "requirePartitionFilter")
 
@@ -289,6 +304,7 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
                                    "declared": declared,
                                    "nested": [f"schema[0].properties[{j}]" for j, field in mapping_rows(fields)
                                               if not flat(field)],
+                                   "aliased": aliased(fields),
                                    "complete": not unnamed and isinstance(fields, list) and bool(fields),
                                    "servers": datasets,
                                    "columns": {name.lower(): column for name, column in

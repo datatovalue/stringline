@@ -50,8 +50,8 @@ class Fixture(unittest.TestCase):
             doc["customProperties"] += [{"property": key, "value": value} for key, value in pairs]
         self.edit(CONTRACT, change)
 
-    def column(self, name, **fields):
-        self.edit(CONTRACT, lambda doc: next(c for c in doc["schema"][0]["properties"] if c["name"] == name).update(fields))
+    def column(self, which, /, **fields):
+        self.edit(CONTRACT, lambda doc: next(c for c in doc["schema"][0]["properties"] if c["name"] == which).update(fields))
 
 
 
@@ -111,6 +111,20 @@ class Serving(Fixture):
             ("SL-SRV-001", "error", f"{refunds}:customProperties: declare bigqueryProject and bigqueryDataset, or an Ossie "
              "source identifier: without them a reader places this table in its own default dataset, which may be served"),
         ])
+
+    def test_a_served_column_is_named_as_it_lives(self):
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
+        self.serve({"maxPersonalData": "indirect", "datasets": ["acme-prod.commerce"]})
+        self.column("customer_id", name="raw_id", physicalName="customer_id")
+        self.column("order_id", name="customer_id", physicalName="customer_id_hash")
+        self.assertEqual([text.split(":", 2)[1] for _, _, text in self.findings(self.check(), {"SL-SRV-002"})],
+                         ["schema[0].properties[0]", "schema[0].properties[1]"])
+        self.setUp()
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
+        self.column("currency", name="ORDER_ID")
+        self.serve({"maxPersonalData": "indirect", "datasets": ["acme-prod.commerce"]})
+        self.assertEqual([text.split(":", 2)[1] for _, _, text in self.findings(self.check(), {"SL-SRV-002"})],
+                         ["schema[0].properties[2]"])
 
     def test_a_served_contract_declares_all_its_columns(self):
         self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
@@ -393,6 +407,13 @@ class MetricKeys(Fixture):
         self.assertEqual(self.semantic(self.check()), [
             "executable metric net_revenue shares its name or ID with another metric, case aside; a reader runs it by "
             "that name"])
+
+    def test_a_date_field_is_named_as_it_lives(self):
+        self.column("placed_at", physicalType="DATE", name="order_day", physicalName="placed_at")
+        self.metric(executable=True, date_field="order_day")
+        self.assertEqual(self.semantic(self.check()), [
+            "date_field order_day of dataset:commerce/orders has physicalName placed_at; a reader filters on the name, "
+            "so they must match"])
 
     def test_a_date_field_needs_a_source_table(self):
         self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["commerce", "orders"]))

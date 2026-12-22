@@ -11,12 +11,14 @@ from .event_schema import LABELS
 
 
 # A BigQuery dataset: project (optionally domain-scoped) and dataset.
-DATASET = re.compile(r"(?:[a-z0-9.-]+:)?[a-z][a-z0-9-]{4,28}[a-z0-9]\.[A-Za-z0-9_]{1,1024}")
+# A domain such as example.com: labels of letters, digits and inner hyphens.
+DOMAIN = r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?:"
+DATASET = re.compile(rf"(?:{DOMAIN})?[a-z][a-z0-9-]{{4,28}}[a-z0-9]\.[A-Za-z0-9_]{{1,1024}}")
 SETTINGS = Path("stringline.yaml")
 # The table names an agent reader runs a metric against: plain names, no wildcard or metadata table.
 PROJECT = re.compile(r"[A-Za-z0-9_]{1,1024}|[a-z][a-z0-9-]{4,28}[a-z0-9]")
 NAME = re.compile(r"[A-Za-z0-9_]{1,1024}")
-DOMAIN_PROJECT = re.compile(r"[a-z0-9.-]+:[a-z][a-z0-9-]{4,28}[a-z0-9]", re.IGNORECASE)
+DOMAIN_PROJECT = re.compile(rf"{DOMAIN}[a-z][a-z0-9-]{{4,28}}[a-z0-9]", re.IGNORECASE)
 
 
 def first_difference(ours, theirs, at="the document"):
@@ -164,6 +166,9 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
             reporter.report("SL-SRV-002", path, f"served from {served[0]}, but its columns are not all declared and named, "
                             "so a reader could serve one no label covers")
         # The reader's strict flat profile serves one scalar per cell, so a nested column hides fields no label covers.
+        for at in table["aliased"]:
+            reporter.report("SL-SRV-002", path, f"served from {served[0]}: an agent reader reads a column by its name, "
+                            "so name it as its physicalName and as no other column, case aside", at)
         for at in table["nested"]:
             reporter.report("SL-SRV-002", path, f"served from {served[0]}: holds no single flat scalar type, which an "
                             "agent reader serves only; publish nested data as a flat view", at)
@@ -277,6 +282,10 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                 kind = column.get("physicalType") or column.get("logicalType") if column else None
                 if column is None:
                     reporter.report("SL-SEM-003", path, f"date_field {date_field} is not a column of {id_}",
+                                    f"{where}.nonportable_extensions")
+                elif str(column.get("physicalName", column.get("name"))).lower() != date_field.lower():
+                    reporter.report("SL-SEM-003", path, f"date_field {date_field} of {id_} has physicalName "
+                                    f"{column.get('physicalName')}; a reader filters on the name, so they must match",
                                     f"{where}.nonportable_extensions")
                 elif not (isinstance(kind, str) and kind.strip().upper() == "DATE"):
                     reporter.report("SL-SEM-003", path, f"date_field {date_field} of {id_} is {kind or 'untyped'}, not DATE",

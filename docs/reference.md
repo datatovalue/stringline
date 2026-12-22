@@ -683,7 +683,9 @@ BigQuery scalar type written in full, with parameters BigQuery allows
 (`STRING`, `INT64`, `NUMERIC(10, 2)`, `DATE` and so on) in `physicalType`, or in `logicalType` when there is no
 `physicalType`, and declare no `properties`, `items` or `map`. `STRUCT`,
 `RECORD`, `ARRAY`, `JSON` and `RANGE` columns fail (`SL-SRV-002`): publish
-nested data as a flat view. A label in
+nested data as a flat view. Such a reader reads a column by its `name`, so a
+served column's `physicalName`, when it has one, must be its `name`, and no two
+columns may share a name, case aside (`SL-SRV-002`). A label in
 any other place ODCS allows custom properties, such as the contract, its
 table, a server or an enum value, must also be at or below the ceiling.
 
@@ -749,7 +751,7 @@ metric reads exactly one table, with a plain BigQuery name as its contract
 spells it (no wildcard or metadata table) and, with `serving` set, inside
 `serving.datasets`. It needs `date_field`, and no other metric may share its
 name or ID, case aside, since a reader runs it by name. `date_field` must be
-a column of each table the metric reads, typed `DATE` in `physicalType`, or
+a column of each table the metric reads, named as its `physicalName`, typed `DATE` in `physicalType`, or
 in `logicalType` when there is no `physicalType`. When the table sets
 `requirePartitionFilter: true`, `date_field` must be its `partitionField`
 (`SL-SEM-003`). The reader still checks the metric's SQL itself.
