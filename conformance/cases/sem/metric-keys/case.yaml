@@ -1,0 +1,9 @@
+description: A metric's executable key must be true or false.
+base: commerce
+files:
+  semantic/commerce.ossie.yaml:
+    from: commerce.ossie.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - {code: SL-SEM-003, path: semantic/commerce.ossie.yaml, field: "metrics[0].nonportable_extensions[0].data.executable"}

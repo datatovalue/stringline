@@ -266,6 +266,22 @@ def check_semantic(ctx: CheckContext, documents: list[Path], identifier: str) ->
                     for field, kind in (("concept", "concept"), ("owner", OWNER)):
                         reporter.link(path, f"{at}.{field}", data.get(field), kind)
 
+            # An agent reader takes each dataset's three-part identifier as where dataset:<model>/<dataset> lives, and
+            # reads the model's top-level metrics against them.
+            identifiers = []
+            for i, node in enumerate(doc.get("metrics", [])):
+                if "ai_context" in node and not isinstance(node["ai_context"], dict):
+                    ctx.reader_unreadable.append((path, f"metrics[{i}].ai_context"))
+            for i, dataset in enumerate(doc.get("datasets", [])):
+                source = dataset.get("source")
+                if not isinstance(source, dict):
+                    ctx.reader_unreadable.append((path, f"datasets[{i}].source"))
+                parts = source.get("identifier") if isinstance(source, dict) else None
+                if isinstance(parts, list) and len(parts) == 3:
+                    parts = tuple(map(str, parts))
+                    ctx.ossie_sources[f"dataset:{ns}/{dataset['name']}"].add(parts)
+                    identifiers.append(".".join(parts))
+            ctx.metric_nodes.extend((path, f"metrics[{i}]", node, identifiers) for i, node in enumerate(doc.get("metrics", [])))
             for i, dataset in enumerate(doc.get("datasets", [])):
                 # A dataset is the model's own unless its extensions name datasets of another namespace; each is checked.
                 targets = [(f"{at}.dataset", data["dataset"]) for at, data in extensions(dataset, f"datasets[{i}]")

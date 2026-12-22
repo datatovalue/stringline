@@ -273,9 +273,20 @@ class CheckContext:
     at_base_read: dict[str, str] = field(default_factory=dict)
     schema_documents: dict[Path, object] = field(default_factory=dict)
     broken: dict[Path, list] = field(default_factory=dict)
+    # Where each contract's table lives and what the serving and metric checks read from it.
+    tables: dict[str, dict] = field(default_factory=dict)
+    # The Ossie source identifier of each dataset ID, as an agent reader keys it: dataset:<model>/<dataset>.
+    ossie_sources: dict[str, set] = field(default_factory=lambda: defaultdict(set))
+    # Each top-level Ossie metric: its file, location, node and the identifiers of its model's datasets.
+    metric_nodes: list = field(default_factory=list)
+    # Ossie forms an agent reader cannot read, though Ossie allows them: (path, field).
+    reader_unreadable: list = field(default_factory=list)
+    # The text of each file load() read, so a later check sees the bytes the others checked and an export keeps.
+    texts: dict[Path, str] = field(default_factory=dict)
 
     def load(self, path, loader=EstateLoader):
-        return yaml.load(self.read(path), Loader=loader)
+        self.texts[Path(path)] = text = self.read(path)
+        return yaml.load(text, Loader=loader)
 
     def at_base(self, path):
         """A file at the merge base, read from Git once; a file Git cannot read there reads as missing."""
@@ -303,7 +314,7 @@ class Reporter:
 
     def report(self, code, file, message, path=None, severity="error", off=None):
         if self.ctx.reviewed and code in {"SL-EVO-002", "SL-EVO-007", "SL-EVO-008",
-                                        "SL-EVO-009", "SL-EVO-010", "SL-EVO-011"}:
+                                        "SL-EVO-009", "SL-EVO-010", "SL-EVO-011", "SL-EVO-014"}:
             severity, message = "note", f"{message}; accepted by schema-change-reviewed"
         elif severity == "error" and code != "SL-SYNC-002" and (self.off if off is None else off):
             severity, message = "warning", f"{message} (a warning while the sink is off, enabled: false)"
@@ -512,12 +523,14 @@ def check(estate, base, read=None, reviewed=False, any_release=False, parsed=Non
     from .checker_index import build_index
     from .checker_policies import check_policies
     from .checker_semantic import check_ontology, check_semantic
+    from .checker_serving import check_serving
     from .checker_sinks import check_sinks
 
     check_catalog(ctx, prefix, repository, layer_files, read_owners)
     documents, concepts, concept_pages = check_ontology(ctx)
     column_sources = check_contracts(ctx, contract_history)
     check_semantic(ctx, documents, identifier)
+    check_serving(ctx, settings)
     check_policies(ctx, cedar)
     majors = check_events(ctx, history, verbs, property_names, concepts)
     check_sinks(ctx, sink_history, base_links, column_sources, majors)

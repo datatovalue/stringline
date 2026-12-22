@@ -1,0 +1,14 @@
+description: With serving declared, a contract needs coordinates that say whether it is served.
+base: commerce
+files:
+  stringline.yaml: |
+    stringline: "0.2"
+    org: acme
+    external: {}
+    serving: {maxPersonalData: direct, datasets: [acme-prod.archive]}
+  contracts/commerce/refunds.odcs.yaml:
+    from: refunds.odcs.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - {code: SL-SRV-001, path: contracts/commerce/refunds.odcs.yaml, field: customProperties}
