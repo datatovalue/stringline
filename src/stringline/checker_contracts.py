@@ -9,6 +9,23 @@ from .diagnostics import SchemaLoader
 from .event_schema import LABELS, lowered, pointer, rule
 
 
+# A column whose type holds fields the contract does not declare, so no label covers them.
+UNDECLARED = "undeclared"
+
+
+def hides_fields(field):
+    """Whether field's type holds fields that field does not declare: a struct without properties, or an array of
+    structs without items that declare them."""
+    physical = field.get("physicalType")
+    physical = physical.strip().upper().replace(" ", "") if isinstance(physical, str) else ""
+    if physical.startswith(("STRUCT", "RECORD")) or field.get("logicalType") == "object":
+        return not field.get("properties")
+    if physical.startswith(("ARRAY<STRUCT", "ARRAY<RECORD")):
+        items = field.get("items")
+        return not (isinstance(items, dict) and items.get("properties"))
+    return False
+
+
 # The contract custom properties that say where its table lives and how it is partitioned.
 TABLE_PROPERTIES = ("bigqueryProject", "bigqueryDataset", "partitionField", "requirePartitionFilter")
 
@@ -101,6 +118,8 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
         own = labels[0][1] if len(labels) == 1 and labels[0][1] in LABELS else UNASSESSED
         if every is not None:
             every.append((at, own))
+            if hides_fields(field):
+                every.append((at, UNDECLARED))
         for m, child in mapping_rows(field.get("properties")):
             label(path, child, f"{at}.properties[{m}]", every)
         if isinstance(field.get("items"), dict):

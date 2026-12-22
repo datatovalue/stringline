@@ -6,6 +6,7 @@ import re
 import yaml
 
 from .checker import CheckContext, Reporter, UNASSESSED, manifest, visible
+from .checker_contracts import UNDECLARED
 from .diagnostics import SchemaLoader
 from .event_schema import LABELS
 
@@ -110,6 +111,11 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                     reporter.report("SL-SRV-001", path, "an agent reader parses this value as YAML 1.1, which reads it "
                                     "differently; quote it", differs)
 
+    if serving is not None:
+        for path, at in ctx.reader_unreadable:
+            reporter.report("SL-SRV-001", path, "an agent reader reads only the mapping form here; write it as a "
+                            "mapping", at)
+
     # Where a reader finds each table: an Ossie identifier wins, then bigqueryProject and bigqueryDataset. BigQuery
     # project IDs are lowercase, so a reader lowercases the project and keeps the dataset and table as spelled.
     located, spelled = {}, {}
@@ -156,7 +162,10 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
             reporter.report("SL-SRV-002", path, f"served from {served[0]}, but its columns are not all declared and named, "
                             "so a reader could serve one no label covers")
         for at, label in table["labels"]:
-            if label == UNASSESSED:
+            if label == UNDECLARED:
+                reporter.report("SL-SRV-002", path, f"served from {served[0]}: its type holds fields it does not "
+                                "declare, so no label covers them; declare them as properties or items", at)
+            elif label == UNASSESSED:
                 reporter.report("SL-SRV-002", path, f"served from {served[0]}: needs a personalData label at or below "
                                 f"{ceiling}", at)
             elif LABELS.index(label) > LABELS.index(ceiling):
@@ -173,6 +182,17 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
         if exact in located:
             return sorted(located[exact])
         return sorted({id_ for key, ids in located.items() if key.lower() == exact.lower() for id_ in ids})
+
+    if serving is not None:
+        # BigQuery table names are case-sensitive, but a reader refuses two tables that differ only in case.
+        folded = {}
+        for key, ids in located.items():
+            folded.setdefault(key.lower(), {}).update(dict.fromkeys(ids, key))
+        for keys in folded.values():
+            if len(set(keys.values())) > 1:
+                for id_ in sorted(keys):
+                    reporter.report("SL-SRV-001", tables[id_]["path"], f"its table {keys[id_]} differs only in case from "
+                                    f"{', '.join(sorted(set(keys.values()) - {keys[id_]}))}, which an agent reader refuses")
 
     # A reader runs an executable metric by its exact name, so no other metric may share its name or ID.
     names = [{str(node.get("name")).lower(), f"metric:{path.name.removesuffix('.ossie.yaml')}/{node.get('name')}".lower()}

@@ -279,6 +279,8 @@ class CheckContext:
     ossie_sources: dict[str, set] = field(default_factory=lambda: defaultdict(set))
     # Each top-level Ossie metric: its file, location, node and the identifiers of its model's datasets.
     metric_nodes: list = field(default_factory=list)
+    # Ossie forms an agent reader cannot read, though Ossie allows them: (path, field).
+    reader_unreadable: list = field(default_factory=list)
 
     def load(self, path, loader=EstateLoader):
         return yaml.load(self.read(path), Loader=loader)

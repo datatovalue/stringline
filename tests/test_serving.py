@@ -127,6 +127,52 @@ class Serving(Fixture):
             ("SL-SRV-002", "error", f"{CONTRACT}: served from acme-prod.commerce, but its columns are not all declared "
              "and named, so a reader could serve one no label covers")])
 
+    def test_a_served_struct_declares_its_fields(self):
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
+        self.serve({"maxPersonalData": "indirect", "datasets": ["acme-prod.commerce"]})
+        hidden = ("SL-SRV-002", "error", f"{CONTRACT}:schema[0].properties[6]: served from acme-prod.commerce: its type "
+                  "holds fields it does not declare, so no label covers them; declare them as properties or items")
+        none = [{"property": "personalData", "value": "none"}]
+        for fields, expected in (
+            ({"physicalType": "STRUCT<email STRING>"}, [hidden]),
+            ({"physicalType": "ARRAY<STRUCT<email STRING>>", "logicalType": "array"}, [hidden]),
+            ({"physicalType": "STRUCT<email STRING>", "logicalType": "object",
+              "properties": [{"name": "email", "logicalType": "string", "customProperties": none}]}, []),
+            ({"physicalType": "ARRAY<STRUCT<email STRING>>", "logicalType": "array",
+              "items": {"name": "item", "logicalType": "object", "customProperties": none,
+                        "properties": [{"name": "email", "logicalType": "string", "customProperties": none}]}}, []),
+            ({"physicalType": "ARRAY<STRING>", "logicalType": "array"}, []),
+        ):
+            with self.subTest(fields=fields):
+                self.setUp()
+                self.column("status", customProperties=none, **fields)
+                self.serve({"maxPersonalData": "indirect", "datasets": ["acme-prod.commerce"]})
+                self.assertEqual(self.findings(self.check(), {"SL-SRV-002"}), expected)
+
+    def test_a_reader_refuses_tables_that_differ_only_in_case(self):
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
+        doc = yaml.safe_load((self.estate / CONTRACT).read_text())
+        doc.update(name="refunds", id="dataset:commerce/refunds")
+        doc["schema"][0].update(name="refunds", physicalName="Orders")
+        doc.pop("servers")
+        doc["customProperties"].append({"property": "bigqueryProject", "value": "acme-prod"})
+        doc["customProperties"].append({"property": "bigqueryDataset", "value": "commerce"})
+        (self.estate / CONTRACT.with_name("refunds.odcs.yaml")).write_text(yaml.safe_dump(doc, sort_keys=False))
+        self.assertEqual(self.findings(self.check(), {"SL-SRV-001"}), [])
+        self.serve({"maxPersonalData": "direct", "datasets": ["acme-prod.commerce"]})
+        self.assertEqual([text.split(":", 1)[0] for _, _, text in self.findings(self.check(), {"SL-SRV-001"})],
+                         [str(CONTRACT), str(CONTRACT.with_name("refunds.odcs.yaml"))])
+
+    def test_a_reader_reads_only_mapping_forms(self):
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
+        self.properties(("bigqueryProject", "acme-prod"), ("bigqueryDataset", "commerce"))
+        self.edit(MODEL, lambda doc: (doc["datasets"][0].update(source="acme-prod.commerce.orders"),
+                                      doc["metrics"][0].update(ai_context="Show EUR for revenue")))
+        self.assertEqual(self.findings(self.check(), {"SL-SRV-001"}), [])
+        self.serve({"maxPersonalData": "direct", "datasets": ["acme-prod.commerce"]})
+        self.assertEqual([text.split(":", 2)[1] for _, _, text in self.findings(self.check(), {"SL-SRV-001"})],
+                         ["metrics[0].ai_context", "datasets[0].source"])
+
     def test_a_reader_matches_projects_case_aside(self):
         self.column("customer_id", customProperties=[{"property": "personalData", "value": "direct"}])
         self.column("status", customProperties=[{"property": "personalData", "value": "none"}])

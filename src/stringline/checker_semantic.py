@@ -269,8 +269,13 @@ def check_semantic(ctx: CheckContext, documents: list[Path], identifier: str) ->
             # An agent reader takes each dataset's three-part identifier as where dataset:<model>/<dataset> lives, and
             # reads the model's top-level metrics against them.
             identifiers = []
-            for dataset in doc.get("datasets", []):
+            for i, node in enumerate(doc.get("metrics", [])):
+                if "ai_context" in node and not isinstance(node["ai_context"], dict):
+                    ctx.reader_unreadable.append((path, f"metrics[{i}].ai_context"))
+            for i, dataset in enumerate(doc.get("datasets", [])):
                 source = dataset.get("source")
+                if not isinstance(source, dict):
+                    ctx.reader_unreadable.append((path, f"datasets[{i}].source"))
                 parts = source.get("identifier") if isinstance(source, dict) else None
                 if isinstance(parts, list) and len(parts) == 3:
                     parts = tuple(map(str, parts))

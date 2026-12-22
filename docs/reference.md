@@ -675,7 +675,9 @@ column may carry. Every column of a contract whose table lives in a served
 dataset, nested properties, array items and map keys and values included,
 needs an explicit label at or below `maxPersonalData` (`SL-SRV-002`). A column
 without a label fails, even under `maxPersonalData: direct`, and so does a
-served contract that does not declare and name all its columns. A label in
+served contract that does not declare and name all its columns, or a
+`STRUCT`, `RECORD` or array-of-struct column that does not declare the fields
+inside it as `properties` or `items`. A label in
 any other place ODCS allows custom properties, such as the contract, its
 table, a server or an enum value, must also be at or below the ceiling.
 
@@ -694,7 +696,10 @@ deeper or in hidden folders, so with `serving` set any `*.odcs.yaml` under
 fails too (`SL-SRV-001`). Readers such as Refdesk parse YAML 1.1, where an
 unquoted `no` is false and `010` is eight, so with `serving` set a contract
 or model value that YAML 1.1 reads differently from YAML 1.2, or cannot read
-at all, must be quoted (`SL-SRV-001`).
+at all, must be quoted (`SL-SRV-001`). Under `serving`, also write an Ossie
+dataset `source` and a metric `ai_context` as mappings, the only form such a
+reader reads, and do not give two tables names that differ only in case,
+which such a reader refuses (`SL-SRV-001`).
 
 Removing a dataset from `serving.datasets`, removing `serving`, or raising
 `maxPersonalData` since the merge base needs `schema-change-reviewed`
