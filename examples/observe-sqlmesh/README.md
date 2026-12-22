@@ -89,7 +89,9 @@ it.
   `ARRAY_AGG(o ORDER BY ...)[OFFSET(0)]`, `UNNEST([o])`), a named window
   (`OVER w` with `WINDOW w AS (...)`) and a set operation `BY NAME`, which
   lineage follows by position. Lineage stops at an `UNNEST` or `PIVOT` and
-  follows only the columns in it, so the script reads those too.
+  follows only the columns in it, so the script reads those too. It reads a
+  `PIVOT` whole: one aggregate it cannot trace makes every column of that
+  `PIVOT` unresolved.
 - An `UNNEST` of a query (`UNNEST(ARRAY(SELECT ...))`), whose tables lineage
   can mistake for a CTE of the same name around it. Move the query into a CTE
   and join it.
