@@ -324,7 +324,8 @@ observe-sqlmesh:
 	cd "$$checkout" && uv run --locked python "$$estate/scripts/observe_sqlmesh.py" --estate "$$estate" --check .
 ```
 
-To move the pin, raise `SQLMESH_SHA`, run the script without `--check` against
-the new commit and commit what it writes. The example's
+To move the pin, raise `SQLMESH_SHA`, run the script against the new commit
+with `--domain <namespace>` in place of `--check`, and commit what it writes;
+new contracts go in `contracts/<namespace>/`. The example's
 [README](../examples/observe-sqlmesh/README.md) covers what is unresolved by
 design, waivers and limits.

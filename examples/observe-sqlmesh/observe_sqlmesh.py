@@ -236,7 +236,7 @@ def new_contract(entry, domain, owner):
     project, dataset, table = entry["view"].rsplit(".", 2)
     lines = [f"# Created by observe_sqlmesh.py from {entry['view']}. Review it, then label each column's personalData.",
              "apiVersion: v3.2.0", "kind: DataContract", f"id: {scalar(f'dataset:{domain}/{table}')}",
-             f"domain: {domain}", f"name: {table}", "version: 0.1.0", "status: draft"]
+             f"domain: {scalar(domain)}", f"name: {scalar(table)}", "version: 0.1.0", "status: draft"]
     if entry["description"]:
         lines += ["description:", f"  purpose: {scalar(entry['description'])}"]
     lines += ["customProperties:", f"  - {{property: owner, value: {scalar(f'group:default/{owner}')}}}",
@@ -244,7 +244,7 @@ def new_contract(entry, domain, owner):
               f"  - {{property: bigqueryDataset, value: {scalar(dataset)}}}"]
     if entry["partition"]:
         lines += partition_lines(entry["partition"])
-    lines += ["schema:", f"  - name: {table}", f"    physicalName: {table}", "    physicalType: view",
+    lines += ["schema:", f"  - name: {scalar(table)}", f"    physicalName: {scalar(table)}", "    physicalType: view",
               "    properties:", *map(column_line, entry["columns"])]
     return "\n".join(lines) + "\n"
 
@@ -339,14 +339,17 @@ def unsupported(model):
 
 def opaque(expression, name):
     """(finding, fix) pairs for what lineage cannot follow in an expression into the columns it reads: a whole row, a
-    named window, a function sqlglot does not know as a built-in (a routine in a dataset is one), and a function of
-    no argument, such as SESSION_USER()."""
+    named window, an UNNEST of a query, whose tables lineage can mistake for those around it, a function sqlglot does
+    not know as a built-in (a routine in a dataset is one), and a function of no argument, such as SESSION_USER()."""
     found = set()
     for part in expression.walk():
         if isinstance(part, exp.TableColumn):
             found.add((f"reads the whole row {part.sql(dialect=DIALECT)} in {name}", "select its columns by name"))
         elif isinstance(part, exp.Window) and part.args.get("alias"):
             found.add((f"uses the named window {part.args['alias'].name} in {name}", "write the window inline"))
+        elif isinstance(part, exp.Unnest) and part.find(exp.Query):
+            found.add((f"reads an UNNEST of a query in {name}, which lineage cannot follow reliably",
+                       "move that query into a CTE and join it"))
         elif isinstance(part, exp.Anonymous):
             call = part.parent if isinstance(part.parent, exp.Dot) and part.arg_key == "expression" else part
             found.add((f"calls {call.sql(dialect=DIALECT)[:120]} in {name}, a function lineage cannot see into",
@@ -378,9 +381,9 @@ def trace(context, model, column, memo):
         unresolved.add((f"comes from {name}.{column}, which SQLMesh fills in itself", None))
     else:
         for node in lineage(exp.column(column, quoted=True), model, trim_selects=False).walk():
-            # Lineage stops at an UNNEST and follows only the columns in it, so read the UNNEST as well.
-            hidden = opaque(node.expression, name) | (
-                opaque(node.source, name) if isinstance(node.source, exp.UDTF) else set())
+            # Lineage stops at an UNNEST or PIVOT and follows only the columns in it, so read those as well.
+            hidden = opaque(node.expression, name).union(*(opaque(part, name) for part in (
+                [node.source] if isinstance(node.source, exp.UDTF) else node.source.find_all(exp.Pivot))))
             unresolved |= hidden
             if node.downstream or hidden:
                 continue

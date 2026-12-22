@@ -28,7 +28,8 @@ matches case aside; the dataset and table match as spelled. ODCS `servers`
 make a table served but place nothing, and a contract with `bigqueryDataset`
 but no `bigqueryProject` places nothing either, since a reader would look for
 it in its own default project. When a contract misses a view only by case or
-by its project, the failure says which contract and what to change.
+because it names no project, the failure says which contract and what to
+change.
 
 - **Snapshot.** It writes `observed/sqlmesh.json`: each model's view as
   `project.dataset.table`, its column names, types and descriptions, its grain
@@ -87,8 +88,11 @@ it.
 - A whole-row reference (`TO_JSON_STRING(o)`, `ANY_VALUE(o).email`,
   `ARRAY_AGG(o ORDER BY ...)[OFFSET(0)]`, `UNNEST([o])`), a named window
   (`OVER w` with `WINDOW w AS (...)`) and a set operation `BY NAME`, which
-  lineage follows by position. Lineage stops at an `UNNEST` and follows only
-  the columns in it, so the script reads the `UNNEST` too.
+  lineage follows by position. Lineage stops at an `UNNEST` or `PIVOT` and
+  follows only the columns in it, so the script reads those too.
+- An `UNNEST` of a query (`UNNEST(ARRAY(SELECT ...))`), whose tables lineage
+  can mistake for a CTE of the same name around it. Move the query into a CTE
+  and join it.
 - A `*` that SQLMesh could not expand because it does not know the source's
   columns. Lineage counts it as one column, so a `UNION` can pair the wrong
   columns. Declare the source's columns in `external_models.yaml`.
@@ -160,9 +164,11 @@ observe-sqlmesh:
 ```
 
 To move the pin, raise `SQLMESH_SHA` in an estate pull request, run the script
-without `--check` against the new commit, and commit `observed/sqlmesh.json`
-and any created contracts. The diff shows what changed in SQLMesh; label new
-columns before merging.
+against the new commit with `--domain commerce` in place of `--check`, and
+commit `observed/sqlmesh.json` and any created contracts. `--domain` is the
+`contracts/` folder new contracts go in; without it the script creates none and
+fails for each model that needs one. The diff shows what changed in SQLMesh;
+label new columns before merging.
 
 ## This example
 
@@ -194,7 +200,11 @@ uv run --isolated --no-project --python 3.12 --with-requirements ../requirements
 - The runtime check sees a macro only where its renders for 1970, 2000
   and 2100, for a run of one day or 31, for a table that exists or not, or
   for its runtime stage, differ. One that switches only inside a window those
-  runs miss, such as during 2026 alone, passes.
+  runs miss, such as during 2026 alone, passes, and so does one that asks
+  SQLMesh whether it runs in production (`deployability_index`).
+- The script reads the models, not what else writes their tables: a
+  project's `before_all` and `after_all` statements, a scheduled query or a
+  job outside SQLMesh.
 - Lineage describes the current query, not the rows earlier versions of a
   model wrote. A forward-only model (`INCREMENTAL_UNMANAGED` by default, or any
   model with `forward_only true`) keeps those rows when its query changes, and

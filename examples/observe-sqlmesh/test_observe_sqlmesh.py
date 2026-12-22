@@ -298,6 +298,28 @@ class ObserveSQLMesh(unittest.TestCase):
         self.assertFails(self.observe("--check"), f"{CUSTOMERS}: served column customer_key reads SESSION_USER() in "
                          "acme-prod.agent_serving.customer_orders, which lineage cannot trace to a table column" + REWRITE)
 
+    def test_unnest_of_a_query_is_unresolved(self):
+        # Lineage resolves the inner commerce.orders to the CTE named orders, so it sees order_date instead of the email.
+        self.serve("  CONCAT(CAST(orders.order_date AS STRING), ':', email) AS customer_key,\n  1 AS orders\n"
+                   "FROM (SELECT DISTINCT order_date FROM commerce.orders) AS orders\n"
+                   "CROSS JOIN UNNEST(ARRAY(SELECT DISTINCT customer_email FROM commerce.orders)) AS email")
+        self.assertFails(self.observe("--check"), f"{CUSTOMERS}: served column customer_key reads an UNNEST of a query in "
+                         "acme-prod.agent_serving.customer_orders, which lineage cannot follow reliably; move that query "
+                         "into a CTE and join it" + NEXT.replace(";", ","))
+
+    def test_pivot_is_read_for_what_it_hides(self):
+        # Lineage follows only the columns in the PIVOT, so from the whole row o it sees order_date alone.
+        self.serve("  paid.customer_email AS customer_key,\n  1 AS orders\nFROM p")
+        self.edit("sqlmesh/models/customer_orders.sql", "SELECT\n  paid", "WITH o AS (SELECT * FROM commerce.orders), p AS (\n"
+                  "  SELECT * FROM o PIVOT(ANY_VALUE(o HAVING MAX order_date) FOR status IN ('paid'))\n)\nSELECT\n  paid")
+        self.assertFails(self.observe("--check"), f"{CUSTOMERS}: served column customer_key reads the whole row `o` in "
+                         "acme-prod.agent_serving.customer_orders; select its columns by name" + NEXT.replace(";", ","))
+
+    def test_pivot_of_safe_columns_passes(self):
+        self.serve("  CAST(paid AS STRING) AS customer_key,\n  1 AS orders\nFROM (SELECT status, order_date FROM "
+                   "commerce.orders)\nPIVOT(MAX(order_date) FOR status IN ('paid'))")
+        self.assertPasses(self.observe("--check"))
+
     def test_unexpanded_star_is_unresolved(self):
         # raw.pairs (id, customer_email) is unknown to SQLMesh, so lineage counts p.* as one column and pairs k with
         # 'old', where BigQuery puts customer_email.
