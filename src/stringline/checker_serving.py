@@ -5,7 +5,7 @@ import re
 
 import yaml
 
-from .checker import CheckContext, Reporter, UNASSESSED, manifest, visible
+from .checker import CheckContext, Reporter, UNASSESSED, manifest
 from .diagnostics import SchemaLoader
 from .event_schema import LABELS
 
@@ -86,29 +86,35 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                                 "schema-change-reviewed", "serving.maxPersonalData")
 
     if serving is not None:
-        # An agent reader loads every contract and model below these folders, hidden or nested; Stringline checks one
-        # file layout, so a file outside it could serve columns no check has seen.
+        # An agent reader loads every contract and model below these folders, hidden or nested, but not through a
+        # linked folder. The checks read the files in ctx.texts, so each side must hold exactly the other's files.
         for layer, pattern, layout in (("contracts", "*.odcs.yaml", "contracts/*/*.odcs.yaml"),
                                        ("semantic", "*.ossie.yaml", "semantic/*.ossie.yaml")):
-            checked = set(visible(ctx.root, layout))
+            checked = {path for path in ctx.texts if path.match(layout)}
             folder = ctx.root / layer
-            for found in sorted(folder.rglob(pattern)) if folder.is_dir() else ():
-                if found.is_file() and found.relative_to(ctx.root) not in checked:
-                    reporter.report("SL-SRV-001", found.relative_to(ctx.root), f"an agent reader loads this file, but "
-                                    f"Stringline checks only {layout}; move it there or out of {layer}/")
+            loaded = {found.relative_to(ctx.root) for found in folder.rglob(pattern) if found.is_file()} \
+                if folder.is_dir() and not folder.is_symlink() else set()
+            for path in sorted(loaded - checked):
+                reporter.report("SL-SRV-001", path, f"an agent reader loads this file, but Stringline checks only "
+                                f"{layout}; move it there or out of {layer}/")
+            for path in sorted(checked - loaded):
+                reporter.report("SL-SRV-001", path, "an agent reader skips this file, as it reads no linked folder; "
+                                "move the file into the estate")
             # A reader parses YAML 1.1, where an unquoted no is false and 010 is eight.
-            for path in checked:
+            for path in sorted(checked):
+                text = ctx.texts[path]
                 try:
-                    text = ctx.texts[path] if path in ctx.texts else ctx.read(path)
                     ours = yaml.load(text, Loader=SchemaLoader)
-                except (OSError, yaml.YAMLError, ValueError):
+                except (yaml.YAMLError, ValueError, RecursionError):
                     continue
                 try:
                     differs = first_difference(ours, yaml.safe_load(text))
                 except RecursionError:
                     differs = "the document"
                 except (yaml.YAMLError, ValueError) as error:
-                    reporter.report("SL-SRV-001", path, f"an agent reader cannot parse this file as YAML 1.1 ({error}); "
+                    mark = getattr(error, "problem_mark", None)
+                    where = f" at line {mark.line + 1}" if mark else ""
+                    reporter.report("SL-SRV-001", path, f"an agent reader cannot parse this file as YAML 1.1{where}; "
                                     "quote the value")
                     continue
                 if differs:
@@ -159,7 +165,10 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
         if not served:
             continue
         for at, label in table["declared"]:
-            if label not in LABELS or LABELS.index(label) > LABELS.index(ceiling):
+            if label not in LABELS:
+                reporter.report("SL-SRV-002", path, f"served from {served[0]}: personalData must be none, indirect or "
+                                "direct", at)
+            elif LABELS.index(label) > LABELS.index(ceiling):
                 reporter.report("SL-SRV-002", path, f"served from {served[0]}: personalData {label} is above the serving "
                                 f"ceiling {ceiling}", at)
         if not table["complete"]:
@@ -185,7 +194,7 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
         lowercased, then the same name case aside."""
         # A domain-scoped project such as example.com:acme-prod holds dots of its own.
         parts = name.strip().strip("`").rsplit(".", 2)
-        if len(parts) != 3 or not all(parts) or ("." in parts[0] and not DOMAIN_PROJECT.fullmatch(parts[0])):
+        if len(parts) != 3 or not all(parts) or (("." in parts[0] or ":" in parts[0]) and not DOMAIN_PROJECT.fullmatch(parts[0])):
             return []
         exact = ".".join((parts[0].lower(), *parts[1:]))
         if exact in located:

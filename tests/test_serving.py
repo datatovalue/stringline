@@ -237,6 +237,16 @@ class Serving(Fixture):
         self.assertEqual(sorted(text.split(":", 1)[0] for _, _, text in self.findings(self.check(), {"SL-SRV-001"})),
                          sorted(map(str, stray)))
 
+    def test_a_reader_skips_linked_folders(self):
+        shared = self.estate / "shared"
+        shutil.move(self.estate / "contracts/commerce", shared)
+        (self.estate / "contracts/commerce").symlink_to(shared)
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
+        self.serve({"maxPersonalData": "direct", "datasets": ["acme-prod.commerce"]})
+        found = [text for _, _, text in self.findings(self.check(), {"SL-SRV-001", "SL-READ-004"})]
+        self.assertIn(f"{CONTRACT}: an agent reader skips this file, as it reads no linked folder; move the file into "
+                      "the estate", found)
+
     def test_a_contract_without_coordinates_is_still_checked_when_a_server_serves_it(self):
         self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["commerce", "orders"]))
         self.serve({"maxPersonalData": "direct", "datasets": ["acme-prod.commerce"]})

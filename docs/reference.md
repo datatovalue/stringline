@@ -701,7 +701,8 @@ table out of the check. A reader also loads contracts and models nested
 deeper or in hidden folders, so with `serving` set any `*.odcs.yaml` under
 `contracts/` other than `contracts/<namespace>/<name>.odcs.yaml`, and any
 `*.ossie.yaml` under `semantic/` other than `semantic/<namespace>.ossie.yaml`,
-fails too (`SL-SRV-001`). Readers such as Refdesk parse YAML 1.1, where an
+fails too (`SL-SRV-001`). Such a reader skips linked folders, so a contract or
+model Stringline reads through one fails as well. Readers such as Refdesk parse YAML 1.1, where an
 unquoted `no` is false and `010` is eight, so with `serving` set a contract
 or model value that YAML 1.1 reads differently from YAML 1.2, or cannot read
 at all, must be quoted (`SL-SRV-001`). Under `serving`, also write an Ossie
