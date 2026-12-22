@@ -157,7 +157,9 @@ the target branch. A change falls into one of three groups:
 Adding the label records who reviewed the current commit. After you push a
 new commit, remove the label and add it again to record a fresh review.
 Changing the target branch also requires a fresh review.
-Pull requests from forks run without a waiver.
+Pull requests from forks run without a waiver. The check on `main` after the
+merge accepts the change only if that one reviewed pull request accounts for
+the whole push.
 
 A breaking change gets a new major: add `order.placed.v2.schema.yaml` and
 keep `v1`. Both majors share one ID.

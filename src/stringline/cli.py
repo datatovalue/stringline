@@ -85,7 +85,7 @@ def merge_base(root, ref, *, note_clean=True):
     except subprocess.CalledProcessError as error:
         raise Invalid(f"cannot find the merge base of HEAD and {ref}: {git_failure(error)}", code="SL-GIT-003") from None
     if not listed:
-        return base, [Diagnostic("SL-GIT-002", f"{ref} has no {prefix}stringline.yaml; breaking-change checks compare nothing",
+        return base, [Diagnostic("SL-GIT-002", f"{ref} has no {prefix}stringline.yaml; breaking-change checks may compare nothing",
                                  severity="note")]
     if note_clean and base == git("rev-parse", "HEAD", root=root).strip():
         # Git can warn about an unreadable directory while reporting a successful, empty status.
@@ -563,7 +563,12 @@ def run(argv):
         hint = ""
         if not args.full and (visible(root, "semantic/*.ontology.yaml") or visible(root, "semantic/*.mapping.yaml")):
             hint = "; stringline check --full checks Ossie's rules"
-        print(f"check: {len(index)} definitions; typed references, event compatibility, sink fixtures and CODEOWNERS passed{hint}")
+        # Say so when there may be nothing to compare with, so that never reads as a passed comparison.
+        unconfirmed = [d for d in notes if d.code in {"SL-GIT-001", "SL-GIT-002", "SL-GIT-004"}]
+        passed = ("typed references, sink fixtures and CODEOWNERS passed; event compatibility not confirmed: "
+                  f"{unconfirmed[0].message} ({unconfirmed[0].code})" if unconfirmed
+                  else "typed references, event compatibility, sink fixtures and CODEOWNERS passed")
+        print(f"check: {len(index)} definitions; {passed}{hint}")
     if steps and not args.json:
         print("\n".join(steps))
     return int(any(d.severity == "error" for d in diagnostics))
