@@ -4,9 +4,9 @@
 
 - **Serving ceiling.** `serving` in `stringline.yaml` names the BigQuery
   datasets an agent reader serves from and `maxPersonalData`. Every column of
-  a served contract, nested properties, array items and maps included, needs
-  an explicit `personalData` label at or below it, and a served contract must
-  declare all its columns (`SL-SRV-002`). A table counts as served by its Ossie
+  a served contract needs an explicit `personalData` label at or below it, a
+  served contract must declare all its columns, and each must be one flat
+  scalar, as Refdesk's strict flat profile serves (`SL-SRV-002`). A table counts as served by its Ossie
   identifier, its `bigqueryProject`/`bigqueryDataset` custom properties or a
   BigQuery server, projects case aside. With `serving` set, a contract without
   an Ossie identifier or `bigqueryDataset` fails, and so does a contract or

@@ -6,7 +6,6 @@ import re
 import yaml
 
 from .checker import CheckContext, Reporter, UNASSESSED, manifest, visible
-from .checker_contracts import UNDECLARED
 from .diagnostics import SchemaLoader
 from .event_schema import LABELS
 
@@ -103,6 +102,8 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                     continue
                 try:
                     differs = first_difference(ours, yaml.safe_load(text))
+                except RecursionError:
+                    differs = "the document"
                 except (yaml.YAMLError, ValueError) as error:
                     reporter.report("SL-SRV-001", path, f"an agent reader cannot parse this file as YAML 1.1 ({error}); "
                                     "quote the value")
@@ -161,11 +162,12 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
         if not table["complete"]:
             reporter.report("SL-SRV-002", path, f"served from {served[0]}, but its columns are not all declared and named, "
                             "so a reader could serve one no label covers")
+        # The reader's strict flat profile serves one scalar per cell, so a nested column hides fields no label covers.
+        for at in table["nested"]:
+            reporter.report("SL-SRV-002", path, f"served from {served[0]}: holds no single flat scalar type, which an "
+                            "agent reader serves only; publish nested data as a flat view", at)
         for at, label in table["labels"]:
-            if label == UNDECLARED:
-                reporter.report("SL-SRV-002", path, f"served from {served[0]}: its type holds fields it does not "
-                                "declare, so no label covers them; declare them as properties or items", at)
-            elif label == UNASSESSED:
+            if label == UNASSESSED:
                 reporter.report("SL-SRV-002", path, f"served from {served[0]}: needs a personalData label at or below "
                                 f"{ceiling}", at)
             elif LABELS.index(label) > LABELS.index(ceiling):
@@ -177,7 +179,7 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
         lowercased, then the same name case aside."""
         # A domain-scoped project such as example.com:acme-prod holds dots of its own.
         parts = name.strip().strip("`").rsplit(".", 2)
-        if len(parts) != 3 or not all(parts):
+        if len(parts) != 3 or not all(parts) or ("." in parts[0] and ":" not in parts[0]):
             return []
         exact = ".".join((parts[0].lower(), *parts[1:]))
         if exact in located:
@@ -189,11 +191,16 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
         folded = {}
         for key, ids in located.items():
             folded.setdefault(key.lower(), {}).update(dict.fromkeys(ids, key))
-        # A table placed by dataset alone lives in the reader's default project, the same for each.
+        # A table placed by dataset alone lives in the reader's default project, which may be any project here.
         for id_, table in tables.items():
             if table["dataset"] and not table["project"] and id_ not in spelled and isinstance(table["table"], str):
                 key = f"{table['dataset']}.{table['table']}"
-                folded.setdefault(f"(default project).{key.lower()}", {})[id_] = key
+                group = folded.setdefault(f"(default project).{key.lower()}", {})
+                group[id_] = key
+                for other, ids in located.items():
+                    tail = ".".join(other.rsplit(".", 2)[1:])
+                    if tail != key and tail.lower() == key.lower():
+                        group.update(dict.fromkeys(ids, other))
         for keys in folded.values():
             if len(set(keys.values())) > 1:
                 for id_ in sorted(keys):

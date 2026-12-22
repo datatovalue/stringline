@@ -672,14 +672,18 @@ that logical name removes a base column from this fallback.
 `serving` in `stringline.yaml` names the BigQuery datasets an agent reader
 such as Refdesk serves from, and the highest `personalData` label a served
 column may carry. Every column of a contract whose table lives in a served
-dataset, nested properties, array items and map keys and values included,
-needs an explicit label at or below `maxPersonalData` (`SL-SRV-002`). A column
+dataset needs an explicit label at or below `maxPersonalData`
+(`SL-SRV-002`). A column
 without a label fails, even under `maxPersonalData: direct`, and so does a
-served contract that does not declare and name all its columns, or a
-`STRUCT`, `RECORD` or array-of-struct column that does not declare every
-field its `physicalType` names, as `properties`, as `items` for a repeated
-record, or as a map's `key` and `value`. A `physicalType` Stringline cannot
-read fails too. A label in
+served contract that does not declare and name all its columns.
+
+`serving` assumes the reader serves only flat scalar columns, as Refdesk's
+`bigquery.strict_flat_schema` profile does. Every served column must hold one
+BigQuery scalar type written in full (`STRING`, `INT64`, `NUMERIC(10, 2)`,
+`DATE` and so on) in `physicalType`, or in `logicalType` when there is no
+`physicalType`, and declare no `properties`, `items` or `map`. `STRUCT`,
+`RECORD`, `ARRAY`, `JSON` and `RANGE` columns fail (`SL-SRV-002`): publish
+nested data as a flat view. A label in
 any other place ODCS allows custom properties, such as the contract, its
 table, a server or an enum value, must also be at or below the ceiling.
 
