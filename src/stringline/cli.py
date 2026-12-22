@@ -563,7 +563,12 @@ def run(argv):
         hint = ""
         if not args.full and (visible(root, "semantic/*.ontology.yaml") or visible(root, "semantic/*.mapping.yaml")):
             hint = "; stringline check --full checks Ossie's rules"
-        print(f"check: {len(index)} definitions; typed references, event compatibility, sink fixtures and CODEOWNERS passed{hint}")
+        # Say so when there was nothing to compare against, so a clean base never reads as a passed comparison.
+        uncompared = [d for d in notes if d.code in {"SL-GIT-001", "SL-GIT-002", "SL-GIT-004"}]
+        passed = ("typed references, sink fixtures and CODEOWNERS passed; breaking changes not compared: "
+                  f"{uncompared[0].message} ({uncompared[0].code})" if uncompared
+                  else "typed references, event compatibility, sink fixtures and CODEOWNERS passed")
+        print(f"check: {len(index)} definitions; {passed}{hint}")
     if steps and not args.json:
         print("\n".join(steps))
     return int(any(d.severity == "error" for d in diagnostics))

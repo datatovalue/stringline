@@ -567,11 +567,21 @@ the target branch in the generated pull request workflow. A file that is outside
 [JSON Schema subset](#json-schema-subset) at the merge base is not compared,
 and `check` prints a note.
 
-On a push to `main`, CI uses the commit that the push replaced, even after
-a force push. If there is no previous commit or the checkout lacks it, CI
-uses `HEAD`. With a clean estate this prints `SL-GIT-004`. The push check
-reports review-class changes as accepted notes and still fails on breaking
-changes.
+On a push to `main`, CI compares with the commit that the push replaced,
+even after a force push. If the checkout lacks that commit, the check fails:
+it cannot compare. A push that creates the branch has nothing to compare, so
+CI uses `HEAD` and a clean estate prints `SL-GIT-004`. When there is nothing
+to compare, the text summary says breaking changes were not compared instead
+of listing event compatibility as passed.
+
+A push counts as reviewed only when one merged pull request accounts for all
+of it: the new commit's first parent is the replaced commit, GitHub lists
+exactly one merged same-repository pull request into `main` with that commit
+as its merge commit, the pull request still has the `schema-change-reviewed`
+label, and its head carries the review status. Squash merges, merge commits
+and single-commit rebases qualify. A direct push, a rebase of several commits
+or a failed GitHub lookup does not, so changes that need review fail and
+breaking changes fail as always.
 
 **Fails:**
 

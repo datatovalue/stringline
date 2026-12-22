@@ -31,18 +31,22 @@ class WaiverWorkflow(unittest.TestCase):
         self.env = dict(PATH=f"{self.tmp}:{os.environ['PATH']}", GITHUB_EVENT_NAME="pull_request",
                         GITHUB_ENV=str(self.exports), GITHUB_REPOSITORY="acme/estate", HEAD_REPO="acme/estate",
                         HAS_LABEL="true", PR_BASE=self.base, PR_BASE_REF="main", PR_HEAD=self.base, PR_NUMBER="17",
-                        REVIEWER="reviewer", WAIVER_RESULT="skipped", STORE=str(self.tmp))
+                        REVIEWER="reviewer", WAIVER_RESULT="skipped", STORE=str(self.tmp), GITHUB_REF_NAME="main")
         self.current_pr(self.base, ["schema-change-reviewed"])
         script(self.tmp / "sleep", "#!/bin/sh\nexit 0\n")
         script(self.tmp / "gh", """#!/bin/bash
 set -eu
+statuses='^api --paginate --slurp repos/acme/estate/commits/([0-9a-f]{40})/statuses[?]per_page=100$'
+pulls='^api repos/acme/estate/commits/([0-9a-f]{40})/pulls$'
 if [[ "$*" == "api --method POST repos/acme/estate/statuses/$PR_HEAD -f state=success -f context="*" -f description=schema-change-reviewed added by reviewer --silent" ]]; then
   jq -n --arg context "${8#context=}" '[[{context:$context, state:"success", creator:{login:"github-actions[bot]"}}]]' > "$STORE/status.tmp"
   mv "$STORE/status.tmp" "$STORE/$PR_HEAD"
 elif [[ "$*" == "api repos/acme/estate/pulls/$PR_NUMBER" ]]; then
   cat "$STORE/pull"
-elif [[ "$*" == "api --paginate --slurp repos/acme/estate/commits/$PR_HEAD/statuses?per_page=100" ]]; then
-  if [[ -f "$STORE/$PR_HEAD" ]]; then cat "$STORE/$PR_HEAD"; else echo '[[]]'; fi
+elif [[ "$*" =~ $statuses ]]; then
+  if [[ -f "$STORE/${BASH_REMATCH[1]}" ]]; then cat "$STORE/${BASH_REMATCH[1]}"; else echo '[[]]'; fi
+elif [[ "$*" =~ $pulls ]]; then
+  if [[ -f "$STORE/pulls-${BASH_REMATCH[1]}" ]]; then cat "$STORE/pulls-${BASH_REMATCH[1]}"; else echo '[]'; fi
 else
   exit 1
 fi
@@ -200,14 +204,122 @@ exit 1
         return subprocess.run([sys.executable, "-m", "stringline.cli", "check", *args, "--json", "--base", exports["BASE_REF"]],
                               cwd=self.repo, env=os.environ | exports, capture_output=True, text=True)
 
-    def test_push_fallback_reports_clean_head(self):
-        for before in ("0" * 40, "", "a" * 40, git(self.repo, "rev-parse", "HEAD^{tree}")):
-            result, exports = self.select(GITHUB_EVENT_NAME="push", BEFORE=before)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(exports, {"BASE_REF": "HEAD", "SCHEMA_CHANGE_REVIEWED": "1"})
-            checked = self.check_cli(exports)
-            self.assertEqual(checked.returncode, 0, checked.stderr)
-            self.assertIn("SL-GIT-004", checked.stdout)
+    def test_push_without_a_comparable_base(self):
+        result, exports = self.select(GITHUB_EVENT_NAME="push", BEFORE="0" * 40)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exports, {"BASE_REF": "HEAD", "SCHEMA_CHANGE_REVIEWED": "0"})
+        self.assertIn("nothing to compare", result.stderr)
+        checked = self.check_cli(exports)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        self.assertIn("SL-GIT-004", checked.stdout)
+        human = subprocess.run([sys.executable, "-m", "stringline.cli", "check", "--base", "HEAD"], cwd=self.repo,
+                               env=os.environ, capture_output=True, text=True)
+        self.assertEqual(human.returncode, 0, human.stderr)
+        self.assertIn("breaking changes not compared: base is HEAD", human.stdout)
+        self.assertNotIn("event compatibility", human.stdout)
+        for before in ("", "a" * 40, git(self.repo, "rev-parse", "HEAD^{tree}")):
+            with self.subTest(before=before):
+                result, exports = self.select(GITHUB_EVENT_NAME="push", BEFORE=before)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Cannot compare", result.stderr)
+                self.assertEqual(exports, {})
+
+    def lower_label(self):
+        event = self.repo / "events/commerce/order.placed.v1.schema.yaml"
+        event.write_text(event.read_text().replace("x-personal-data: indirect", "x-personal-data: none", 1))
+
+    def merged_pull_request(self, how="squash"):
+        """Review a branch that lowers a label, merge it into main as GitHub would, and return the merge commit."""
+        git(self.repo, "checkout", "-qb", "feature")
+        self.lower_label()
+        head = commit(self.repo, "lower label")
+        git(self.repo, "checkout", "-q", "--detach", self.base)
+        if how == "squash":
+            git(self.repo, "merge", "-q", "--squash", "feature")
+            merged = commit(self.repo, "squashed")
+        else:
+            git(self.repo, "merge", "-q", "--no-ff", "-m", "merge", "feature")
+            merged = git(self.repo, "rev-parse", "HEAD")
+        self.assertEqual(self.run_step(self.steps("waiver")[0], PR_HEAD=head)[0].returncode, 0)
+        self.pull = {"number": 17, "merged_at": "2026-12-22T00:00:00Z", "merge_commit_sha": merged,
+                     "base": {"ref": "main"}, "head": {"sha": head, "repo": {"full_name": "acme/estate"}},
+                     "labels": [{"name": "schema-change-reviewed"}]}
+        self.pulls(merged, [self.pull])
+        return head, merged
+
+    def pulls(self, sha, pulls):
+        (self.tmp / f"pulls-{sha}").write_text(json.dumps(pulls))
+
+    def push(self, reviewed):
+        result, exports = self.select(GITHUB_EVENT_NAME="push", BEFORE=self.base)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(exports["SCHEMA_CHANGE_REVIEWED"], str(int(reviewed)), result.stderr)
+        checked = self.check_cli(exports)
+        self.assertEqual(checked.returncode, 0 if reviewed else 1, checked.stdout + checked.stderr)
+        self.assertIn(("SL-EVO-002", "note" if reviewed else "error"),
+                      {(d["code"], d["severity"]) for d in json.loads(checked.stdout)})
+        return result
+
+    def test_push_of_a_reviewed_pull_request(self):
+        for how in ("squash", "merge"):
+            with self.subTest(how=how):
+                self.setUp()
+                self.merged_pull_request(how)
+                self.assertIn("Reviewed in pull request #17", self.push(reviewed=True).stderr)
+
+    def test_push_review_needs_one_verified_merged_pull_request(self):
+        def changed(**fields):
+            return lambda pull: [pull | fields]
+
+        cases = {
+            "direct push": lambda pull: [],
+            "label removed": changed(labels=[]),
+            "not merged": changed(merged_at=None),
+            "other merge commit": changed(merge_commit_sha="b" * 40),
+            "other target": changed(base={"ref": "release"}),
+            "fork": lambda pull: [pull | {"head": pull["head"] | {"repo": {"full_name": "acme/fork"}}}],
+            "deleted fork": lambda pull: [pull | {"head": pull["head"] | {"repo": None}}],
+            "two pull requests": lambda pull: [pull, pull | {"number": 18}],
+            "not a list": lambda pull: pull,
+        }
+        for name, pulls in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                _, merged = self.merged_pull_request()
+                self.pulls(merged, pulls(self.pull))
+                self.assertIn("No reviewed pull request", self.push(reviewed=False).stderr)
+
+    def test_push_review_needs_the_waiver_status(self):
+        for login in ("reviewer", None):
+            with self.subTest(login=login):
+                self.setUp()
+                head, _ = self.merged_pull_request()
+                status = json.loads((self.tmp / head).read_text())
+                status[0][0]["creator"]["login"] = login
+                (self.tmp / head).write_text(json.dumps(status))
+                self.push(reviewed=False)
+        with self.subTest("missing"):
+            self.setUp()
+            head, _ = self.merged_pull_request()
+            (self.tmp / head).unlink()
+            self.push(reviewed=False)
+        with self.subTest("other pull request"):
+            self.setUp()
+            _, merged = self.merged_pull_request()
+            self.pulls(merged, [self.pull | {"number": 18}])
+            self.push(reviewed=False)
+
+    def test_push_review_fails_closed_when_github_fails(self):
+        self.merged_pull_request()
+        script(self.tmp / "gh", "#!/bin/sh\nexit 1\n")
+        self.push(reviewed=False)
+
+    def test_push_of_several_commits_is_not_reviewed(self):
+        _, merged = self.merged_pull_request()
+        (self.repo / "later").touch()
+        later = commit(self.repo, "later")
+        self.pulls(later, [self.pull | {"merge_commit_sha": later}])
+        self.push(reviewed=False)
 
     def test_clean_note_tracks_the_index_and_working_tree(self):
         def codes():
@@ -225,16 +337,6 @@ exit 1
         self.assertIn("SL-GIT-004", codes())
         path.write_text("changed")
         self.assertNotIn("SL-GIT-004", codes())
-
-    def test_push_reports_the_reviewed_change(self):
-        event = self.repo / "events/commerce/order.placed.v1.schema.yaml"
-        event.write_text(event.read_text().replace("x-personal-data: indirect", "x-personal-data: none", 1))
-        commit(self.repo)
-        result, exports = self.select(GITHUB_EVENT_NAME="push", BEFORE=self.base)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        checked = self.check_cli(exports)
-        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
-        self.assertIn(("SL-EVO-002", "note"), {(d["code"], d["severity"]) for d in json.loads(checked.stdout)})
 
     def test_force_push_compares_the_replaced_commit(self):
         git(self.repo, "checkout", "-qb", "old-tip")

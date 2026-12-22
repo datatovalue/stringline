@@ -64,11 +64,40 @@ jobs:
           reviewed=0
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             base=HEAD
-            if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && "$(git cat-file -t "$BEFORE" 2>/dev/null)" == commit ]]; then
+            if [[ "$BEFORE" =~ ^0{40}$ ]]; then
+              echo "This push created the branch; nothing to compare" >&2
+            elif [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && "$(git cat-file -t "$BEFORE" 2>/dev/null)" == commit ]]; then
               base="$BEFORE"
               echo "STRINGLINE_PUSH_BEFORE=$base" >> "$GITHUB_ENV"
+              # A review counts only when one merged pull request accounts for the whole push.
+              head=$(git rev-parse HEAD)
+              pull=null
+              if [[ "$(git rev-parse --verify --quiet 'HEAD^1' || true)" == "$BEFORE" ]]; then
+                pull=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/pulls" |
+                  jq -ec --arg head "$head" --arg branch "${GITHUB_REF_NAME:?missing branch}" --arg repo "$GITHUB_REPOSITORY" '
+                    [.[] | select(.merged_at != null and .merge_commit_sha == $head and .base.ref == $branch and
+                                  .head.repo.full_name == $repo)] |
+                    if length == 1 then .[0] | {number, head: .head.sha,
+                      labelled: any(.labels[]?; .name == "schema-change-reviewed")} else null end') || pull=null
+              fi
+              if [[ "$(jq -r '.labelled // false' <<< "$pull")" == true ]]; then
+                number=$(jq -r .number <<< "$pull")
+                target=$(printf '%s' "$GITHUB_REF_NAME" | shasum -a 256)
+                state=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$(jq -r .head <<< "$pull")/statuses?per_page=100" |
+                  jq -er --arg context "stringline/waiver/pr-$number/${target%% *}" '
+                    first(.[][] | select(.context == $context and .creator.login == "github-actions[bot]")).state // "missing"') ||
+                  state=missing
+                [[ "$state" != success ]] || reviewed=1
+              fi
+              if [[ "$reviewed" == 1 ]]; then
+                echo "Reviewed in pull request #$number" >&2
+              else
+                echo "No reviewed pull request accounts for this whole push; changes that need review will fail" >&2
+              fi
+            else
+              echo "Cannot compare: the commit this push replaced is not in the checkout" >&2
+              exit 1
             fi
-            reviewed=1
           else
             base="${PR_BASE:?missing pull request base}"
             if [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]; then
