@@ -1,0 +1,16 @@
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+  namespace: default
+  name: commerce
+spec:
+  owner: group:default/commerce
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  namespace: default
+  name: commerce
+spec:
+  type: team
+  children: []

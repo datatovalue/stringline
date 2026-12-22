@@ -9,8 +9,8 @@ CORE_PYTHON := uv run --python 3.12 --locked python
 # Estates run this checkout's CLI, not the release their Makefile pins.
 ESTATE_STRINGLINE := uv run --python 3.12 --project $(CURDIR) --locked stringline
 
-.PHONY: check install-ci unit example init conformance producer recipe
-check: unit example init conformance producer recipe
+.PHONY: check install-ci unit example init conformance producer recipe observe-sqlmesh
+check: unit example init conformance producer recipe observe-sqlmesh
 
 install-ci:
 	$(MAKE) -C examples/commerce install-ci STRINGLINE="$(ESTATE_STRINGLINE)"
@@ -62,6 +62,12 @@ producer:
 recipe:
 	$(call standalone_example,HEAD); \
 	bash examples/contract-import/check.sh "$$tmp/commerce"
+
+# Only this example's test installs SQLMesh, at the version its requirements pin.
+observe-sqlmesh:
+	STRINGLINE="$(ESTATE_STRINGLINE)" uv run --isolated --no-project --python 3.12 \
+		--with-requirements examples/observe-sqlmesh/requirements.txt \
+		python examples/observe-sqlmesh/test_observe_sqlmesh.py
 
 # A fresh estate must pass its own `make check`; it has no Git history yet.
 init:

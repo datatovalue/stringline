@@ -1,0 +1,26 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: dataset:commerce/customer_orders
+domain: commerce
+name: customer_orders
+version: 1.0.0
+status: active
+description:
+  purpose: Orders per pseudonymous customer, served to agent readers.
+customProperties:
+  - {property: owner, value: "group:default/commerce"}
+  - {property: sourceDataset, value: "dataset:commerce/orders"}
+  - {property: bigqueryProject, value: acme-prod}
+  - {property: bigqueryDataset, value: agent_serving}
+schema:
+  - name: customer_orders
+    physicalName: customer_orders
+    physicalType: view
+    properties:
+      - name: customer_key
+        physicalType: STRING
+        customProperties:
+          - {property: personalData, value: indirect}
+          # customer_key is built from checkout_orders.customer_email, which is direct.
+          - {property: lineageWaiver, value: "A SHA-256 hash of the email, served as a pseudonymous key. Reviewed by commerce, 2026-12-22."}
+      - {name: orders, physicalType: INT64, customProperties: [{property: personalData, value: none}]}

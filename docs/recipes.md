@@ -274,3 +274,41 @@ check-sink-fixtures:
 `stringline check` validates the [fixture pair](reference.md#sinks) against
 the declarations. The adapter test checks that the pair still describes
 the actual transformation.
+
+## Observe a SQLMesh project
+
+[`examples/observe-sqlmesh`](../examples/observe-sqlmesh/) keeps a SQLMesh
+project on BigQuery and an estate in step. Save its `observe_sqlmesh.py` as
+`scripts/observe_sqlmesh.py` and run it from the estate root in the SQLMesh
+project's own environment. It loads the project without a warehouse
+connection and writes `observed/sqlmesh.json`: each model's view as
+`project.dataset.table`, with its columns, types, descriptions, grain and
+partition column. For a model with no contract it creates a draft one, with
+every column unassessed; for a contract that lacks a column it prints the
+block to paste.
+
+With `--check` it writes nothing and fails when the snapshot is stale, when a
+model's columns or types differ from its contract, when a partitioned model's
+contract lacks `partitionField` or `requirePartitionFilter: true`, and when a
+served column's lineage reaches a source column labelled `direct` or left
+unassessed. A `lineageWaiver` custom property on the served column, with the
+reviewed reason as its value, accepts that lineage.
+
+Pin the SQLMesh repository's commit in `estate.mk` and check that checkout,
+with `.sqlmesh/` in `.gitignore`. The last line runs the script in the SQLMesh
+project's environment, here a uv project.
+
+```make
+SQLMESH_REPO := https://github.com/acme/warehouse.git
+SQLMESH_SHA := 0123456789abcdef0123456789abcdef01234567
+ESTATE_CHECKS += observe-sqlmesh
+observe-sqlmesh:
+	git init -q .sqlmesh
+	git -C .sqlmesh fetch -q --depth 1 "$(SQLMESH_REPO)" "$(SQLMESH_SHA)"
+	git -C .sqlmesh checkout -q --force --detach FETCH_HEAD
+	cd .sqlmesh && uv run --locked python ../scripts/observe_sqlmesh.py --estate .. --check .
+```
+
+To move the pin, raise `SQLMESH_SHA`, run the script without `--check` against
+the new commit and commit what it writes. The example's
+[README](../examples/observe-sqlmesh/README.md) covers waivers and limits.

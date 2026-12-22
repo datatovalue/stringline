@@ -1,0 +1,8 @@
+# Stringline release (major.minor) this estate is checked with.
+stringline: "0.2"
+org: acme
+external: {}
+# Refdesk serves these views; observe_sqlmesh.py traces each served column to its sources.
+serving:
+  maxPersonalData: indirect
+  datasets: [acme-prod.agent_serving]

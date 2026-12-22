@@ -1,0 +1,24 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: dataset:commerce/checkout_orders
+domain: commerce
+name: checkout_orders
+version: 1.0.0
+status: active
+description:
+  purpose: Orders as the checkout service writes them, before any modelling.
+customProperties:
+  - {property: owner, value: "group:default/commerce"}
+  - {property: bigqueryProject, value: acme-prod}
+  - {property: bigqueryDataset, value: raw}
+schema:
+  - name: checkout_orders
+    physicalName: checkout_orders
+    physicalType: table
+    properties:
+      - {name: order_id, physicalType: STRING, customProperties: [{property: personalData, value: none}]}
+      - {name: customer_id, physicalType: STRING, customProperties: [{property: personalData, value: indirect}]}
+      - {name: customer_email, physicalType: STRING, customProperties: [{property: personalData, value: direct}]}
+      - {name: net_minor, physicalType: INT64, customProperties: [{property: personalData, value: none}]}
+      - {name: status, physicalType: STRING, customProperties: [{property: personalData, value: none}]}
+      - {name: placed_at, physicalType: TIMESTAMP, customProperties: [{property: personalData, value: none}]}

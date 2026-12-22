@@ -1,0 +1,6 @@
+/org/catalog-info.yaml @acme/commerce
+/contracts/commerce/ @acme/commerce
+/semantic/ @acme/commerce
+/observed/ @acme/commerce
+/CODEOWNERS @acme/commerce
+/stringline.yaml @acme/commerce
