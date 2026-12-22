@@ -281,9 +281,12 @@ class CheckContext:
     metric_nodes: list = field(default_factory=list)
     # Ossie forms an agent reader cannot read, though Ossie allows them: (path, field).
     reader_unreadable: list = field(default_factory=list)
+    # The text of each file load() read, so a later check sees the bytes the others checked and an export keeps.
+    texts: dict[Path, str] = field(default_factory=dict)
 
     def load(self, path, loader=EstateLoader):
-        return yaml.load(self.read(path), Loader=loader)
+        self.texts[Path(path)] = text = self.read(path)
+        return yaml.load(text, Loader=loader)
 
     def at_base(self, path):
         """A file at the merge base, read from Git once; a file Git cannot read there reads as missing."""

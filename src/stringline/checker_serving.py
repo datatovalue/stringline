@@ -16,6 +16,7 @@ SETTINGS = Path("stringline.yaml")
 # The table names an agent reader runs a metric against: plain names, no wildcard or metadata table.
 PROJECT = re.compile(r"[A-Za-z0-9_]{1,1024}|[a-z][a-z0-9-]{4,28}[a-z0-9]")
 NAME = re.compile(r"[A-Za-z0-9_]{1,1024}")
+DOMAIN_PROJECT = re.compile(r"[a-z0-9.-]+:[a-z][a-z0-9-]{4,28}[a-z0-9]", re.IGNORECASE)
 
 
 def first_difference(ours, theirs, at="the document"):
@@ -96,7 +97,7 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
             # A reader parses YAML 1.1, where an unquoted no is false and 010 is eight.
             for path in checked:
                 try:
-                    text = ctx.read(path)
+                    text = ctx.texts[path] if path in ctx.texts else ctx.read(path)
                     ours = yaml.load(text, Loader=SchemaLoader)
                 except (OSError, yaml.YAMLError, ValueError):
                     continue
@@ -179,7 +180,7 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
         lowercased, then the same name case aside."""
         # A domain-scoped project such as example.com:acme-prod holds dots of its own.
         parts = name.strip().strip("`").rsplit(".", 2)
-        if len(parts) != 3 or not all(parts) or ("." in parts[0] and ":" not in parts[0]):
+        if len(parts) != 3 or not all(parts) or ("." in parts[0] and not DOMAIN_PROJECT.fullmatch(parts[0])):
             return []
         exact = ".".join((parts[0].lower(), *parts[1:]))
         if exact in located:
@@ -198,14 +199,14 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                 group = folded.setdefault(f"(default project).{key.lower()}", {})
                 group[id_] = key
                 for other, ids in located.items():
-                    tail = ".".join(other.rsplit(".", 2)[1:])
-                    if tail != key and tail.lower() == key.lower():
+                    if ".".join(other.rsplit(".", 2)[1:]).lower() == key.lower():
                         group.update(dict.fromkeys(ids, other))
+        # Two contracts for one table, case aside, make a reader refuse the table or keep only one of them.
         for keys in folded.values():
-            if len(set(keys.values())) > 1:
-                for id_ in sorted(keys):
-                    reporter.report("SL-SRV-001", tables[id_]["path"], f"its table {keys[id_]} differs only in case from "
-                                    f"{', '.join(sorted(set(keys.values()) - {keys[id_]}))}, which an agent reader refuses")
+            for id_ in sorted(keys) if len(keys) > 1 else ():
+                others = ", ".join(f"{other} ({keys[other]})" for other in sorted(keys) if other != id_)
+                reporter.report("SL-SRV-001", tables[id_]["path"], f"its table {keys[id_]} may be the table of {others}, "
+                                "case aside; give each contract its own table")
 
     # A reader runs an executable metric by its exact name, so no other metric may share its name or ID.
     names = [{str(node.get("name")).lower(), f"metric:{path.name.removesuffix('.ossie.yaml')}/{node.get('name')}".lower()}

@@ -13,16 +13,24 @@ from .event_schema import LABELS, lowered, pointer, rule
 # A BigQuery scalar type written in full, as the reader's strict flat profile reads one: NUMERIC(p[, s]) and
 # STRING(n) take parameters; anything after the type, JSON, RANGE, STRUCT and ARRAY are no flat scalar.
 FLAT_TYPE = re.compile(r"BOOL|BOOLEAN|INT64|INT|INTEGER|SMALLINT|TINYINT|BYTEINT|BIGINT|FLOAT64|FLOAT|DATE|DATETIME|TIME"
-                       r"|TIMESTAMP|GEOGRAPHY|INTERVAL|(?:NUMERIC|DECIMAL|BIGNUMERIC|BIGDECIMAL)(?: *\( *[0-9]{1,2} *"
-                       r"(?:, *[0-9]{1,2} *)?\))?|(?:STRING|BYTES)(?: *\( *[1-9][0-9]{0,18} *\))?")
+                       r"|TIMESTAMP|GEOGRAPHY|INTERVAL|(NUMERIC|DECIMAL|BIGNUMERIC|BIGDECIMAL)(?: *\( *([0-9]{1,2}) *"
+                       r"(?:, *([0-9]{1,2}) *)?\))?|(?:STRING|BYTES)(?: *\( *([1-9][0-9]{0,18}) *\))?")
 
 
 def flat(field):
     """Whether an ODCS column holds one flat scalar per cell: a flat type in physicalType, or in logicalType when it
-    has none, and nothing declared inside it."""
+    has none, with parameters BigQuery allows, and nothing declared inside it."""
     kind = field.get("physicalType") or field.get("logicalType")
-    return (isinstance(kind, str) and kind.isascii() and bool(FLAT_TYPE.fullmatch(kind.strip().upper()))
-            and not any(field.get(key) for key in ("properties", "items", "map")))
+    match = FLAT_TYPE.fullmatch(kind.strip().upper()) if isinstance(kind, str) and kind.isascii() else None
+    if match is None or any(key in field for key in ("properties", "items", "map")):
+        return False
+    decimal, precision, scale, length = match.groups()
+    if precision is not None:
+        precision, scale = int(precision), int(scale or "0")
+        max_scale, max_digits = (9, 29) if decimal in ("NUMERIC", "DECIMAL") else (38, 38)
+        if not (scale <= max_scale and max(1, scale) <= precision <= scale + max_digits):
+            return False
+    return length is None or int(length) <= (1 << 63) - 1
 
 
 # The contract custom properties that say where its table lives and how it is partitioned.

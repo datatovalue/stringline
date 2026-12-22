@@ -679,8 +679,8 @@ served contract that does not declare and name all its columns.
 
 `serving` assumes the reader serves only flat scalar columns, as Refdesk's
 `bigquery.strict_flat_schema` profile does. Every served column must hold one
-BigQuery scalar type written in full (`STRING`, `INT64`, `NUMERIC(10, 2)`,
-`DATE` and so on) in `physicalType`, or in `logicalType` when there is no
+BigQuery scalar type written in full, with parameters BigQuery allows
+(`STRING`, `INT64`, `NUMERIC(10, 2)`, `DATE` and so on) in `physicalType`, or in `logicalType` when there is no
 `physicalType`, and declare no `properties`, `items` or `map`. `STRUCT`,
 `RECORD`, `ARRAY`, `JSON` and `RANGE` columns fail (`SL-SRV-002`): publish
 nested data as a flat view. A label in
@@ -704,8 +704,9 @@ unquoted `no` is false and `010` is eight, so with `serving` set a contract
 or model value that YAML 1.1 reads differently from YAML 1.2, or cannot read
 at all, must be quoted (`SL-SRV-001`). Under `serving`, also write an Ossie
 dataset `source` and a metric `ai_context` as mappings, the only form such a
-reader reads, and do not give two tables names that differ only in case,
-which such a reader refuses (`SL-SRV-001`).
+reader reads, and give each contract its own table, case aside, since such a
+reader refuses the table or keeps only one contract (`SL-SRV-001`). A table
+placed by `bigqueryDataset` alone may be in any project.
 
 Removing a dataset from `serving.datasets`, removing `serving`, or raising
 `maxPersonalData` since the merge base needs `schema-change-reviewed`

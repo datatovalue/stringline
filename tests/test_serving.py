@@ -127,6 +127,12 @@ class Serving(Fixture):
         for fields, expected in (
             ({"physicalType": "STRING"}, []),
             ({"physicalType": "NUMERIC(10, 2)"}, []),
+            ({"physicalType": "BIGNUMERIC(38, 2)"}, []),
+            # Parameters BigQuery does not allow.
+            ({"physicalType": "NUMERIC(38, 2)"}, [nested]),
+            ({"physicalType": "DECIMAL(9, 10)"}, [nested]),
+            ({"physicalType": "STRING(9223372036854775808)"}, [nested]),
+            ({"physicalType": "STRING", "properties": []}, [nested]),
             ({"physicalType": None, "logicalType": "string"}, []),
             # Containers, unknown types and anything declared inside are no flat scalar.
             ({"physicalType": "STRUCT<email STRING>"}, [nested]),
@@ -167,11 +173,15 @@ class Serving(Fixture):
         self.edit(CONTRACT.with_name("refunds.odcs.yaml"), lambda doc: doc.update(customProperties=[
             row for row in doc["customProperties"] if row["property"] != "bigqueryProject"]))
         self.assertEqual(len([text for _, _, text in self.findings(self.check(), {"SL-SRV-001"})
-                              if "differs only in case" in text]), 2)
+                              if "may be the table of" in text]), 2)
         # The default project may be the explicit one, so a dataset-only table collides with it too.
         self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["acme-prod", "commerce", "orders"]))
         self.assertEqual(len([text for _, _, text in self.findings(self.check(), {"SL-SRV-001"})
-                              if "differs only in case" in text]), 2)
+                              if "may be the table of" in text]), 2)
+        # Spelled the same, a dataset-only table may still be the explicit one.
+        self.edit(CONTRACT.with_name("refunds.odcs.yaml"), lambda doc: doc["schema"][0].update(physicalName="orders"))
+        self.assertEqual(len([text for _, _, text in self.findings(self.check(), {"SL-SRV-001"})
+                              if "may be the table of" in text]), 2)
 
     def test_a_reader_reads_only_mapping_forms(self):
         self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
@@ -236,6 +246,23 @@ class Serving(Fixture):
         (self.estate / CONTRACT).write_text(contract)
         self.assertEqual([text.split(":", 1)[0] for _, _, text in self.findings(self.check(), {"SL-SRV-001"})
                           if "cannot parse" in text], [str(CONTRACT)])
+
+    def test_each_served_file_is_read_once(self):
+        """An export keeps the bytes the checks read, so no check may read a contract again."""
+        from stringline import checker
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
+        self.serve({"maxPersonalData": "direct", "datasets": ["acme-prod.commerce"]})
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.estate)
+        reads = []
+
+        def read(path):
+            reads.append(str(path))
+            return Path(path).read_text()
+
+        found, *_ = checker.check(checker.Estate(Path.cwd()), None, read=read)
+        self.assertEqual([str(d) for d in found if d.severity == "error"], [])
+        self.assertEqual([reads.count(str(path)) for path in (CONTRACT, MODEL)], [1, 1])
 
     def test_a_label_on_the_table_claims_no_more_than_the_ceiling(self):
         self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
