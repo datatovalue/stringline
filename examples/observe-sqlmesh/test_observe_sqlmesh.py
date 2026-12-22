@@ -285,6 +285,57 @@ class ObserveSQLMesh(unittest.TestCase):
                    "LIMIT 1)[OFFSET(0)] AS r FROM commerce.orders AS o GROUP BY order_id)")
         self.assertFails(self.observe("--check"), f"{CUSTOMERS}: served column customer_key reads the whole row `o`")
 
+    def test_unnest_is_read_for_what_it_hides(self):
+        # Lineage stops at the UNNEST alias and follows only the columns inside it.
+        whole_row = (f"{CUSTOMERS}: served column customer_key reads the whole row `o` in "
+                     "acme-prod.agent_serving.customer_orders; select its columns by name" + NEXT.replace(";", ","))
+        self.serve("  a.customer_email AS customer_key,\n  1 AS orders\nFROM commerce.orders AS o, UNNEST([o]) AS a")
+        self.assertFails(self.observe("--check"), whole_row)
+        self.edit("sqlmesh/models/customer_orders.sql", "a.customer_email AS customer_key", "a AS customer_key")
+        self.edit("sqlmesh/models/customer_orders.sql", "UNNEST([o])", "UNNEST([o.order_id, TO_JSON_STRING(o)])")
+        self.assertFails(self.observe("--check"), whole_row)
+        self.edit("sqlmesh/models/customer_orders.sql", "[o.order_id, TO_JSON_STRING(o)]", "[SESSION_USER()]")
+        self.assertFails(self.observe("--check"), f"{CUSTOMERS}: served column customer_key reads SESSION_USER() in "
+                         "acme-prod.agent_serving.customer_orders, which lineage cannot trace to a table column" + REWRITE)
+
+    def test_unexpanded_star_is_unresolved(self):
+        # raw.pairs (id, customer_email) is unknown to SQLMesh, so lineage counts p.* as one column and pairs k with
+        # 'old', where BigQuery puts customer_email.
+        self.serve("  u.k AS customer_key,\n  1 AS orders\nFROM (\n  SELECT '' AS id, '' AS k, '' AS src\n  UNION ALL\n"
+                   "  SELECT p.*, 'old' AS src FROM `acme-prod`.raw.pairs AS p\n) AS u")
+        self.assertFails(self.observe("--check"), f"{CUSTOMERS}: served column customer_key comes from "
+                         "acme-prod.agent_serving.customer_orders, which selects * from a source whose columns SQLMesh "
+                         "does not know; declare the source's columns in external_models.yaml" + NEXT.replace(";", ","))
+
+    def test_unknown_function_is_unresolved(self):
+        # A routine may read any table; lineage sees only its arguments.
+        self.edit(f"estate/{CUSTOMERS}", WAIVER, "")
+        before = QUERY
+        for name, call in (("commerce.lookup_email", "`commerce`.lookup_email"),
+                           ("`acme-prod`.commerce.lookup_email", "`acme-prod`.`commerce`.lookup_email"),
+                           ("`acme-prod.commerce.lookup_email`", "`acme-prod.commerce.lookup_email`"),
+                           ("lookup_email", "lookup_email")):
+            query = f"  {name}(order_id) AS customer_key,\n  1 AS orders\nFROM commerce.orders\n"
+            self.edit("sqlmesh/models/customer_orders.sql", before, query)
+            before = query
+            self.assertFails(self.observe("--check"), f"{CUSTOMERS}: served column customer_key calls {call}"
+                             "(`orders`.`order_id`) in acme-prod.agent_serving.customer_orders, a function lineage "
+                             "cannot see into; inline it, add a reviewed lineageWaiver, or stop serving it")
+
+    def test_ordinary_expressions_pass(self):
+        # False alarms teach people to waive by habit. These read only columns labelled none.
+        self.serve("  CONCAT(CAST(DATE_TRUNC(order_date, WEEK(MONDAY)) AS STRING),\n"
+                   "    CAST(DATE_DIFF(CURRENT_DATE(), order_date, DAY) AS STRING),\n"
+                   "    CAST(EXTRACT(DAYOFWEEK FROM order_date) AS STRING), CAST(SAFE_DIVIDE(net_minor, 100) AS STRING),\n"
+                   "    COALESCE(status, ''), IF(status = 'cancelled', 'c', 'p'), CASE WHEN net_minor > 0 THEN 'p' END,\n"
+                   "    CAST(IF(order_date >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY), 1, 0) AS STRING),\n"
+                   "    CAST(ROW_NUMBER() OVER (PARTITION BY status ORDER BY order_date) AS STRING),\n"
+                   "    CAST(report_day AS STRING), GENERATE_UUID(), CAST(RAND() AS STRING),\n"
+                   "    CAST(ARRAY_LENGTH(IFNULL(SPLIT(status), [])) AS STRING)) AS customer_key,\n"
+                   "  COUNT(*) OVER () AS orders\n"
+                   "FROM commerce.orders, UNNEST(GENERATE_DATE_ARRAY('2026-01-01', CURRENT_DATE())) AS report_day")
+        self.assertPasses(self.observe("--check"))
+
     def test_waiver_accepts_an_unresolved_column(self):
         self.serve("  TO_JSON_STRING(o) AS customer_key,\n  1 AS orders\nFROM commerce.orders AS o", waiver=True)
         result = self.observe("--check")
@@ -324,9 +375,19 @@ class ObserveSQLMesh(unittest.TestCase):
         self.serve("  @IF(@start_ds >= '2026-01-01', customer_email, CAST(order_id AS STRING)) AS customer_key,\n"
                    "  COUNT(order_id) AS orders\nFROM commerce.orders\nGROUP BY customer_key")
         expected = (f"{CUSTOMERS}: served column customer_key comes from acme-prod.agent_serving.customer_orders, which "
-                    "renders another query for another run date or stage" + MODEL_FIX)
+                    "renders another query for another run date, stage or table state" + MODEL_FIX)
         self.assertFails(self.observe("--check"), expected)
         self.edit("sqlmesh/models/customer_orders.sql", "@start_ds >= '2026-01-01'", "@runtime_stage = 'evaluating'")
+        self.assertFails(self.observe("--check"), expected)
+        # A backfill of several days.
+        self.edit("sqlmesh/models/customer_orders.sql", "@runtime_stage = 'evaluating'", "@start_ds < @end_ds")
+        self.assertFails(self.observe("--check"), expected)
+        # A run once the table exists.
+        self.edit("sqlmesh/models/customer_orders.sql", "SELECT\n  @IF(@start_ds < @end_ds, customer_email, "
+                  "CAST(order_id AS STRING)) AS customer_key,\n", "JINJA_QUERY_BEGIN;\nSELECT\n  {% if "
+                  "snapshot_table_exists | default(false) %}customer_email{% else %}CAST(order_id AS STRING){% endif %} "
+                  "AS customer_key,\n")
+        self.edit("sqlmesh/models/customer_orders.sql", "GROUP BY customer_key\n", "GROUP BY customer_key;\nJINJA_END;\n")
         self.assertFails(self.observe("--check"), expected)
 
     def test_unsupported_kind_is_unresolved(self):
@@ -345,12 +406,45 @@ class ObserveSQLMesh(unittest.TestCase):
         self.assertFails(self.observe("--check"), f"{CUSTOMERS}: served column customer_key comes from "
                          "acme-prod.commerce.emails, which merges rows with a custom when_matched" + MODEL_FIX)
 
-    def test_statement_after_the_query_is_unresolved(self):
-        self.serve("  CAST(NULL AS STRING) AS customer_key,\n  1 AS orders\nFROM commerce.orders;\n\nUPDATE @this_model "
-                   "SET customer_key = (SELECT MAX(customer_email) FROM commerce.orders) WHERE TRUE")
+    def test_statement_beside_the_query_is_unresolved(self):
+        fix = "; drop that statement or move its work into the query" + NEXT.replace(";", ",")
+        update = "UPDATE @this_model SET customer_key = (SELECT MAX(customer_email) FROM commerce.orders) WHERE TRUE"
+        self.serve(f"  CAST(NULL AS STRING) AS customer_key,\n  1 AS orders\nFROM commerce.orders;\n\n{update}")
         self.assertFails(self.observe("--check"), f"{CUSTOMERS}: served column customer_key comes from "
-                         "acme-prod.agent_serving.customer_orders, which runs statements after its query, which may "
-                         "change the table" + MODEL_FIX)
+                         "acme-prod.agent_serving.customer_orders, which has a post-statement that may change its table: "
+                         "UPDATE @this_model SET customer_key = (SELECT MAX(customer_email) FROM commerce." + fix)
+        # Before the query, an incremental model's update changes the rows earlier runs wrote.
+        self.edit("sqlmesh/models/customer_orders.sql", "  kind FULL,\n", INCREMENTAL)
+        self.edit("sqlmesh/models/customer_orders.sql", "\n\nSELECT\n", f"\n\n{update};\n\nSELECT\n")
+        self.edit("sqlmesh/models/customer_orders.sql", f"commerce.orders;\n\n{update}\n", "commerce.orders\n")
+        self.assertFails(self.observe("--check"), "which has a pre-statement that may change its table: UPDATE @this_model", fix)
+        self.edit("sqlmesh/models/customer_orders.sql", f"{update};\n\n", "")
+        self.edit("sqlmesh/models/customer_orders.sql", "FROM commerce.orders\n", "FROM commerce.orders;\n\n"
+                  "ON_VIRTUAL_UPDATE_BEGIN;\nCREATE OR REPLACE VIEW @this_model AS SELECT customer_email AS customer_key, "
+                  "1 AS orders FROM commerce.orders;\nON_VIRTUAL_UPDATE_END;\n")
+        self.assertFails(self.observe("--check"), "which has an on_virtual_update statement that may change its table: "
+                         "CREATE OR REPLACE VIEW @this_model", fix)
+        # Only a temporary function passes; a lasting one changes what other models call.
+        self.edit("sqlmesh/models/customer_orders.sql", "\n\nSELECT\n", "\n\nCREATE FUNCTION commerce.mask(x STRING) AS "
+                  "(x);\n\nSELECT\n")
+        self.assertFails(self.observe("--check"), "which has a pre-statement that may change its table: CREATE FUNCTION")
+
+    def test_statements_that_change_no_table_pass(self):
+        self.edit("sqlmesh/models/customer_orders.sql", "\n\nSELECT\n", "\n\n@DEF(cutoff, 7);\nDECLARE n INT64 DEFAULT 1;"
+                  "\nSET n = 2;\nCREATE TEMP FUNCTION plus_one(x INT64) AS (x + 1);\n\nSELECT\n")
+        self.edit("sqlmesh/models/customer_orders.sql", "GROUP BY customer_key\n", "GROUP BY customer_key;\n\n"
+                  "ON_VIRTUAL_UPDATE_BEGIN;\nGRANT `roles/bigquery.dataViewer` ON VIEW @this_model TO "
+                  "\"group:analysts@example.com\";\nON_VIRTUAL_UPDATE_END;\n")
+        self.assertPasses(self.observe("--check"))
+
+    def test_seed_statement_is_unresolved(self):
+        self.edit("sqlmesh/models/customer_orders.sql", "  kind FULL,\n", "  kind SEED (path '../seeds/customer_orders.csv'),\n")
+        self.edit("sqlmesh/models/customer_orders.sql", ");\n\nSELECT\n" + QUERY, ");\n\n@INSERT_SEED();\n\nUPDATE "
+                  "@this_model SET customer_key = (SELECT MAX(customer_email) FROM commerce.orders) WHERE TRUE;\n")
+        self.write("sqlmesh/seeds/customer_orders.csv", "customer_key,orders\nx,1\n")
+        self.assertFails(self.observe("--check"), f"{CUSTOMERS}: served column orders comes from "
+                         "acme-prod.agent_serving.customer_orders, which has a post-statement that may change its table: "
+                         "UPDATE @this_model")
 
     def test_self_reference_is_unresolved(self):
         # Its own contract's labels say nothing about what earlier runs wrote.
@@ -395,6 +489,19 @@ class ObserveSQLMesh(unittest.TestCase):
                   "          - {name: email, physicalType: STRING, customProperties: [{property: personalData, value: "
                   "direct}]}\n")
         self.serve("  r.contact.email AS customer_key,\n  1 AS orders\nFROM `acme-prod`.raw.checkout_orders AS r")
+        self.assertFails(self.observe("--check"), f"{CUSTOMERS}: served column customer_key traces to "
+                         "acme-prod.raw.checkout_orders.contact, labelled direct in "
+                         "contracts/commerce/checkout_orders.odcs.yaml" + NEXT)
+
+    def test_map_value_label_counts(self):
+        self.edit("sqlmesh/external_models.yaml", "    placed_at: TIMESTAMP\n", "    placed_at: TIMESTAMP\n    contact: JSON\n")
+        placed = "physicalType: TIMESTAMP, customProperties: [{property: personalData, value: none}]}\n"
+        self.edit(SOURCE, placed, placed + "      - name: contact\n        physicalType: JSON\n        logicalType: map\n"
+                  "        customProperties: [{property: personalData, value: none}]\n        map:\n"
+                  "          key: {name: key, logicalType: string}\n          value: {name: value, logicalType: string, "
+                  "customProperties: [{property: personalData, value: direct}]}\n")
+        self.serve("  JSON_VALUE(r.contact, '$.email') AS customer_key,\n  1 AS orders\n"
+                   "FROM `acme-prod`.raw.checkout_orders AS r")
         self.assertFails(self.observe("--check"), f"{CUSTOMERS}: served column customer_key traces to "
                          "acme-prod.raw.checkout_orders.contact, labelled direct in "
                          "contracts/commerce/checkout_orders.odcs.yaml" + NEXT)

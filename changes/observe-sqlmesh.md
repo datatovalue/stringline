@@ -5,5 +5,7 @@
   stale snapshot, an unknown or misdeclared model schema, a column or type
   difference and missing partition properties. A served column passes only
   when SQLMesh lineage shows it reads source columns labelled `none` or
-  `indirect`, or nothing at all; anything unresolved fails unless the column
-  carries a `lineageWaiver`.
+  `indirect`, or nothing at all. Anything lineage may not see, such as an
+  unknown function, an unexpanded `*`, a statement beside the query or a query
+  that renders differently per run, fails unless the column carries a
+  `lineageWaiver`.

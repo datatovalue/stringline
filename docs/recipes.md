@@ -293,13 +293,19 @@ columns differ from what its query selects, when a model's columns or types
 differ from its contract, and when a partitioned model's contract lacks
 `partitionField` or `requirePartitionFilter: true`. A served column passes
 only when SQLMesh lineage shows that every part of it comes from source
-columns labelled `none` or `indirect`, or from literals, `COUNT(*)` and the
-current date or time. A `direct` or unassessed source fails, and so does
-everything lineage cannot resolve: whole-row references, named windows,
-`BY NAME` set operations, Python models, managed SCD columns, custom merges,
-statements after the query, self-references and runtime macros that change
-the query. A `lineageWaiver` custom property on the served column, with the
-reviewed reason as its value, accepts a failure.
+columns labelled `none` or `indirect`, or from nothing a table holds, such as
+literals and date arithmetic. A `direct` or unassessed source fails, and so
+does everything lineage may not see, broadly and on the safe side: whole-row
+references, including in an `UNNEST`, functions sqlglot does not know (every
+routine in a dataset among them), functions of no argument such as
+`SESSION_USER()`, a `*` SQLMesh could not expand, named windows, `BY NAME` set
+operations, Python models, managed SCD columns, custom merges,
+self-references, any statement beside the query that could write a table,
+and a query that renders differently for another run date, runtime stage or
+table state. A `lineageWaiver` custom property on the served column, with the
+reviewed reason as its value, accepts a failure. Lineage describes the
+current query only: before serving a forward-only or SCD type 2 model, check
+what its earlier versions wrote, or rebuild it.
 
 Pin the SQLMesh repository's commit in `estate.mk` and check a fresh checkout
 of it each run, so nothing an earlier pin or a local edit left behind is read.

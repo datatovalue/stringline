@@ -69,30 +69,57 @@ by its project, the failure says which contract and what to change.
 
 ### Unresolved by design
 
-The script reports these as unresolved rather than guess. Each one names the
-model to change, and a waiver accepts it.
+The script guards against an honest mistake, not against someone hiding a
+read on purpose. Where lineage may not show what a column holds, it reports
+the column as unresolved rather than guess, broadly and on the safe side.
+Each finding names the model and says what to change, and a waiver accepts
+it.
 
-- An expression that reads no column lineage can name, unless it holds only
-  literals, `COUNT(*)` and the current date or time, and a column SQLMesh
-  cannot place in one table. A function of no column is unresolved even
-  beside columns lineage follows: `SESSION_USER()` returns the email of
-  whoever runs the query.
+- A column lineage cannot place in one table.
+- A function of no argument, even beside columns lineage follows:
+  `SESSION_USER()` returns the email of whoever runs the query. The current
+  date and time, `RAND()`, `GENERATE_UUID()`, `PI()` and an empty array or
+  struct pass.
+- A function sqlglot does not know as a BigQuery built-in, which includes
+  every routine in a dataset or project, quoted or not
+  (`commerce.lookup_email(order_id)`): a routine may read any table. Inline
+  it or waive it.
 - A whole-row reference (`TO_JSON_STRING(o)`, `ANY_VALUE(o).email`,
-  `ARRAY_AGG(o ORDER BY ...)[OFFSET(0)]`), a named window (`OVER w` with
-  `WINDOW w AS (...)`) and a set operation `BY NAME`, which lineage follows by
-  position.
+  `ARRAY_AGG(o ORDER BY ...)[OFFSET(0)]`, `UNNEST([o])`), a named window
+  (`OVER w` with `WINDOW w AS (...)`) and a set operation `BY NAME`, which
+  lineage follows by position. Lineage stops at an `UNNEST` and follows only
+  the columns in it, so the script reads the `UNNEST` too.
+- A `*` that SQLMesh could not expand because it does not know the source's
+  columns. Lineage counts it as one column, so a `UNION` can pair the wrong
+  columns. Declare the source's columns in `external_models.yaml`.
 - A Python model, a managed SCD column (`valid_from`, `valid_to`), and a
   model that reads its own earlier rows.
 - A model of a kind other than `VIEW`, `FULL`, `EMBEDDED`,
   `INCREMENTAL_BY_TIME_RANGE`, `INCREMENTAL_BY_UNIQUE_KEY`,
   `INCREMENTAL_BY_PARTITION`, `INCREMENTAL_UNMANAGED`, `SCD_TYPE_2_BY_TIME`
-  and `SCD_TYPE_2_BY_COLUMN`, one with a custom `when_matched` merge, and one
-  with statements after its query, which can change the table.
-- A query whose columns or tables depend on a runtime macro. Lineage reads
-  the query rendered for 1970 while loading; the script renders it again for
-  2000 and 2100 while evaluating, and for 2100 while creating, and fails a
-  model whose renders differ beyond their literals. A `@start_ds` and
-  `@end_ds` date filter only changes literals, so it passes.
+  and `SCD_TYPE_2_BY_COLUMN`, and one with a custom `when_matched` merge.
+- A model with a pre-statement, post-statement or `on_virtual_update`
+  statement, seeds included, since it can change the table after the query
+  wrote it. Only statements that write no table pass: `@DEF`, `DECLARE`,
+  `SET`, `CREATE TEMP FUNCTION` and `GRANT`.
+- A query whose columns or tables depend on when or how it runs. Lineage
+  reads the query rendered for 1970 while loading. The script renders it
+  again for a day in 2000, for a 31-day run in January 2100 executed on
+  1 February once the table exists (`snapshot_table_exists`), and for a day in
+  2100 while creating the table, and fails a model whose renders differ
+  beyond their literals. A `@start_ds` and `@end_ds` date filter only
+  changes literals, so it passes.
+
+Ordinary expressions pass when the columns they read do: date arithmetic and
+date parts (`DATE_TRUNC(d, WEEK(MONDAY))`, `DATE_DIFF`, `EXTRACT`,
+`DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)`), `IF`, `CASE`, `COALESCE`,
+`SAFE_DIVIDE`, `COUNT(*) OVER ()`,
+`ROW_NUMBER() OVER (PARTITION BY ... ORDER BY ...)` and
+`UNNEST(GENERATE_DATE_ARRAY(...))`. sqlglot does not know every BigQuery
+built-in, though, so these still need a waiver: geography functions (`ST_*`,
+`S2_*`), `IEEE_DIVIDE`, `DATE_BUCKET`, `ARRAY_INCLUDES`, `ERROR`,
+`HLL_COUNT.*`, `AEAD.*`, `KEYS.*`, `DETERMINISTIC_ENCRYPT`, `ML.*`, and the
+`NET.*` functions other than `NET.HOST`.
 
 ### Lineage waivers
 
@@ -164,6 +191,17 @@ uv run --isolated --no-project --python 3.12 --with-requirements ../requirements
   default project. `environment_catalog_mapping` is not applied.
 - Column lineage follows what a column is computed from. A column used only
   in a filter or join condition does not count.
-- The runtime-macro check sees a macro only where its renders for 1970, 2000
-  and 2100, or for its runtime stage, differ. One that switches only inside a
-  window those runs miss, such as during 2026 alone, passes.
+- The runtime check sees a macro only where its renders for 1970, 2000
+  and 2100, for a run of one day or 31, for a table that exists or not, or
+  for its runtime stage, differ. One that switches only inside a window those
+  runs miss, such as during 2026 alone, passes.
+- Lineage describes the current query, not the rows earlier versions of a
+  model wrote. A forward-only model (`INCREMENTAL_UNMANAGED` by default, or any
+  model with `forward_only true`) keeps those rows when its query changes, and
+  an SCD type 2 model keeps every earlier version of a row. Before serving
+  such a model, check what its earlier versions wrote, or rebuild it.
+- Out of reach, beyond the waived findings above: what a statement the script
+  lets through does (a `SET` of a session variable the query reads, a
+  temporary function that shadows a built-in), a dataset named like a BigQuery
+  function namespace (`SAFE`, `NET`), and anything else built to hide a read
+  on purpose.

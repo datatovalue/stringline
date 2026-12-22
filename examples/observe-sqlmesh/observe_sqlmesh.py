@@ -23,7 +23,7 @@ from sqlglot.errors import SqlglotError
 from sqlmesh import Context
 from sqlmesh.core.config import Config, DuckDBConnectionConfig
 from sqlmesh.core.config.loader import load_configs
-from sqlmesh.core.dialect import normalize_model_name
+from sqlmesh.core.dialect import MacroDef, normalize_model_name
 from sqlmesh.core.lineage import lineage
 from sqlmesh.core.macros import RuntimeStage
 
@@ -36,15 +36,16 @@ YAML11_WORDS = {"y", "n", "yes", "no", "on", "off", "true", "false", "null"}
 # The kinds whose table holds what their query selects and nothing else, managed SCD columns aside.
 KINDS = {"VIEW", "FULL", "EMBEDDED", "INCREMENTAL_BY_TIME_RANGE", "INCREMENTAL_BY_UNIQUE_KEY",
          "INCREMENTAL_BY_PARTITION", "INCREMENTAL_UNMANAGED", "SCD_TYPE_2_BY_TIME", "SCD_TYPE_2_BY_COLUMN"}
-# All a column with no source column may hold: literals, COUNT(*), and the current date and time.
-NOTHING = (exp.Alias, exp.Identifier, exp.Literal, exp.Null, exp.Boolean, exp.Neg, exp.Paren, exp.Cast, exp.DataType,
-           exp.DataTypeParam, exp.Count, exp.Star, exp.CurrentDate, exp.CurrentDatetime, exp.CurrentTime,
-           exp.CurrentTimestamp)
+# The functions of no argument that return nothing a table holds: the date and time, random numbers and IDs, pi, and
+# an empty array, struct or JSON object.
+NOTHING = (exp.CurrentDate, exp.CurrentDatetime, exp.CurrentTime, exp.CurrentTimestamp, exp.Rand, exp.Uuid, exp.Pi,
+           exp.Array, exp.Struct, exp.JSONObject)
 # Lineage reads a query rendered for 1970 while loading. One that renders differently for these runs, literals aside,
-# selects by run date or stage.
-RUNS = [{"start": day, "end": day, "execution_time": day, "runtime_stage": stage} for day, stage in
-        (("2000-01-01", RuntimeStage.EVALUATING), ("2100-01-01", RuntimeStage.EVALUATING),
-         ("2100-01-01", RuntimeStage.CREATING))]
+# selects by run date, stage or whether its table exists yet.
+RUNS = [dict(zip(("start", "end", "execution_time", "runtime_stage", "snapshot_table_exists"), run)) for run in (
+    ("2000-01-01", "2000-01-01", "2000-01-01", RuntimeStage.EVALUATING, False),
+    ("2100-01-01", "2100-01-31", "2100-02-01", RuntimeStage.EVALUATING, True),
+    ("2100-01-01", "2100-01-01", "2100-01-01", RuntimeStage.CREATING, False))]
 REWRITE = "rewrite the SQL so lineage can follow it"
 
 
@@ -129,11 +130,13 @@ def values(node, key):
 
 
 def label(field):
-    """A column's personalData, or direct or unassessed if a property nested in it is."""
+    """A column's personalData, or direct or unassessed if a property nested in it is: an object's properties, an
+    array's items, or a map's key and value."""
     found = values(field, "personalData")
     every = [found[0] if len(found) == 1 and found[0] in LABELS else "unassessed"]
-    items = field.get("items")
-    for nested in [*(field.get("properties") or []), *([items] if isinstance(items, dict) else [])]:
+    items, entries = field.get("items"), field.get("map")
+    for nested in [*(field.get("properties") or []), *([items] if isinstance(items, dict) else []),
+                   *(entries[part] for part in ("key", "value") if isinstance(entries, dict) and part in entries)]:
         every.append(label(nested) if isinstance(nested, dict) else "unassessed")
     return next((worst for worst in ("direct", "unassessed") if worst in every), every[0])
 
@@ -306,19 +309,53 @@ def normalized(query):
 
 
 def unsupported(model):
-    """Why lineage of this SQL model's query may not show what its table holds, or None."""
+    """Why lineage of this model's query may not show what its table holds, as a (reason, fix) pair, or None."""
+    for kind, statements in (("a pre-statement", model.pre_statements), ("a post-statement", model.post_statements),
+                             ("an on_virtual_update statement", model.on_virtual_update)):
+        for statement in statements:
+            # Defining a macro, variable or temporary function, or granting access, writes no table.
+            if not (isinstance(statement, (MacroDef, exp.Declare, exp.Set, exp.Grant)) or isinstance(
+                    statement, exp.Create) and statement.kind == "FUNCTION" and statement.find(exp.TemporaryProperty)):
+                return (f"has {kind} that may change its table: "
+                        f"{statement.sql(dialect=DIALECT)[:80]}", "drop that statement or move its work into the query")
+    if model.kind.name in ("SEED", "EXTERNAL") or not model.is_sql:
+        return None
+    fix = "change that model so lineage can follow it"
     if model.kind.name not in KINDS:
-        return f"is a {model.kind.name} model"
+        return f"is a {model.kind.name} model", fix
     if getattr(model.kind, "when_matched", None):
-        return "merges rows with a custom when_matched"
-    if model.post_statements:
-        return "runs statements after its query, which may change the table"
+        return "merges rows with a custom when_matched", fix
     query = model.render_query_or_raise()
     if any(operation.args.get("by_name") for operation in query.find_all(exp.SetOperation)):
-        return "has a set operation BY NAME, which lineage matches by position"
+        return "has a set operation BY NAME, which lineage matches by position", fix
+    # SQLMesh expands * only from sources whose columns it knows; lineage counts an unexpanded one as one column.
+    if any(not isinstance(star.parent, exp.Count) for star in query.find_all(exp.Star)):
+        return ("selects * from a source whose columns SQLMesh does not know",
+                "declare the source's columns in external_models.yaml")
     if any(normalized(model.render_query_or_raise(**run)) != normalized(query) for run in RUNS):
-        return "renders another query for another run date or stage"
+        return "renders another query for another run date, stage or table state", fix
     return None
+
+
+def opaque(expression, name):
+    """(finding, fix) pairs for what lineage cannot follow in an expression into the columns it reads: a whole row, a
+    named window, a function sqlglot does not know as a built-in (a routine in a dataset is one), and a function of
+    no argument, such as SESSION_USER()."""
+    found = set()
+    for part in expression.walk():
+        if isinstance(part, exp.TableColumn):
+            found.add((f"reads the whole row {part.sql(dialect=DIALECT)} in {name}", "select its columns by name"))
+        elif isinstance(part, exp.Window) and part.args.get("alias"):
+            found.add((f"uses the named window {part.args['alias'].name} in {name}", "write the window inline"))
+        elif isinstance(part, exp.Anonymous):
+            call = part.parent if isinstance(part.parent, exp.Dot) and part.arg_key == "expression" else part
+            found.add((f"calls {call.sql(dialect=DIALECT)[:120]} in {name}, a function lineage cannot see into",
+                       "inline it"))
+        elif (isinstance(part, exp.Func) and next(part.iter_expressions(), None) is None
+              and not isinstance(part, NOTHING) and not isinstance(part.parent, exp.Window)):
+            found.add((f"reads {part.sql(dialect=DIALECT)} in {name}, which lineage cannot trace to a table column",
+                       REWRITE))
+    return found
 
 
 def trace(context, model, column, memo):
@@ -328,34 +365,31 @@ def trace(context, model, column, memo):
     if slot in memo:
         return memo[slot]
     sources, unresolved = set(), set()
-    if model.fqn not in memo and model.is_sql:
+    if model.fqn not in memo:
         memo[model.fqn] = unsupported(model)
-    if model.kind.name in ("SEED", "EXTERNAL"):
+    if memo[model.fqn]:
+        reason, fix = memo[model.fqn]
+        unresolved.add((f"comes from {name}, which {reason}", fix))
+    elif model.kind.name in ("SEED", "EXTERNAL"):
         sources.add((name, column))
     elif not model.is_sql:
         unresolved.add((f"comes from {name}, a Python model whose code lineage cannot read", "rewrite it in SQL"))
     elif column in model.managed_columns:
         unresolved.add((f"comes from {name}.{column}, which SQLMesh fills in itself", None))
-    elif memo[model.fqn]:
-        unresolved.add((f"comes from {name}, which {memo[model.fqn]}", "change that model so lineage can follow it"))
     else:
         for node in lineage(exp.column(column, quoted=True), model, trim_selects=False).walk():
-            # Lineage follows neither a whole row nor a named window into the columns they read, and cannot tell what
-            # a function of no column returns, such as SESSION_USER(), beside the columns it does follow.
-            hidden = {(f"reads the whole row {row.sql(dialect=DIALECT)} in {name}", "select its columns by name")
-                      for row in node.expression.find_all(exp.TableColumn)} | {
-                (f"uses the named window {window.args['alias'].name} in {name}", "write the window inline")
-                for window in node.expression.find_all(exp.Window) if window.args.get("alias")} | {
-                (f"reads {call.sql(dialect=DIALECT)[:120]} in {name}, which lineage cannot trace to a table column",
-                 REWRITE) for call in node.expression.find_all(exp.Func) if not isinstance(call, NOTHING)
-                and not isinstance(call.parent, exp.Window) and not call.find(exp.Column, exp.Star, exp.TableColumn)}
+            # Lineage stops at an UNNEST and follows only the columns in it, so read the UNNEST as well.
+            hidden = opaque(node.expression, name) | (
+                opaque(node.source, name) if isinstance(node.source, exp.UDTF) else set())
             unresolved |= hidden
             if node.downstream or hidden:
                 continue
             table = node.expression
             if not isinstance(table, exp.Table):
-                if not all(isinstance(part, NOTHING) for part in table.walk()):
-                    read = (exp.to_column(node.name).name if isinstance(table, exp.Placeholder)
+                # A leaf reads nothing unless it holds a column lineage could not place, or is a name from nowhere.
+                if (isinstance(table, exp.Identifier) and not isinstance(node.source, exp.UDTF)
+                        or table.find(exp.Column, exp.Placeholder, exp.Query)):
+                    read = (exp.to_column(node.name).name if isinstance(table, (exp.Placeholder, exp.Identifier))
                             else table.unalias().sql(dialect=DIALECT))
                     unresolved.add((f"reads {read[:120]} in {name}, which lineage cannot trace to a table column",
                                     REWRITE))
