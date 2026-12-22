@@ -1,0 +1,217 @@
+"""The serving ceiling and the metric keys an agent reader runs, checked on a copy of the example estate."""
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+
+import yaml
+
+from test_stringline import EXAMPLE, cli, commit
+
+CONTRACT = Path("contracts/commerce/orders.odcs.yaml")
+MODEL = Path("semantic/commerce.ossie.yaml")
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.estate = self.tmp / "estate"
+        shutil.copytree(EXAMPLE, self.estate)
+
+    def check(self, reviewed=False, *args):
+        env = os.environ | {"SCHEMA_CHANGE_REVIEWED": "1" if reviewed else "0"}
+        return cli("check", "--root", str(self.estate), *args, cwd=self.tmp, env=env)
+
+    def findings(self, result, codes):
+        """The (code, severity, path and message) of each finding with one of codes."""
+        found = []
+        for line in result.stderr.splitlines():
+            severity, _, rest = line.partition(": ") if line.startswith(("note: ", "warning: ")) else ("error", "", line)
+            code, _, text = rest.partition(" ")
+            if code in codes:
+                found.append((code, severity, text))
+        return found
+
+    def edit(self, path, change):
+        """Apply change to the parsed YAML at path and write it back."""
+        doc = yaml.safe_load((self.estate / path).read_text())
+        change(doc)
+        (self.estate / path).write_text(yaml.safe_dump(doc, sort_keys=False))
+
+    def serve(self, serving):
+        self.edit(Path("stringline.yaml"), lambda doc: doc.update(serving=serving) if serving else doc.pop("serving", None))
+
+    def properties(self, *pairs):
+        def change(doc):
+            doc["customProperties"] = [row for row in doc["customProperties"] if row["property"] in ("owner", "sourceEvent")]
+            doc["customProperties"] += [{"property": key, "value": value} for key, value in pairs]
+        self.edit(CONTRACT, change)
+
+    def column(self, name, **fields):
+        self.edit(CONTRACT, lambda doc: next(c for c in doc["schema"][0]["properties"] if c["name"] == name).update(fields))
+
+
+
+class Serving(Fixture):
+    def test_a_served_contract_needs_every_label_at_or_below_the_ceiling(self):
+        self.serve({"maxPersonalData": "none", "datasets": ["acme-prod.commerce"]})
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.findings(result, {"SL-SRV-001", "SL-SRV-002"}), [
+            ("SL-SRV-002", "error", f"{CONTRACT}:schema[0].properties[1]: served from acme-prod.commerce: personalData "
+             "indirect is above the serving ceiling none"),
+            ("SL-SRV-002", "error", f"{CONTRACT}:schema[0].properties[6]: served from acme-prod.commerce: needs a "
+             "personalData label at or below none"),
+        ])
+        # A label is required whatever the ceiling.
+        self.serve({"maxPersonalData": "direct", "datasets": ["acme-prod.commerce"]})
+        self.assertEqual([code for code, *_ in self.findings(self.check(), {"SL-SRV-002"})], ["SL-SRV-002"])
+        # Nested properties count.
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}],
+                    properties=[{"name": "reason"}])
+        self.assertIn("schema[0].properties[6].properties[0]", self.check().stderr)
+
+    def test_any_place_a_reader_looks_selects_the_table(self):
+        self.column("customer_id", customProperties=[{"property": "personalData", "value": "direct"}])
+        for name, serving, setup in (
+            ("Ossie identifier", "acme-prod.commerce", lambda: None),
+            ("servers", "acme-prod.commerce", lambda: self.properties(("bigqueryProject", "acme-prod"),
+                                                                     ("bigqueryDataset", "other"))),
+            ("custom properties", "acme-prod.agent_serving",
+             lambda: self.properties(("bigqueryProject", "acme-prod"), ("bigqueryDataset", "agent_serving"))),
+            ("dataset alone", "any-project.agent_serving", lambda: self.properties(("bigqueryDataset", "agent_serving"))),
+        ):
+            with self.subTest(name):
+                self.setUp()
+                self.column("customer_id", customProperties=[{"property": "personalData", "value": "direct"}])
+                setup()
+                self.serve({"maxPersonalData": "indirect", "datasets": [serving]})
+                self.assertIn(("SL-SRV-002", "error", f"{CONTRACT}:schema[0].properties[1]: served from {serving}: "
+                               "personalData direct is above the serving ceiling indirect"),
+                              self.findings(self.check(), {"SL-SRV-002"}))
+        self.setUp()
+        self.serve({"maxPersonalData": "none", "datasets": ["acme-prod.agent_serving"]})
+        result = self.check()
+        self.assertEqual(self.findings(result, {"SL-SRV-001", "SL-SRV-002"}), [])
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_contract_without_coordinates_fails_while_serving(self):
+        refunds = CONTRACT.with_name("refunds.odcs.yaml")
+        doc = yaml.safe_load((self.estate / CONTRACT).read_text())
+        doc.update(name="refunds", id="dataset:commerce/refunds")
+        doc["schema"][0].update(name="refunds", physicalName="refunds")
+        doc["servers"] = [{"server": "lake", "type": "postgres", "host": "db", "port": 5432, "database": "d", "schema": "s"}]
+        (self.estate / refunds).write_text(yaml.safe_dump(doc, sort_keys=False))
+        self.assertEqual(self.findings(self.check(), {"SL-SRV-001"}), [])
+        self.serve({"maxPersonalData": "direct", "datasets": ["acme-prod.agent_serving"]})
+        self.assertEqual(self.findings(self.check(), {"SL-SRV-001"}), [
+            ("SL-SRV-001", "error", f"{refunds}:customProperties: declare bigqueryProject and bigqueryDataset, or an Ossie "
+             "source identifier: without them a reader places this table in its own default dataset, which may be served"),
+        ])
+
+    def test_invalid_serving(self):
+        for serving in ({"maxPersonalData": "none"}, {"maxPersonalData": "low", "datasets": ["acme-prod.x"]},
+                        {"maxPersonalData": "none", "datasets": []}, {"maxPersonalData": "none", "datasets": ["x"]},
+                        {"maxPersonalData": "none", "datasets": ["acme-prod.x", "acme-prod.x"]}, ["acme-prod.x"]):
+            with self.subTest(serving=serving):
+                self.serve(serving)
+                result = self.check()
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual([code for code, *_ in self.findings(result, {"SL-MAN-011"})], ["SL-MAN-011"])
+
+    def test_less_serving_needs_review(self):
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
+        self.serve({"maxPersonalData": "indirect", "datasets": ["acme-prod.commerce", "acme-prod.agent_serving"]})
+        commit(self.estate)
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for serving, message in (
+            ({"maxPersonalData": "indirect", "datasets": ["acme-prod.commerce"]}, "stopped serving acme-prod.agent_serving"),
+            ({"maxPersonalData": "direct", "datasets": ["acme-prod.commerce", "acme-prod.agent_serving"]},
+             "raised maxPersonalData (indirect -> direct)"),
+            (None, "stopped serving acme-prod.agent_serving"),
+        ):
+            with self.subTest(serving=serving):
+                self.serve(serving)
+                found = self.findings(self.check(), {"SL-EVO-014"})
+                self.assertTrue(found and all(severity == "error" for _, severity, _ in found), found)
+                self.assertIn(message, found[0][2])
+                accepted = self.findings(self.check(reviewed=True), {"SL-EVO-014"})
+                self.assertTrue(accepted and all(severity == "note" for _, severity, _ in accepted), accepted)
+
+
+class MetricKeys(Fixture):
+    def metric(self, **data):
+        self.edit(MODEL, lambda doc: doc["metrics"][0]["nonportable_extensions"][0]["data"].update(data))
+
+    def semantic(self, result):
+        return [text.split(": ", 2)[-1] for _, _, text in self.findings(result, {"SL-SEM-003"})]
+
+    def test_an_executable_metric_resolves_against_its_contract(self):
+        self.metric(executable=True, date_field="placed_at")
+        self.assertEqual(self.semantic(self.check()),
+                         ["date_field placed_at of dataset:commerce/orders is TIMESTAMP, not DATE"])
+        self.column("placed_at", physicalType="DATE", logicalType="date")
+        result = self.check()
+        self.assertEqual(self.semantic(result), [])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # A logical type counts only without a physical type.
+        self.column("placed_at", physicalType="TIMESTAMP")
+        self.assertEqual(len(self.semantic(self.check())), 1)
+        self.edit(CONTRACT, lambda doc: next(c for c in doc["schema"][0]["properties"]
+                                             if c["name"] == "placed_at").pop("physicalType"))
+        self.assertEqual(self.semantic(self.check()), [])
+
+    def test_metric_keys(self):
+        self.column("placed_at", physicalType="DATE")
+        for data, expected in (
+            ({"executable": "yes"}, ["executable must be true or false"]),
+            ({"executable": "TRUE"}, ["an executable metric needs date_field"]),
+            ({"date_field": ""}, ["date_field must name a column"]),
+            ({"date_field": "missing"}, ["date_field missing is not a column of dataset:commerce/orders"]),
+            ({"source_tables": "acme-prod.commerce.orders"}, ["source_tables must list table names"]),
+            ({"source_tables": ["acme-prod.commerce.missing"]},
+             ["source table acme-prod.commerce.missing is no contract's table; name it project.dataset.table as its "
+              "Ossie identifier or bigqueryProject and bigqueryDataset place it"]),
+            ({"source_tables": ["acme-prod.commerce.orders", "acme-prod.commerce.orders"], "executable": True,
+              "date_field": "placed_at"}, ["an executable metric reads exactly one source table, not 2"]),
+            ({"source_tables": ["acme-prod.commerce.orders"], "executable": True, "date_field": "PLACED_AT"}, []),
+        ):
+            with self.subTest(data=data):
+                self.setUp()
+                self.column("placed_at", physicalType="DATE")
+                self.metric(**data)
+                self.assertEqual(self.semantic(self.check()), expected)
+
+    def test_a_required_partition_filter_is_the_date_field(self):
+        self.column("placed_at", physicalType="DATE")
+        self.metric(executable=True, date_field="placed_at")
+        self.properties(("partitionField", "order_id"), ("requirePartitionFilter", "true"))
+        self.assertEqual(self.semantic(self.check()), [
+            "dataset:commerce/orders requires a partition filter on order_id, not date_field placed_at"])
+        self.properties(("partitionField", "placed_at"), ("requirePartitionFilter", True))
+        result = self.check()
+        self.assertEqual(self.semantic(result), [])
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_partition_properties(self):
+        for pairs, expected in (
+            ((("requirePartitionFilter", "yes"),), "requirePartitionFilter must be true or false"),
+            ((("requirePartitionFilter", True),), "requirePartitionFilter needs partitionField"),
+            ((("partitionField", "missing"),), "partitionField 'missing' is not a column of this contract"),
+            ((("bigqueryDataset", "a"), ("bigqueryDataset", "b")), "repeats bigqueryDataset; a reader takes the first"),
+            ((("bigqueryProject", ""),), "bigqueryProject must be a non-empty string"),
+        ):
+            with self.subTest(pairs=pairs):
+                self.setUp()
+                self.properties(*pairs)
+                found = self.findings(self.check(), {"SL-CON-007"})
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0][2].endswith(expected), found)
+
+
+if __name__ == "__main__":
+    unittest.main()

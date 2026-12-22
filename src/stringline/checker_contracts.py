@@ -9,6 +9,10 @@ from .diagnostics import SchemaLoader
 from .event_schema import LABELS, lowered, pointer, rule
 
 
+# The contract custom properties that say where its table lives and how it is partitioned.
+TABLE_PROPERTIES = ("bigqueryProject", "bigqueryDataset", "partitionField", "requirePartitionFilter")
+
+
 def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
     reporter = Reporter(ctx)
     root = ctx.root
@@ -84,20 +88,24 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
                             if index not in matches and name in strongest})
         return assessments
 
-    def label(path, field, at):
+    def label(path, field, at, every=None):
         """The personalData label of the ODCS property field at at, or unassessed. The properties declared inside it,
-        as an object's properties or an array's items, are checked too; only a column's own label is exported."""
+        as an object's properties or an array's items, are checked too; only a column's own label is exported.
+        every collects (at, label) for the property and each one inside it."""
         labels = column_labels(field)
         for k, _ in labels[1:]:
             reporter.report("SL-CON-005", path, "repeats personalData; a property takes one label", f"{at}.customProperties[{k}]")
         for k, value in labels[:1]:
             reporter.require(value in LABELS, "SL-CON-005", path, "personalData must be none, indirect or direct",
                              f"{at}.customProperties[{k}].value")
+        own = labels[0][1] if len(labels) == 1 and labels[0][1] in LABELS else UNASSESSED
+        if every is not None:
+            every.append((at, own))
         for m, child in mapping_rows(field.get("properties")):
-            label(path, child, f"{at}.properties[{m}]")
+            label(path, child, f"{at}.properties[{m}]", every)
         if isinstance(field.get("items"), dict):
-            label(path, field["items"], f"{at}.items")
-        return labels[0][1] if len(labels) == 1 and labels[0][1] in LABELS else UNASSESSED
+            label(path, field["items"], f"{at}.items", every)
+        return own
 
     def contract_shape(error, path, doc):
         at = list(error.path)
@@ -134,6 +142,32 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
             return not reporter.named(path, f"servers[{at[1]}].{at[2]}", error.instance)
         return False
 
+    def table_properties(path, custom):
+        """The contract's BigQuery and partition custom properties, as an agent reader reads them."""
+        found = {}
+        for i, field in custom:
+            key = field.get("property")
+            if key not in TABLE_PROPERTIES:
+                continue
+            at = f"customProperties[{i}].value"
+            if key in found:
+                reporter.report("SL-CON-007", path, f"repeats {key}; a reader takes the first", at)
+                continue
+            value = field.get("value")
+            if key == "requirePartitionFilter":
+                if isinstance(value, str) and value.lower() in ("true", "false"):
+                    value = value.lower() == "true"
+                if not isinstance(value, bool):
+                    # Reported once here; the checks that read it treat it as unset.
+                    reporter.report("SL-CON-007", path, "requirePartitionFilter must be true or false", at)
+                    value = False
+            elif not (isinstance(value, str) and value):
+                reporter.report("SL-CON-007", path, f"{key} must be a non-empty string", at)
+                value = None
+            found[key] = value
+        return {"project": found.get("bigqueryProject"), "dataset": found.get("bigqueryDataset"),
+                "partition": found.get("partitionField"), "require_partition": found.get("requirePartitionFilter", False)}
+
     addresses, column_sources = {}, {}
     for path in visible(root, "contracts/*/*.odcs.yaml"):
         ns, name = path.parent.name, path.name.removesuffix(".odcs.yaml")
@@ -154,14 +188,14 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
                 continue
             custom = list(mapping_rows(doc.get("customProperties")))
             if isinstance(tables, list) and len(tables) == 1 and isinstance(tables[0], dict):
-                table, columns, matched, sources = tables[0], [], {}, {}
+                table, columns, matched, sources, every = tables[0], [], {}, {}, []
                 previous = base_column_labels(path) if str(path) in contract_history else []
                 fields = table.get("properties", [])
                 assessments = prior_assessments(fields, previous) if previous and isinstance(fields, list) else {}
                 unnamed = not isinstance(fields, list) or not all(isinstance(field, dict) for field in fields)
                 for j, field in mapping_rows(fields):
                     at = f"schema[0].properties[{j}]"
-                    personal = label(path, field, at)
+                    personal = label(path, field, at, every)
                     # Sinks and code read a column by its physical name; Cedar keeps the name.
                     column_name = field.get("name")
                     match = field.get("physicalName", column_name)
@@ -203,6 +237,11 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
                     reporter.require(other == id_, "SL-CON-003", path, f"address {address} is also declared by {other}")
                 owner = next((field.get("value") for _, field in custom if field.get("property") == "owner"), None)
                 reporter.exported(path, None, {"owner": owner})
+                ctx.tables[id_] = {"path": path, "table": physical, "labels": every, "complete": not unnamed,
+                                   "servers": {address.removeprefix("bigquery:").rsplit(".", 1)[0] for address in located},
+                                   "columns": {name.lower(): column for name, column in
+                                               ((f.get("name"), f) for _, f in mapping_rows(fields)) if isinstance(name, str)},
+                                   **table_properties(path, custom)}
                 ctx.facts[id_] = {"owner": owner, "status": doc.get("status"), "version": doc.get("version"),
                               "address": sorted(located),
                               # Sinks check no columns against a contract whose columns cannot all be read.

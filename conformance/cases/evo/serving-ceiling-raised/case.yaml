@@ -1,0 +1,18 @@
+description: Raising the serving ceiling serves more personal data, so it needs review.
+base: commerce
+history:
+  stringline.yaml: |
+    stringline: "0.2"
+    org: acme
+    external: {}
+    serving: {maxPersonalData: none, datasets: [acme-prod.archive]}
+files:
+  stringline.yaml: |
+    stringline: "0.2"
+    org: acme
+    external: {}
+    serving: {maxPersonalData: indirect, datasets: [acme-prod.archive]}
+expect:
+  exit: 1
+  diagnostics:
+  - {code: SL-EVO-014, path: stringline.yaml, field: serving.maxPersonalData}

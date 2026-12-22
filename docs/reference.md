@@ -285,6 +285,9 @@ org: "acme"             # your GitHub organization, lowercase
 verbs: [clicked]        # optional: past-tense event actions beyond the built-in list
 property_names: any     # optional: snake, the default, or any
 external: {}            # keep empty
+serving:                # optional: what an agent reader serves, see Serving
+  maxPersonalData: none
+  datasets: [acme-prod.agent_serving]
 ```
 
 `org` sets four conventions:
@@ -664,6 +667,64 @@ with a repeated logical name is compared with the strongest remaining
 merge-base assessment for that name. Only an unambiguous match within
 that logical name removes a base column from this fallback.
 
+### Serving
+
+`serving` in `stringline.yaml` names the BigQuery datasets an agent reader
+such as Refdesk serves from, and the highest `personalData` label a served
+column may carry. Every column of a contract whose table lives in a served
+dataset, nested properties included, needs an explicit label at or below
+`maxPersonalData` (`SL-SRV-002`). A column without a label fails, even under
+`maxPersonalData: direct`.
+
+A table lives where a reader looks for it: the three-part Ossie
+`source.identifier` of the dataset with the contract's ID, then the
+contract's `bigqueryProject` and `bigqueryDataset` custom properties. A
+BigQuery entry in ODCS `servers` also counts as served. With `serving` set,
+a contract needs an Ossie identifier or `bigqueryDataset` (`SL-SRV-001`),
+because a reader places a table without them in its own default dataset.
+Deleting a property therefore cannot take a table out of the check.
+
+Removing a dataset from `serving.datasets`, removing `serving`, or raising
+`maxPersonalData` since the merge base needs `schema-change-reviewed`
+(`SL-EVO-014`).
+
+```yaml
+customProperties:
+  - {property: bigqueryProject, value: acme-prod}
+  - {property: bigqueryDataset, value: agent_serving}
+  - {property: partitionField, value: order_date}
+  - {property: requirePartitionFilter, value: true}
+```
+
+`partitionField` must name a column of the contract, and
+`requirePartitionFilter: true` needs it (`SL-CON-007`). Views carry no
+partitioning metadata, so declare it for a view over a partitioned table.
+Each of the four properties may appear once.
+
+### Metric keys
+
+A top-level Ossie metric's `nonportable_extensions` may carry the keys an
+agent reader runs it with, under any vendor name:
+
+```yaml
+nonportable_extensions:
+  - vendor_name: acme
+    data:
+      source_tables: [acme-prod.agent_serving.daily_revenue]
+      executable: true
+      date_field: order_date
+```
+
+Each `source_tables` entry must be a contract's table, named
+`project.dataset.table` where its Ossie identifier or its `bigqueryProject`
+and `bigqueryDataset` place it. Without `source_tables`, the metric reads
+every dataset of its model that has a three-part identifier. An executable
+metric reads exactly one table and needs `date_field`. `date_field` must be
+a column of each table the metric reads, typed `DATE` in `physicalType`, or
+in `logicalType` when there is no `physicalType`. When the table sets
+`requirePartitionFilter: true`, `date_field` must be its `partitionField`
+(`SL-SEM-003`). The reader still checks the metric's SQL itself.
+
 ### Dataset schema changes
 
 When `datacontract breaking` reports a breaking change, raise the major
@@ -817,6 +878,7 @@ A released code keeps its meaning.
 | `SL-MAN-008` | component is not a component ID |
 | `SL-MAN-009` | a uses entry is not a distinct event major or dataset |
 | `SL-MAN-010` | property_names is not snake or any |
+| `SL-MAN-011` | serving is not a ceiling and a list of BigQuery datasets |
 | `SL-READ-001` | a file is not valid YAML |
 | `SL-READ-002` | a file is not valid JSON |
 | `SL-READ-003` | a required key is missing |
@@ -846,6 +908,9 @@ A released code keeps its meaning.
 | `SL-CON-004` | two columns of a dataset share a match name |
 | `SL-CON-005` | a column's personalData is not none, indirect or direct, or is given twice |
 | `SL-CON-006` | a contract does not match the packaged ODCS schema |
+| `SL-CON-007` | a contract's BigQuery or partition custom property is invalid |
+| `SL-SRV-001` | with serving set, a contract does not say where its table lives |
+| `SL-SRV-002` | a served column has no personalData label or one above the serving ceiling |
 | `SL-ONT-001` | an ontology name does not match its file or its file is not named after a namespace |
 | `SL-ONT-002` | an ontology lacks its default owner |
 | `SL-ONT-003` | a concept name has no reversible snake_case ID within the name limit |
@@ -855,6 +920,7 @@ A released code keeps its meaning.
 | `SL-ONT-007` | an event concept from an ontology is not an EntityType |
 | `SL-SEM-001` | an Ossie model name does not match its file, or the file is not named after a namespace |
 | `SL-SEM-002` | an Ossie model does not match the packaged schema |
+| `SL-SEM-003` | a metric's source_tables, executable or date_field does not resolve against the contracts |
 | `SL-POL-001` | a Cedar policy lacks @id |
 | `SL-POL-002` | a Cedar file cannot be split into policies |
 | `SL-EVT-001` | an event file name does not follow \<entity\>.\<action\>.v\<major\>.schema.yaml |
@@ -886,6 +952,7 @@ A released code keeps its meaning.
 | `SL-EVO-011` | a column's personalData label was removed |
 | `SL-EVO-012` | a dataset contract has a breaking change |
 | `SL-EVO-013` | a dataset contract was removed |
+| `SL-EVO-014` | a dataset stopped being served or the serving ceiling was raised |
 | `SL-SNK-001` | a sink profile does not match its file name |
 | `SL-SNK-002` | a sink mapping lacks its event major |
 | `SL-SNK-003` | a sink mapping names an event major no file declares |

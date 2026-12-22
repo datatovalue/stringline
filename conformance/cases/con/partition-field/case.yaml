@@ -1,0 +1,9 @@
+description: The partitionField a reader filters on must be a column of the contract.
+base: commerce
+files:
+  contracts/commerce/orders.odcs.yaml:
+    from: orders.odcs.yaml
+expect:
+  exit: 1
+  diagnostics:
+  - {code: SL-CON-007, path: contracts/commerce/orders.odcs.yaml, field: customProperties, contains: placed_on}
