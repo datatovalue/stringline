@@ -1,14 +1,39 @@
 """Check the serving ceiling and the metric keys an agent reader runs."""
-import re
+from datetime import date
 from pathlib import Path
+import re
+
+import yaml
 
 from .checker import CheckContext, Reporter, UNASSESSED, manifest, visible
+from .diagnostics import SchemaLoader
 from .event_schema import LABELS
 
 
 # A BigQuery dataset: project (optionally domain-scoped) and dataset.
 DATASET = re.compile(r"(?:[a-z0-9.-]+:)?[a-z][a-z0-9-]{4,28}[a-z0-9]\.[A-Za-z0-9_]{1,1024}")
 SETTINGS = Path("stringline.yaml")
+# The table names an agent reader runs a metric against: plain names, no wildcard or metadata table.
+PROJECT = re.compile(r"[A-Za-z0-9_]{1,1024}|[a-z][a-z0-9-]{4,28}[a-z0-9]")
+NAME = re.compile(r"[A-Za-z0-9_]{1,1024}")
+
+
+def first_difference(ours, theirs, at="the document"):
+    """Where a YAML 1.1 reader's value differs from Stringline's YAML 1.2 one, or None. A date the reader reads as a
+    date is the same value."""
+    if isinstance(theirs, date) and isinstance(ours, str):
+        return None
+    if isinstance(ours, dict) and isinstance(theirs, dict):
+        if list(ours) != list(theirs):
+            return at
+        return next((found for key in ours if (found := first_difference(ours[key], theirs[key], f"{at}.{key}"
+                                                                         if at != "the document" else str(key)))), None)
+    if isinstance(ours, list) and isinstance(theirs, list):
+        if len(ours) != len(theirs):
+            return at
+        return next((found for i, (a, b) in enumerate(zip(ours, theirs)) if (found := first_difference(a, b, f"{at}[{i}]"))),
+                    None)
+    return None if type(ours) is type(theirs) and ours == theirs else at
 
 
 def serving_settings(settings):
@@ -68,6 +93,16 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                 if found.is_file() and found.relative_to(ctx.root) not in checked:
                     reporter.report("SL-SRV-001", found.relative_to(ctx.root), f"an agent reader loads this file, but "
                                     f"Stringline checks only {layout}; move it there or out of {layer}/")
+            # A reader parses YAML 1.1, where an unquoted no is false and 010 is eight.
+            for path in checked:
+                try:
+                    text = ctx.read(path)
+                    differs = first_difference(yaml.load(text, Loader=SchemaLoader), yaml.safe_load(text))
+                except (OSError, yaml.YAMLError, ValueError):
+                    continue
+                if differs:
+                    reporter.report("SL-SRV-001", path, "an agent reader parses this value as YAML 1.1, which reads it "
+                                    "differently; quote it", differs)
 
     # Where a reader finds each table: an Ossie identifier wins, then bigqueryProject and bigqueryDataset. BigQuery
     # project IDs are lowercase, so a reader lowercases the project and keeps the dataset and table as spelled.
@@ -104,6 +139,10 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                             "customProperties")
         if not served:
             continue
+        for at, label in table["declared"]:
+            if label not in LABELS or LABELS.index(label) > LABELS.index(ceiling):
+                reporter.report("SL-SRV-002", path, f"served from {served[0]}: personalData {label} is above the serving "
+                                f"ceiling {ceiling}", at)
         if not table["complete"]:
             reporter.report("SL-SRV-002", path, f"served from {served[0]}, but its columns are not all declared and named, "
                             "so a reader could serve one no label covers")
@@ -168,6 +207,13 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
         if executable and not date_field:
             reporter.report("SL-SEM-003", path, "an executable metric needs date_field", f"{where}.nonportable_extensions")
             continue
+        if executable and find(sources[0]):
+            project, dataset, table_name = sources[0].strip().strip("`").split(".")
+            if not (PROJECT.fullmatch(project.lower()) and all(NAME.fullmatch(part) and not part.upper().startswith(
+                    ("INFORMATION_SCHEMA", "__TABLES")) for part in (dataset, table_name))):
+                reporter.report("SL-SEM-003", path, f"an executable metric reads a plain BigQuery table, not {sources[0]}",
+                                f"{where}.nonportable_extensions")
+                continue
         for name in sources:
             if not find(name) and not named:
                 reporter.report("SL-SEM-003", path, f"source table {name}, from the model's Ossie identifiers, is no "

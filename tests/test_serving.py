@@ -163,6 +163,26 @@ class Serving(Fixture):
         self.assertEqual([code for code, *_ in self.findings(self.check(), {"SL-SRV-001", "SL-SRV-002"})],
                          ["SL-SRV-001", "SL-SRV-002"])
 
+    def test_a_reader_parses_yaml_one_one(self):
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
+        self.serve({"maxPersonalData": "direct", "datasets": ["acme-prod.commerce"]})
+        model = (self.estate / MODEL).read_text()
+        (self.estate / MODEL).write_text(model.replace("  - name: orders ", "  - name: no ", 1).replace(
+            "commerce, orders]", "commerce, no]", 1))
+        self.assertIn(("SL-SRV-001", "error", f"{MODEL}:datasets[0].name: an agent reader parses this value as YAML 1.1, "
+                       "which reads it differently; quote it"), self.findings(self.check(), {"SL-SRV-001"}))
+        (self.estate / MODEL).write_text(model.replace("  - name: orders ", "  - name: 'no' ", 1))
+        self.assertNotIn("YAML 1.1", self.check().stderr)
+
+    def test_a_label_on_the_table_claims_no_more_than_the_ceiling(self):
+        self.column("status", customProperties=[{"property": "personalData", "value": "none"}])
+        self.serve({"maxPersonalData": "indirect", "datasets": ["acme-prod.commerce"]})
+        self.edit(CONTRACT, lambda doc: doc["schema"][0].update(
+            customProperties=[{"property": "personalData", "value": "direct"}]))
+        self.assertEqual(self.findings(self.check(), {"SL-SRV-002"}), [
+            ("SL-SRV-002", "error", f"{CONTRACT}:schema[0].customProperties: served from acme-prod.commerce: "
+             "personalData direct is above the serving ceiling indirect")])
+
     def test_a_string_source_is_no_identifier(self):
         self.edit(MODEL, lambda doc: doc["datasets"][0].update(source="acme-prod.commerce.orders"))
         result = self.check()
@@ -249,6 +269,13 @@ class MetricKeys(Fixture):
                 self.column("placed_at", physicalType="DATE")
                 self.metric(**data)
                 self.assertEqual(self.semantic(self.check()), expected)
+
+    def test_an_executable_metric_reads_a_plain_table(self):
+        self.column("placed_at", physicalType="DATE")
+        self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["acme-prod", "commerce", "orders_*"]))
+        self.metric(executable=True, date_field="placed_at")
+        self.assertEqual(self.semantic(self.check()), [
+            "an executable metric reads a plain BigQuery table, not acme-prod.commerce.orders_*"])
 
     def test_a_date_field_needs_a_source_table(self):
         self.edit(MODEL, lambda doc: doc["datasets"][0]["source"].update(identifier=["commerce", "orders"]))

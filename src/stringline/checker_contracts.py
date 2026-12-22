@@ -243,7 +243,12 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
                     reporter.require(other == id_, "SL-CON-003", path, f"address {address} is also declared by {other}")
                 owner = next((field.get("value") for _, field in custom if field.get("property") == "owner"), None)
                 reporter.exported(path, None, {"owner": owner})
-                ctx.tables[id_] = {"path": path, "table": physical, "labels": every,
+                # A reader reads labels only on columns, so one on the table or the contract must not claim more.
+                declared = [(at, value) for at, node in (("customProperties", doc), ("schema[0].customProperties", table))
+                            for _, value in column_labels(node)]
+                name = table.get("physicalName") or table.get("name") or doc.get("name")
+                ctx.tables[id_] = {"path": path, "table": name if isinstance(name, str) else None, "labels": every,
+                                   "declared": declared,
                                    "complete": not unnamed and isinstance(fields, list) and bool(fields),
                                    "servers": datasets,
                                    "columns": {name.lower(): column for name, column in
