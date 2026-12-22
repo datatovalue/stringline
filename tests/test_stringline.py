@@ -4610,7 +4610,7 @@ sys.exit(1)
         shutil.copytree(EXAMPLE, self.estate)
         commit(nested)
         result = self.check("--base", "HEAD~1")
-        self.assertIn("note: SL-GIT-002 HEAD~1 has no data/stringline.yaml; breaking-change checks compare nothing",
+        self.assertIn("note: SL-GIT-002 HEAD~1 has no data/stringline.yaml; breaking-change checks may compare nothing",
                       result.stderr)
         outputs.append(result.stderr)
         self.assertEqual([output for output in outputs if local in output or str(self.tmp) in output], [])

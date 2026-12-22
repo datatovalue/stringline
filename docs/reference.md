@@ -570,9 +570,9 @@ and `check` prints a note.
 On a push to `main`, CI compares with the commit that the push replaced,
 even after a force push. If the checkout lacks that commit, the check fails:
 it cannot compare. A push that creates the branch has nothing to compare, so
-CI uses `HEAD` and a clean estate prints `SL-GIT-004`. When there is nothing
-to compare, the text summary says breaking changes were not compared instead
-of listing event compatibility as passed.
+CI uses `HEAD` and a clean estate prints `SL-GIT-004`. When there may be
+nothing to compare, the text summary says event compatibility is not confirmed
+instead of listing it as passed.
 
 A push counts as reviewed only when one merged pull request accounts for all
 of it: the new commit's first parent is the replaced commit, GitHub lists
@@ -920,7 +920,7 @@ A released code keeps its meaning.
 | `SL-SNK-022` | a sink profile does not match the packaged schema |
 | `SL-SNK-023` | a copied dataset column needs an authored payload schema |
 | `SL-GIT-001` | there is no Git history, so breaking-change checks are skipped |
-| `SL-GIT-002` | the base has no stringline.yaml and no declarations to compare, so breaking-change checks compare nothing |
+| `SL-GIT-002` | the base has no stringline.yaml, so breaking-change checks may compare nothing |
 | `SL-GIT-003` | Git history cannot be read |
 | `SL-GIT-004` | the base is HEAD and the estate is clean |
 | `SL-EXP-001` | a schema or contract file differs from what export writes for the working estate |

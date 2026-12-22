@@ -14,11 +14,9 @@ import sys
 import yaml
 
 from . import __version__, agents, federation
-from .checker import Estate, HANDLE, PIN, WORKFLOW, cedar_entities, check, git, hidden, manifest, read_manifest, visible
+from .checker import Estate, HANDLE, PIN, WORKFLOW, cedar_entities, check, git, manifest, read_manifest, visible
 from .full import estate_binaries, full_check, semantic_reader
 from .diagnostics import Diagnostic, InputError, Invalid, git_failure, reason
-from .checker_events import EVENT_FILE
-from .event_schema import SHARED_DIR
 from .tools import install_tools
 
 TOKENS = {"@STRINGLINE_VERSION@": __version__, "@STRINGLINE_PIN@": PIN}
@@ -69,29 +67,8 @@ def has_history(root):
         raise Invalid(f"cannot read Git history: {reason}", code="SL-GIT-003") from None
 
 
-def compared_file(root, path, link, full):
-    """Whether a breaking-change check compares this base file, a symbolic link if link. When in doubt it says no, so
-    that a pass never claims a comparison that did not happen: a renamed sink profile does not count, although a
-    payload schema it still shares with the base is compared."""
-    if hidden(path) or path.parent == SHARED_DIR:
-        return False
-    layer, depth = path.parts[0], len(path.parts)
-    if layer == "events":
-        # At any depth: one that is not an event major now is reported as removed.
-        return bool(EVENT_FILE.fullmatch(path.name))
-    if layer == "services":
-        return full and depth == 3 and path.name == "openapi.yaml"
-    # Plain check compares a contract or a sink profile with the file now at its path, and never a link, as Git holds
-    # the link and not what it led to. check --full also reports a removed contract.
-    kept = not link and (root / path).exists()
-    if layer == "contracts":
-        return depth == 3 and path.name.endswith(".odcs.yaml") and (full or kept)
-    return depth == 2 and path.suffix == ".yaml" and kept
-
-
-def merge_base(root, ref, *, note_clean=True, full=False):
-    """Return the commit to diff against, or None outside Git or on an unborn branch, and the notes on it.
-    full says whether check --full also compares OpenAPI documents."""
+def merge_base(root, ref, *, note_clean=True):
+    """Return the commit to diff against, or None outside Git or on an unborn branch, and the notes on it."""
     if not has_history(root):
         if ref != "HEAD":
             raise Invalid(f"--base {ref} needs Git history", code="SL-GIT-003")
@@ -103,18 +80,12 @@ def merge_base(root, ref, *, note_clean=True, full=False):
         else:
             base = git("merge-base", "HEAD", ref, root=root).strip()
         listed = git("ls-tree", "--name-only", base, "--", "stringline.yaml", root=root).strip()
-        # The layers check and check --full compare these files with the base, which can hold them without a
-        # stringline.yaml. Placeholders such as events/.gitkeep compare nothing.
-        entries = git("ls-tree", "-r", "-z", base, "--", "events", "contracts", "sinks", "services",
-                      text=False, root=root).split(b"\0")
-        compared = listed or any(compared_file(root, Path(os.fsdecode(name)), mode.startswith(b"120000 "), full)
-                                 for mode, _, name in (entry.partition(b"\t") for entry in entries if entry))
         # The estate's place in its repository, never on this machine.
         prefix = git("rev-parse", "--show-prefix", root=root).strip()
     except subprocess.CalledProcessError as error:
         raise Invalid(f"cannot find the merge base of HEAD and {ref}: {git_failure(error)}", code="SL-GIT-003") from None
-    if not compared:
-        return base, [Diagnostic("SL-GIT-002", f"{ref} has no {prefix}stringline.yaml; breaking-change checks compare nothing",
+    if not listed:
+        return base, [Diagnostic("SL-GIT-002", f"{ref} has no {prefix}stringline.yaml; breaking-change checks may compare nothing",
                                  severity="note")]
     if note_clean and base == git("rev-parse", "HEAD", root=root).strip():
         # Git can warn about an unreadable directory while reporting a successful, empty status.
@@ -559,8 +530,7 @@ def run(argv):
         emit(output(argv), pin_notes + diagnostics, index)
         return int(any(d.severity == "error" for d in diagnostics))
     # Export validates the working estate and reports unreadable destinations at the typed path.
-    base, notes = (merge_base(root, "HEAD", note_clean=False) if args.command == "export"
-                   else merge_base(root, args.base, full=args.command == "check" and args.full))
+    base, notes = merge_base(root, "HEAD", note_clean=False) if args.command == "export" else merge_base(root, args.base)
     contracts = {}
     read = federation.contract_reader(estate, contracts) if args.command == "export" else estate.read
     documents = {}
@@ -593,10 +563,10 @@ def run(argv):
         hint = ""
         if not args.full and (visible(root, "semantic/*.ontology.yaml") or visible(root, "semantic/*.mapping.yaml")):
             hint = "; stringline check --full checks Ossie's rules"
-        # Say so when there was nothing to compare against, so a clean base never reads as a passed comparison.
-        uncompared = [d for d in notes if d.code in {"SL-GIT-001", "SL-GIT-002", "SL-GIT-004"}]
-        passed = ("typed references, sink fixtures and CODEOWNERS passed; breaking changes not compared: "
-                  f"{uncompared[0].message} ({uncompared[0].code})" if uncompared
+        # Say so when there may be nothing to compare with, so that never reads as a passed comparison.
+        unconfirmed = [d for d in notes if d.code in {"SL-GIT-001", "SL-GIT-002", "SL-GIT-004"}]
+        passed = ("typed references, sink fixtures and CODEOWNERS passed; event compatibility not confirmed: "
+                  f"{unconfirmed[0].message} ({unconfirmed[0].code})" if unconfirmed
                   else "typed references, event compatibility, sink fixtures and CODEOWNERS passed")
         print(f"check: {len(index)} definitions; {passed}{hint}")
     if steps and not args.json:

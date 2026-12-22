@@ -10,10 +10,10 @@
   instead of passing them as accepted notes.
 - A push whose replaced commit is missing from the checkout fails instead of
   silently comparing with `HEAD`.
-- When breaking changes were not compared (`SL-GIT-001`, `SL-GIT-002`,
-  `SL-GIT-004`), the `check` summary says so instead of listing event
-  compatibility as passed. `SL-GIT-002` now appears only when the base holds
-  neither a `stringline.yaml` nor any declarations to compare.
+- When there may be nothing to compare (`SL-GIT-001`, `SL-GIT-002`,
+  `SL-GIT-004`), the `check` summary says event compatibility is not confirmed
+  instead of listing it as passed. `SL-GIT-002` no longer claims that nothing
+  was compared: a base without a `stringline.yaml` can still hold declarations.
 - Estates pick up the new workflow with `stringline init --update`.
 
 ## 0.2.0 (2026-12-19)

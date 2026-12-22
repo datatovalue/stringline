@@ -12,7 +12,6 @@ import unittest
 
 import yaml
 
-from stringline.cli import compared_file
 from test_stringline import EXAMPLE, ROOT, commit, git, script
 
 
@@ -218,8 +217,8 @@ exit 1
         human = subprocess.run([sys.executable, "-m", "stringline.cli", "check", "--base", "HEAD"], cwd=self.repo,
                                env=os.environ, capture_output=True, text=True)
         self.assertEqual(human.returncode, 0, human.stderr)
-        self.assertIn("breaking changes not compared: base is HEAD", human.stdout)
-        self.assertNotIn("event compatibility", human.stdout)
+        self.assertIn("event compatibility not confirmed: base is HEAD", human.stdout)
+        self.assertNotIn("event compatibility,", human.stdout)
         for before in ("", "HEAD", "a" * 40, git(self.repo, "rev-parse", "HEAD^{tree}")):
             with self.subTest(before=before):
                 result, exports = self.select(GITHUB_EVENT_NAME="push", BEFORE=before)
@@ -227,79 +226,31 @@ exit 1
                 self.assertIn("Cannot compare", result.stderr)
                 self.assertEqual(exports, {})
 
-    def test_a_base_without_a_manifest_compares_what_it_holds(self):
-        def check(placeholders, schema):
+    def test_a_base_without_a_manifest_never_confirms_compatibility(self):
+        def check(name, source):
+            """Check the example against a base that holds only this path, with the content of this example file."""
             repo = Path(tempfile.mkdtemp(dir=self.tmp)) / "estate"
-            for name in placeholders:
-                (repo / name).parent.mkdir(parents=True, exist_ok=True)
-                if name == "sinks/prior.yaml":
-                    (repo / name).symlink_to("elsewhere.yaml")
-                else:
-                    (repo / name).touch()
-            if schema:
-                shutil.copytree(EXAMPLE / "events", repo / "events", dirs_exist_ok=True)
+            (repo / name).parent.mkdir(parents=True)
+            shutil.copy(EXAMPLE / source, repo / name)
             commit(repo, "before the manifest")
-            for name in placeholders:
-                (repo / name).unlink()
+            (repo / name).unlink()
             shutil.copytree(EXAMPLE, repo, dirs_exist_ok=True)
             commit(repo)
             return subprocess.run([sys.executable, "-m", "stringline.cli", "check", "--base", "HEAD~1"], cwd=repo,
-                                  env=os.environ, capture_output=True, text=True)
+                                  env=os.environ | {"SCHEMA_CHANGE_REVIEWED": "0"}, capture_output=True, text=True)
 
-        # None of these is compared: a placeholder, a shared schema, a file at the wrong depth, an event file
-        # without a major, an OpenAPI document outside --full, a symbolic link.
-        placeholders = ["events/.gitkeep", "services/README.md", "events/_shared/money.schema.yaml",
-                        "services/example/sinks/mock.yaml", "events/commerce/order.placed.schema.yaml",
-                        "services/checkout/openapi.yaml", "sinks/prior.yaml"]
-        for placeholder in placeholders:
-            with self.subTest(placeholder):
-                result = check([placeholder], schema=False)
+        contract, event = "contracts/commerce/orders.odcs.yaml", "events/commerce/order.placed.v1.schema.yaml"
+        for held in ("notes.yaml", contract):
+            with self.subTest(held):
+                result = check(held, contract)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("SL-GIT-002", result.stderr)
-                self.assertIn("breaking changes not compared", result.stdout)
-        result = check(placeholders, schema=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("SL-GIT-002", result.stderr)
-        self.assertIn("event compatibility", result.stdout)
-
-    def test_a_base_without_a_manifest_and_files_since_removed(self):
-        event, contract = "events/commerce/order.placed.v1.schema.yaml", "contracts/commerce/orders.odcs.yaml"
-
-        def codes(held, link):
-            """The Git and evolution codes of the example against a base of held, {path: the example file in it}."""
-            repo = Path(tempfile.mkdtemp(dir=self.tmp)) / "estate"
-            for name, source in held.items():
-                (repo / name).parent.mkdir(parents=True, exist_ok=True)
-                if link:
-                    (repo / name).symlink_to("elsewhere.yaml")
-                else:
-                    shutil.copy(EXAMPLE / source, repo / name)
-            commit(repo, "before the manifest")
-            for name in held:
-                (repo / name).unlink()
-            shutil.copytree(EXAMPLE, repo, dirs_exist_ok=True)
-            commit(repo)
-            result = subprocess.run([sys.executable, "-m", "stringline.cli", "check", "--base", "HEAD~1", "--json"],
-                                    cwd=repo, env=os.environ | {"SCHEMA_CHANGE_REVIEWED": "0"}, capture_output=True, text=True)
-            return {d["code"] for d in json.loads(result.stdout) if d["code"].startswith(("SL-GIT", "SL-EVO"))}
-
-        shipped = "order.shipped.v1.schema.yaml"
-        for name, held, link, expected in (
-                ("event major", {f"events/commerce/{shipped}": event}, False, {"SL-EVO-003"}),
-                ("linked event major", {f"events/commerce/{shipped}": event}, True, {"SL-EVO-003"}),
-                ("nested event file", {f"events/commerce/old/{shipped}": event}, False, {"SL-EVO-003"}),
-                ("contract at its path", {contract: contract}, False, set()),
-                ("renamed contract", {"contracts/commerce/old.odcs.yaml": contract}, False, {"SL-GIT-002"}),
-                ("sink at its path", {"sinks/crm.yaml": "sinks/crm.yaml"}, False, set()),
-                ("renamed sink", {"sinks/old.yaml": "sinks/crm.yaml"}, False, {"SL-GIT-002"})):
-            with self.subTest(name):
-                self.assertEqual(codes(held, link), expected)
-        # check --full reports a removed contract or OpenAPI document, also one that was a link at the base.
-        for name in ("contracts/commerce/old.odcs.yaml", "services/old/openapi.yaml"):
-            for link in (False, True):
-                with self.subTest(name, link=link):
-                    self.assertTrue(compared_file(EXAMPLE, Path(name), link, full=True))
-                    self.assertFalse(compared_file(EXAMPLE, Path(name), link, full=False))
+                self.assertIn("event compatibility not confirmed: HEAD~1 has no stringline.yaml", result.stdout)
+                self.assertNotIn("event compatibility,", result.stdout)
+        # What the base does hold is compared all the same.
+        result = check("events/commerce/order.shipped.v1.schema.yaml", event)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("SL-EVO-003", result.stderr)
 
     def lower_label(self):
         event = self.repo / "events/commerce/order.placed.v1.schema.yaml"
