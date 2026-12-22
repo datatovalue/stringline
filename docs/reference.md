@@ -735,7 +735,7 @@ agent reader runs it with, under any vendor name:
 
 ```yaml
 nonportable_extensions:
-  - vendor_name: acme
+  - vendor_name: refdesk
     data:
       source_tables: [acme-prod.agent_serving.daily_revenue]
       executable: true

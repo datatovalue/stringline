@@ -110,7 +110,9 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                 try:
                     differs = first_difference(ours, yaml.safe_load(text))
                 except RecursionError:
-                    differs = "the document"
+                    reporter.report("SL-SRV-001", path, "an agent reader cannot read this file, which nests too deeply or "
+                                    "holds an alias to itself; remove the cycle or flatten it")
+                    continue
                 except (yaml.YAMLError, ValueError) as error:
                     mark = getattr(error, "problem_mark", None)
                     where = f" at line {mark.line + 1}" if mark else ""
