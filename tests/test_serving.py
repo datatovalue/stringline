@@ -433,6 +433,26 @@ class MetricKeys(Fixture):
             ("net_minor", "type is FLOAT64, not STRING, INT64, BOOL or DATE"),
             ("status", "personalData is unassessed, not none"))]))
 
+    def test_a_dimension_type_may_be_an_alias(self):
+        self.column("placed_at", physicalType="DATE", logicalType="date")
+        self.executable()
+        for kind, usable in (("BIGINT", True), ("integer", True), ("STRING(20)", True), ("STRING(0)", False),
+                             ("INT64(3)", False), ("DATE(", False), ("ARRAY<STRING>", False)):
+            with self.subTest(kind=kind):
+                self.column("net_minor", semanticType="dimension", physicalType=kind)
+                self.assertEqual(self.sql_findings("SL-SEM-005")[1] == [], usable)
+
+    def test_two_contracts_of_one_table_leave_its_columns_to_the_reader(self):
+        self.column("placed_at", physicalType="DATE", logicalType="date")
+        self.executable("SUM(nett_minor)")
+        self.assertEqual(self.sql_findings()[0], 1)
+        self.properties(("bigqueryProject", "acme-prod"), ("bigqueryDataset", "commerce"))
+        doc = yaml.safe_load((self.estate / CONTRACT).read_text())
+        doc.update(id="dataset:commerce/archive", name="archive")
+        doc["schema"][0].update(name="archive", physicalName="orders")
+        (self.estate / CONTRACT.with_name("archive.odcs.yaml")).write_text(yaml.safe_dump(doc, sort_keys=False))
+        self.assertEqual(self.sql_findings()[1], [])
+
     def test_metric_keys(self):
         self.column("placed_at", physicalType="DATE")
         for data, expected in (

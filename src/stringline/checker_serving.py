@@ -19,7 +19,9 @@ SETTINGS = Path("stringline.yaml")
 PROJECT = re.compile(r"[A-Za-z0-9_]{1,1024}|[a-z][a-z0-9-]{4,28}[a-z0-9]")
 NAME = re.compile(r"[A-Za-z0-9_]{1,1024}")
 # The types an agent reader filters or splits a metric by, as BigQuery and ODCS name them.
-DIMENSION_TYPES = {"STRING", "INT64", "INTEGER", "BOOL", "BOOLEAN", "DATE"}
+# STRING, INT64, BOOL and DATE with the other names BigQuery takes for them.
+DIMENSION_TYPE = re.compile(r"STRING( *\( *[1-9]\d* *\))?|INT64|INT|INTEGER|SMALLINT|BIGINT|TINYINT|BYTEINT|BOOL|BOOLEAN|DATE",
+                            re.IGNORECASE | re.ASCII)
 DOMAIN_PROJECT = re.compile(rf"{DOMAIN}[a-z][a-z0-9-]{{4,28}}[a-z0-9]", re.IGNORECASE)
 
 
@@ -296,6 +298,9 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                 reporter.report("SL-SEM-003", path, f"executable metric source {spelled[id_]} is outside serving.datasets",
                                 f"{where}.nonportable_extensions")
             columns, personal = tables[id_]["columns"], tables[id_]["personal"]
+            # Where two contracts place one table, a reader picks one; with serving set, SL-SRV-001 reports them.
+            if len(find(sources[0])) > 1:
+                continue
             for name in read:
                 column = columns.get(name)
                 if column is None:
@@ -315,7 +320,7 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                     continue
                 kind = str(column.get("physicalType") or column.get("logicalType"))
                 why = (f"its type is {kind}, not STRING, INT64, BOOL or DATE" if
-                       kind.split("(")[0].strip().upper() not in DIMENSION_TYPES else
+                       not DIMENSION_TYPE.fullmatch(kind.strip()) else
                        f"its personalData is {personal.get(name)}, not none" if personal.get(name) != LABELS[0] else None)
                 if why:
                     reporter.report("SL-SEM-005", tables[id_]["path"], f"dimension {column['name']} cannot filter or split a "

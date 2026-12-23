@@ -771,27 +771,36 @@ in `logicalType` when there is no `physicalType`. When the table sets
 #### Metric SQL
 
 An executable metric's `expression.sql` is one BigQuery expression, held to
-the SQL below, so a metric that passes `stringline check` is one the reader
-can run (`SL-SEM-004`). Other metrics may use any SQL.
+the SQL below as it is written (`SL-SEM-004`). Other metrics may use any SQL.
 
 - **Aggregates.** `SUM`, `COUNT`, `COUNTIF`, `MIN`, `MAX` and `AVG`, at least
   one and none inside another. `COUNT` also takes `*` or one `DISTINCT`
   expression. Every column stands inside an aggregate, by its bare name.
-- **Around and inside them.** `+ - * /`, a minus sign, parentheses, numbers,
-  `SAFE_DIVIDE`, `COALESCE`, `IFNULL`, `NULLIF`, `ABS`, `ROUND` with an optional
-  whole number of decimals, and `CAST` to `FLOAT64`, `NUMERIC` or `INT64`.
+- **Around and inside them.** `+ - * /`, a minus sign, parentheses, decimal
+  numbers (`100`, `0.5`, `1e3`), `SAFE_DIVIDE`, `COALESCE`, `IFNULL`, `NULLIF`,
+  `ABS`, `ROUND` with an optional whole number of decimals, and `CAST` to
+  `FLOAT64`, `NUMERIC` or `INT64`, spelled so. Arithmetic, `SUM`, `AVG`, `ABS`,
+  `ROUND` and `SAFE_DIVIDE` take no string, date, `TRUE`, `FALSE` or `NULL`.
 - **Only inside an aggregate.** `IF(condition, a, b)`,
   `CASE WHEN condition THEN a ... END` and `CASE x WHEN literal THEN a ... END`,
   each `CASE` with an optional `ELSE`; and strings, `TRUE`, `FALSE`, `NULL` and
-  real calendar dates written `DATE '2026-12-31'`.
+  real calendar dates written `DATE '2026-12-31'`. A string stands in single
+  or double quotes, without a prefix such as `r`. In it, a backslash stands
+  only before a quote or another backslash.
 - **Conditions**, only in `IF`, `CASE WHEN` and `COUNTIF`. `=`, `<>`, `!=`, `<`,
-  `<=`, `>`, `>=`, `[NOT] BETWEEN`, `IS [NOT] NULL`, `[NOT] IN` with a list of
-  literals other than `NULL`, and a `BOOL` value such as a column. Combine them
-  with `AND`, `OR`, `NOT` and parentheses.
+  `<=`, `>`, `>=`, `[NOT] BETWEEN`, `IS [NOT] NULL`, and `[NOT] IN` with a list
+  of literals. Combine them with `AND`, `OR`, `NOT` and parentheses. A column,
+  `TRUE`, `FALSE`, `IF`, `CASE`, `COALESCE`, `IFNULL` or `NULLIF` may stand as a
+  condition too. A condition compares values, not other conditions, and never
+  with `NULL`, which is never true.
+
+The literals in an `IN` list and after `CASE x WHEN` are strings, numbers with
+an optional minus sign, dates, `TRUE` and `FALSE`, without parentheses.
 
 Nothing else is allowed: no other function, routine, query, window, `LIKE`,
-parameter or alias. The text is printable ASCII and holds no `--`, `/*`, `*/`,
-`#` or `;`, not even in a string.
+parameter or alias. A column whose name is a BigQuery reserved word stands in
+backticks. The text is printable ASCII, line breaks and tabs included, and
+holds no `--`, `/*`, `*/`, `#` or `;`, not even in a string.
 
 ```sql
 SAFE_DIVIDE(SUM(IF(channel IN ('web', 'app'), revenue, 0)), COUNT(DISTINCT order_id))
@@ -799,8 +808,11 @@ SAFE_DIVIDE(SUM(IF(channel IN ('web', 'app'), revenue, 0)), COUNT(DISTINCT order
 
 Each column it reads, and `date_field`, must be a column of the source table's
 contract, named as its `physicalName`, with a `personalData` label
-(`SL-SEM-004`). A reader can still refuse a metric for its own settings, such
-as its policies or a limit on query length.
+(`SL-SEM-004`, or `SL-SRV-002` for a missing label with `serving` set). When
+two contracts place that table, its columns are not checked. `check` does not
+compare column types, so `SUM` of a `STRING` column passes here and fails in
+BigQuery. A reader can also refuse a metric for its own settings, such as its
+policies or a limit on query length.
 
 [`conformance/metric-sql.json`](https://github.com/datatovalue/stringline/blob/main/conformance/metric-sql.json)
 holds accepted and refused expressions. Readers test their own parser against

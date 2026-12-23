@@ -1,107 +1,307 @@
 """The SQL an executable metric may use. docs/reference.md defines it and conformance/metric-sql.json holds its cases,
-which an agent reader tests its own parser against."""
+which an agent reader tests its own parser against. It is parsed here as written: a general SQL parser repairs text,
+such as a CASE without THEN, that is outside the definition."""
 from datetime import date
 import re
 
-import sqlglot
-from sqlglot import exp
-from sqlglot.errors import SqlglotError
 
-
-AGGREGATES = (exp.Sum, exp.Count, exp.CountIf, exp.Min, exp.Max, exp.Avg)
-LOGIC = (exp.And, exp.Or, exp.Not, exp.Paren)
-CONDITIONS = (exp.EQ, exp.NEQ, exp.LT, exp.LTE, exp.GT, exp.GTE, exp.In, exp.Between, exp.Is, exp.And, exp.Or, exp.Not)
-ONE, TWO = {"this"}, {"this", "expression"}
-# Every node an expression may hold and the arguments it may set, so IGNORE NULLS, ORDER BY, OVER or a table name
-# fails. Exact types only: a subclass is another construct.
-ALLOWED = {
-    exp.Sum: ONE, exp.Count: {"this", "big_int"}, exp.CountIf: ONE, exp.Min: ONE, exp.Max: ONE, exp.Avg: ONE,
-    exp.Distinct: {"expressions"}, exp.Star: set(),
-    exp.SafeDivide: TWO, exp.Nullif: TWO, exp.Coalesce: {"this", "expressions"}, exp.Round: {"this", "decimals"},
-    exp.Abs: ONE, exp.Add: TWO, exp.Sub: TWO, exp.Mul: TWO, exp.Div: TWO, exp.Neg: ONE, exp.Paren: ONE,
-    exp.Cast: {"this", "to"}, exp.DataType: ONE,
-    exp.If: {"this", "true", "false"}, exp.Case: {"this", "ifs", "default"},
-    exp.In: {"this", "expressions"}, exp.Between: {"this", "low", "high"}, exp.Is: TWO, exp.Not: ONE,
-    **dict.fromkeys((exp.EQ, exp.NEQ, exp.LT, exp.LTE, exp.GT, exp.GTE, exp.And, exp.Or), TWO),
-    exp.Column: ONE, exp.Identifier: {"this", "quoted"}, exp.Literal: {"this", "is_string"}, exp.Boolean: ONE,
-    exp.Null: set(),
-}
-NUMBERS = {exp.DataType.Type.DOUBLE, exp.DataType.Type.DECIMAL, exp.DataType.Type.BIGINT}
-COLUMN = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,299}")
+TOKEN = re.compile(r"""\s*(?:
+    (?P<string>'(?:[^'\\\r\n]|\\[\\'"])*'|"(?:[^"\\\r\n]|\\[\\'"])*")
+  | (?P<number>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.]))
+  | (?P<name>[A-Za-z_]\w*)
+  | `(?P<quoted>[A-Za-z_]\w*)`
+  | (?P<symbol><=|>=|<>|!=|[-+*/(),.=<>])
+  | (?P<end>\Z))""", re.VERBOSE | re.ASCII)
 # Tested on the text as written, so a string literal cannot hold them either.
 FORBIDDEN = ("--", "/*", "*/", "#", ";")
+# BigQuery's reserved words, and the functions it calls without parentheses: as a bare word none of them is a column.
+RESERVED = frozenset("""ALL AND ANY ARRAY AS ASC ASSERT_ROWS_MODIFIED AT BETWEEN BY CASE CAST COLLATE CONTAINS CREATE
+    CROSS CUBE CURRENT DEFAULT DEFINE DESC DISTINCT ELSE END ENUM ESCAPE EXCEPT EXCLUDE EXISTS EXTRACT FALSE FETCH
+    FOLLOWING FOR FROM FULL GROUP GROUPING GROUPS HASH HAVING IF IGNORE IN INNER INTERSECT INTERVAL INTO IS JOIN LATERAL
+    LEFT LIKE LIMIT LOOKUP MERGE NATURAL NEW NO NOT NULL NULLS OF ON OR ORDER OUTER OVER PARTITION PRECEDING PROTO
+    QUALIFY RANGE RECURSIVE RESPECT RIGHT ROLLUP ROWS SELECT SET SOME STRUCT TABLESAMPLE THEN TO TREAT TRUE UNBOUNDED
+    UNION UNNEST USING WHEN WHERE WINDOW WITH WITHIN
+    CURRENT_DATE CURRENT_DATETIME CURRENT_TIME CURRENT_TIMESTAMP""".split())
+AGGREGATES = ("SUM", "COUNT", "COUNTIF", "MIN", "MAX", "AVG")
+FUNCTIONS = ("SAFE_DIVIDE", "COALESCE", "IFNULL", "NULLIF", "ABS", "ROUND", "CAST", "IF")
+CAST_TYPES = ("FLOAT64", "NUMERIC", "INT64")
+COMPARISONS = ("=", "<>", "!=", "<", "<=", ">", ">=")
+# What a part of the expression is. ANY is a column, or a function that returns what it is given.
+ANY, NUMBER, STRING, DATE, BOOL, NULL, CONDITION = "any", "a number", "a string", "a date", "TRUE or FALSE", "NULL", "a condition"
 
 
-def is_date(node):
-    """Whether node is DATE '2026-12-31', which parses as a cast of the string."""
-    return type(node) is exp.Cast and node.to.this is exp.DataType.Type.DATE and type(node.this) is exp.Literal and \
-        node.this.is_string
+class Parser:
+    """Recursive descent over the definition. Each method reads one construct and returns what it is."""
 
+    def __init__(self, sql):
+        self.sql, self.at, self.tokens, self.columns = sql, 0, [], set()
+        self.inside = self.aggregated = False
+        place = 0
+        while not self.tokens or self.tokens[-1][0] != "end":
+            match = TOKEN.match(sql, place)
+            if not match:
+                rest = sql[place:].lstrip()
+                raise ValueError(f"{re.match(r'[0-9.][A-Za-z0-9_.]*|.', rest)[0]} is not allowed")
+            kind, place = match.lastgroup, match.end()
+            text = match[kind]
+            self.tokens.append((kind, text.upper() if kind == "name" else text, match.start(kind), place, text))
 
-def is_literal(node):
-    """A string, number, DATE, TRUE or FALSE. NULL is none: a comparison with it is never true."""
-    if type(node) is exp.Neg:
-        return type(node.this) is exp.Literal and not node.this.is_string
-    return type(node) in (exp.Literal, exp.Boolean) or is_date(node)
+    def peek(self, *words, ahead=0):
+        """Whether the next token is one of these words or symbols."""
+        kind, word, *_ = self.tokens[min(self.at + ahead, len(self.tokens) - 1)]
+        return kind in ("name", "symbol") and word in words
 
+    def take(self, *words):
+        """Read the next token if it is one of these words or symbols."""
+        found = self.peek(*words)
+        self.at += found
+        return found
 
-def spelled(node):
-    """The part of an expression to name in a refusal, as BigQuery spells it."""
-    if isinstance(node, (exp.Window, exp.Filter, exp.RawString)):
-        return {exp.Window: "OVER", exp.Filter: "FILTER", exp.RawString: "a raw string"}[type(node)]
-    text = node.sql(dialect="bigquery")
-    call = re.match(r"[A-Za-z_][\w.]*\(", text)
-    return f"{call[0]})" if call and isinstance(node, (exp.Func, exp.Dot)) else text[:80]
+    def expect(self, *words, hint=""):
+        if not self.take(*words):
+            self.refuse(hint or f"; {' or '.join(words)} is expected there")
 
+    def refuse(self, hint=""):
+        """Refuse the next token."""
+        kind, _, start, end, _ = self.tokens[self.at]
+        if kind == "end":
+            raise ValueError(f"it ends too early{hint.replace(' there', '')}")
+        raise ValueError(f"{self.sql[start:end]} is not allowed{hint}")
 
-def misplaced(node, inside):
-    """Why an allowed node may not stand where it does, or None. inside is whether it is in an aggregate."""
-    kind, parent, key = type(node), node.parent, node.arg_key
-    if kind in AGGREGATES:
-        return "an aggregate inside an aggregate" if inside else None
-    if kind is exp.Distinct:
-        return None if type(parent) is exp.Count and len(node.expressions) == 1 else "DISTINCT outside COUNT(DISTINCT x)"
-    if kind is exp.Star:
-        return None if type(parent) is exp.Count else "* outside COUNT(*)"
-    if kind is exp.Identifier:
-        return None if type(parent) is exp.Column else f"the name {node.name}"
-    if kind is exp.Column:
-        if not COLUMN.fullmatch(node.name):
-            return f"the column name {node.name}"
-        return None if inside else f"the column {node.name} outside an aggregate"
-    if kind is exp.Cast and node.to.this not in NUMBERS:
-        if not is_date(node):
-            return f"CAST to {node.to.sql(dialect='bigquery')}; only FLOAT64, NUMERIC and INT64 are"
-        try:
-            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", node.this.name):
-                raise ValueError
-            date.fromisoformat(node.this.name)
-        except ValueError:
-            return f"the date '{node.this.name}'"
-    if kind is exp.Round and node.args.get("decimals") is not None:
-        places = node.args["decimals"]
-        places = places.this if type(places) is exp.Neg else places
-        if not (type(places) is exp.Literal and places.is_int):
-            return "ROUND() to anything but a whole number of decimals"
-    if not inside and (kind in (exp.If, exp.Case, exp.Boolean, exp.Null, *CONDITIONS) or
-                       kind is exp.Literal and node.is_string):
-        return f"{spelled(node)} outside an aggregate"
-    if kind is exp.If and not (type(parent) is exp.Case and key == "ifs") and node.args.get("false") is None:
-        return "IF() without a third argument"
-    if kind is exp.Case and node.this and not all(is_literal(branch.this) for branch in node.args["ifs"]):
-        return "CASE x WHEN with anything but a literal"
-    if kind is exp.In and not (node.expressions and all(map(is_literal, node.expressions))):
-        return "IN with anything but a list of literals"
-    if kind is exp.Is and type(node.expression) is not exp.Null:
-        return "IS with anything but NULL"
-    if kind in CONDITIONS:
-        # A condition stands in IF, CASE WHEN or COUNTIF, there possibly under AND, OR, NOT and parentheses.
-        while type(parent) in LOGIC:
-            key, parent = parent.arg_key, parent.parent
-        if not (type(parent) is exp.CountIf or type(parent) is exp.If and key == "this" and
-                not (type(parent.parent) is exp.Case and parent.arg_key == "ifs" and parent.parent.this)):
-            return f"the condition {spelled(node)} outside IF, CASE WHEN and COUNTIF"
-    return None
+    def since(self, start):
+        """The text read since the token at this index."""
+        return self.sql[self.tokens[start][2]:self.tokens[self.at - 1][3]][:80]
+
+    def within(self, what):
+        if not self.inside:
+            raise ValueError(f"{what} outside an aggregate is not allowed")
+
+    def value(self, numeric=False):
+        """An expression that is no condition, and a number if numeric."""
+        start = self.at
+        kind = self.either()
+        if kind == CONDITION:
+            raise ValueError(f"the condition {self.since(start)} outside IF, CASE WHEN and COUNTIF is not allowed")
+        return self.number(kind, start) if numeric else kind
+
+    def number(self, kind, start):
+        if kind not in (ANY, NUMBER):
+            raise ValueError(f"{self.since(start)} is not allowed where a number is expected")
+        return NUMBER
+
+    def condition(self, kind=None, start=None):
+        """An expression that can be true, or a check that one just read since start can."""
+        if kind is None:
+            start, kind = self.at, self.either()
+        if kind not in (ANY, BOOL, CONDITION):
+            raise ValueError(f"{self.since(start)} is not allowed where a condition is expected")
+        return CONDITION
+
+    def either(self):
+        return self.joined("OR", lambda: self.joined("AND", self.negated))
+
+    def joined(self, word, part):
+        start = self.at
+        kind = part()
+        while self.peek(word):
+            self.within(f"the condition {self.since(start)} {word}")
+            self.condition(kind, start)
+            self.at += 1
+            start = self.at
+            kind = self.condition(part(), start)
+        return kind
+
+    def negated(self):
+        if not self.peek("NOT"):
+            return self.comparison()
+        self.within("NOT")
+        self.at += 1
+        start = self.at
+        return self.condition(self.negated(), start)
+
+    def comparison(self):
+        start = self.at
+        kind = self.sum()
+        negated = self.peek("NOT") and self.peek("IN", "BETWEEN", ahead=1)
+        if not (negated or self.peek("IN", "BETWEEN", "IS", *COMPARISONS)):
+            return kind
+        self.within(f"a condition on {self.since(start)}")
+        self.compared(kind, start)
+        self.at += negated
+        if self.take("IS"):
+            self.take("NOT")
+            self.expect("NULL")
+        elif self.take("IN"):
+            self.expect("(")
+            self.literal("IN")
+            while self.take(","):
+                self.literal("IN")
+            self.expect(")")
+        elif self.take("BETWEEN"):
+            self.operand()
+            self.expect("AND")
+            self.operand()
+        else:
+            self.at += 1
+            self.operand()
+        if self.peek("IN", "BETWEEN", "IS", *COMPARISONS):
+            raise ValueError(f"comparing the condition {self.since(start)} is not allowed")
+        return CONDITION
+
+    def operand(self):
+        start = self.at
+        self.compared(self.sum(), start)
+
+    def compared(self, kind, start):
+        if kind == CONDITION:
+            raise ValueError(f"comparing the condition {self.since(start)} is not allowed")
+        if kind == NULL:
+            raise ValueError("a comparison with NULL is never true and is not allowed; write IS NULL")
+
+    def sum(self):
+        return self.arithmetic(("+", "-"), lambda: self.arithmetic(("*", "/"), self.signed))
+
+    def arithmetic(self, operators, part):
+        start = self.at
+        kind = part()
+        while self.peek(*operators):
+            self.number(kind, start)
+            self.at += 1
+            start = self.at
+            kind = self.number(part(), start)
+        return kind
+
+    def signed(self):
+        if not self.take("-"):
+            return self.primary()
+        start = self.at
+        return self.number(self.signed(), start)
+
+    def literal(self, where):
+        """A string, number, date, TRUE or FALSE, and no NULL: a comparison with it is never true."""
+        kind, word, *_ = self.tokens[self.at]
+        signed = self.peek("-") and self.tokens[self.at + 1][0] == "number"
+        dated = word == "DATE" and self.tokens[self.at + 1][0] == "string"
+        if not (kind in ("string", "number") or signed or dated or self.peek("TRUE", "FALSE")):
+            self.refuse(f"; {where} takes only literals other than NULL")
+        self.signed()
+
+    def primary(self):
+        kind, word, start, _, text = self.tokens[self.at]
+        if self.take("("):
+            found = self.either()
+            self.expect(")")
+            return found
+        if kind == "name" and word == "CASE":
+            return self.case()
+        if kind not in ("string", "number", "name", "quoted"):
+            self.refuse()
+        after = self.tokens[self.at + 1]
+        if kind == "name" and after[0] == "string":
+            if word != "DATE":
+                raise ValueError(f"{'a raw string' if word == 'R' else text + ' before a string'} is not allowed")
+            self.within("a date")
+            self.at += 2
+            try:
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", after[1][1:-1], re.ASCII):
+                    raise ValueError
+                date.fromisoformat(after[1][1:-1])
+            except ValueError:
+                raise ValueError(f"the date {after[1]} is not allowed; write a real one as DATE '2026-12-31'") from None
+            return DATE
+        if kind == "name" and self.peek("(", ahead=1):
+            return self.call(word)
+        self.at += 1
+        if kind == "number":
+            return NUMBER
+        if kind == "string" or kind == "name" and word in ("TRUE", "FALSE", "NULL"):
+            self.within(text)
+            return STRING if kind == "string" else NULL if word == "NULL" else BOOL
+        if self.peek(".", "("):
+            begin = self.at - 1
+            while self.take(".") and self.tokens[self.at][0] in ("name", "quoted"):
+                self.at += 1
+            if self.peek("("):
+                raise ValueError(f"{self.since(begin)}() is not allowed")
+            raise ValueError(f"the qualified column {self.since(begin)} is not allowed; write the bare column name")
+        if kind == "name" and word in RESERVED:
+            self.at -= 1
+            self.refuse()
+        if len(text) > 300:
+            raise ValueError(f"the column name {text[:80]} is not allowed; it is longer than 300 characters")
+        self.within(f"the column {text}")
+        self.columns.add(text.lower())
+        return ANY
+
+    def case(self):
+        self.within("CASE")
+        self.expect("CASE")
+        simple = not self.peek("WHEN")
+        if simple:
+            self.value()
+        self.expect("WHEN")
+        while True:
+            self.literal("CASE x WHEN") if simple else self.condition()
+            self.expect("THEN")
+            self.value()
+            if not self.take("WHEN"):
+                break
+        if self.take("ELSE"):
+            self.value()
+        self.expect("END")
+        return ANY
+
+    def call(self, name):
+        if name not in AGGREGATES and name not in FUNCTIONS:
+            raise ValueError(f"{self.tokens[self.at][4]}() is not allowed")
+        if name == "IF":
+            self.within("IF()")
+        if name in AGGREGATES:
+            if self.inside:
+                raise ValueError(f"{name}() is an aggregate inside an aggregate, which is not allowed")
+            self.inside = self.aggregated = True
+        self.at += 2
+        kind, takes = NUMBER, f"; {name}() takes {'three' if name == 'IF' else 'two'} arguments"
+        if name == "COUNT":
+            if not self.take("*"):
+                self.take("DISTINCT")
+                self.value()
+        elif name == "COUNTIF":
+            self.condition()
+        elif name in ("MIN", "MAX"):
+            kind = self.value()
+        elif name == "CAST":
+            self.value()
+            self.expect("AS")
+            self.expect(*CAST_TYPES)
+        elif name == "IF":
+            self.condition()
+            for _ in range(2):
+                self.expect(",", hint=takes)
+                self.value()
+            kind = ANY
+        elif name in ("COALESCE", "IFNULL", "NULLIF"):
+            self.value()
+            if name != "COALESCE":
+                self.expect(",", hint=takes)
+                self.value()
+            while name == "COALESCE" and self.take(","):
+                self.value()
+            kind = ANY
+        else:
+            self.value(numeric=True)
+            if name == "SAFE_DIVIDE":
+                self.expect(",", hint=takes)
+                self.value(numeric=True)
+            elif name == "ROUND" and self.take(","):
+                self.take("-")
+                if not (self.tokens[self.at][0] == "number" and self.tokens[self.at][1].isdigit()):
+                    self.refuse("; ROUND() takes a whole number of decimals")
+                self.at += 1
+        self.expect(")")
+        if name in AGGREGATES:
+            self.inside = False
+        return kind
 
 
 def metric_columns(sql):
@@ -113,32 +313,13 @@ def metric_columns(sql):
     for text in FORBIDDEN:
         if text in sql:
             raise ValueError(f"{text} is not allowed, not even in a string")
+    parser = Parser(sql)
     try:
-        statements = sqlglot.parse(sql, read="bigquery")
-    except (SqlglotError, RecursionError):
-        raise ValueError("it does not parse as one BigQuery expression") from None
-    if len(statements) != 1 or statements[0] is None:
-        raise ValueError("it does not parse as one BigQuery expression")
-    aggregates, columns = 0, set()
-    # Depth first, so a refusal names the first part a person reads.
-    for node in statements[0].walk(bfs=False):
-        allowed = ALLOWED.get(type(node))
-        if allowed is None:
-            raise ValueError(f"{spelled(node)} is not allowed")
-        extra = [key for key, value in node.args.items() if key not in allowed and value not in (None, False, [])]
-        if extra:
-            if type(node) is exp.Column:
-                raise ValueError(f"the qualified column {spelled(node)} is not allowed; write the bare column name")
-            raise ValueError(f"{node.sql(dialect='bigquery')[:80]} is not allowed; its {extra[0]} is outside the allowed SQL")
-        ancestor, inside = node.parent, False
-        while ancestor is not None and not inside:
-            ancestor, inside = ancestor.parent, isinstance(ancestor, AGGREGATES)
-        why = misplaced(node, inside)
-        if why:
-            raise ValueError(f"{why} is not allowed" if not why.endswith(" are") else f"{why} allowed")
-        aggregates += type(node) in AGGREGATES
-        if type(node) is exp.Column:
-            columns.add(node.name.lower())
-    if not aggregates:
+        parser.value()
+    except RecursionError:
+        raise ValueError("it is nested too deeply") from None
+    if parser.tokens[parser.at][0] != "end":
+        parser.refuse()
+    if not parser.aggregated:
         raise ValueError("it has no aggregate (SUM, COUNT, COUNTIF, MIN, MAX or AVG)")
-    return sorted(columns)
+    return sorted(parser.columns)
