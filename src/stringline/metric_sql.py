@@ -17,7 +17,7 @@ FORBIDDEN = ("--", "/*", "*/", "#", ";")
 # BigQuery's reserved words, and the functions it calls without parentheses: as a bare word none of them is a column.
 RESERVED = frozenset("""ALL AND ANY ARRAY AS ASC ASSERT_ROWS_MODIFIED AT BETWEEN BY CASE CAST COLLATE CONTAINS CREATE
     CROSS CUBE CURRENT DEFAULT DEFINE DESC DISTINCT ELSE END ENUM ESCAPE EXCEPT EXCLUDE EXISTS EXTRACT FALSE FETCH
-    FOLLOWING FOR FROM FULL GROUP GROUPING GROUPS HASH HAVING IF IGNORE IN INNER INTERSECT INTERVAL INTO IS JOIN LATERAL
+    FOLLOWING FOR FROM FULL GRAPH_TABLE GROUP GROUPING GROUPS HASH HAVING IF IGNORE IN INNER INTERSECT INTERVAL INTO IS JOIN LATERAL
     LEFT LIKE LIMIT LOOKUP MERGE NATURAL NEW NO NOT NULL NULLS OF ON OR ORDER OUTER OVER PARTITION PRECEDING PROTO
     QUALIFY RANGE RECURSIVE RESPECT RIGHT ROLLUP ROWS SELECT SET SOME STRUCT TABLESAMPLE THEN TO TREAT TRUE UNBOUNDED
     UNION UNNEST USING WHEN WHERE WINDOW WITH WITHIN
@@ -41,9 +41,14 @@ class Parser:
             match = TOKEN.match(sql, place)
             if not match:
                 rest = sql[place:].lstrip()
+                if rest[0] in "'\"":
+                    raise ValueError(f"the string {rest[:40]} is not allowed; it does not end, or has a backslash before "
+                                     "something other than a quote or a backslash")
                 raise ValueError(f"{re.match(r'[0-9.][A-Za-z0-9_.]*|.', rest)[0]} is not allowed")
             kind, place = match.lastgroup, match.end()
             text = match[kind]
+            if kind == "number" and (int(text) >= 2 ** 63 if text.isdigit() else float(text) == float("inf")):
+                raise ValueError(f"the number {text[:40]} is not allowed; it is out of range")
             self.tokens.append((kind, text.upper() if kind == "name" else text, match.start(kind), place, text))
 
     def peek(self, *words, ahead=0):
@@ -89,6 +94,16 @@ class Parser:
             raise ValueError(f"{self.since(start)} is not allowed where a number is expected")
         return NUMBER
 
+    def common(self, start, *kinds):
+        """What an expression is that returns or compares values of these kinds. BigQuery reads a string beside a date
+        as one."""
+        known = set(kinds) - {ANY, NULL}
+        if known == {STRING, DATE}:
+            return DATE
+        if len(known) > 1:
+            raise ValueError(f"{self.since(start)} mixes {' and '.join(sorted(known))}, which is not allowed")
+        return known.pop() if known and ANY not in kinds else ANY if ANY in kinds else NULL
+
     def condition(self, kind=None, start=None):
         """An expression that can be true, or a check that one just read since start can."""
         if kind is None:
@@ -127,30 +142,34 @@ class Parser:
             return kind
         self.within(f"a condition on {self.since(start)}")
         self.compared(kind, start)
+        kinds = [kind]
         self.at += negated
         if self.take("IS"):
             self.take("NOT")
             self.expect("NULL")
         elif self.take("IN"):
             self.expect("(")
-            self.literal("IN")
+            kinds.append(self.literal("IN"))
             while self.take(","):
-                self.literal("IN")
+                kinds.append(self.literal("IN"))
             self.expect(")")
         elif self.take("BETWEEN"):
-            self.operand()
+            kinds.append(self.operand())
             self.expect("AND")
-            self.operand()
+            kinds.append(self.operand())
         else:
             self.at += 1
-            self.operand()
+            kinds.append(self.operand())
         if self.peek("IN", "BETWEEN", "IS", *COMPARISONS):
             raise ValueError(f"comparing the condition {self.since(start)} is not allowed")
+        self.common(start, *kinds)
         return CONDITION
 
     def operand(self):
         start = self.at
-        self.compared(self.sum(), start)
+        kind = self.sum()
+        self.compared(kind, start)
+        return kind
 
     def compared(self, kind, start):
         if kind == CONDITION:
@@ -184,7 +203,7 @@ class Parser:
         dated = word == "DATE" and self.tokens[self.at + 1][0] == "string"
         if not (kind in ("string", "number") or signed or dated or self.peek("TRUE", "FALSE")):
             self.refuse(f"; {where} takes only literals other than NULL")
-        self.signed()
+        return self.signed()
 
     def primary(self):
         kind, word, start, _, text = self.tokens[self.at]
@@ -235,21 +254,25 @@ class Parser:
 
     def case(self):
         self.within("CASE")
+        start = self.at
         self.expect("CASE")
         simple = not self.peek("WHEN")
-        if simple:
-            self.value()
+        compared, results = [self.value()] if simple else [], []
         self.expect("WHEN")
         while True:
-            self.literal("CASE x WHEN") if simple else self.condition()
+            if simple:
+                compared.append(self.literal("CASE x WHEN"))
+            else:
+                self.condition()
             self.expect("THEN")
-            self.value()
+            results.append(self.value())
             if not self.take("WHEN"):
                 break
         if self.take("ELSE"):
-            self.value()
+            results.append(self.value())
         self.expect("END")
-        return ANY
+        self.common(start, *compared)
+        return self.common(start, *results)
 
     def call(self, name):
         if name not in AGGREGATES and name not in FUNCTIONS:
@@ -260,6 +283,7 @@ class Parser:
             if self.inside:
                 raise ValueError(f"{name}() is an aggregate inside an aggregate, which is not allowed")
             self.inside = self.aggregated = True
+        start, values = self.at, []
         self.at += 2
         kind, takes = NUMBER, f"; {name}() takes {'three' if name == 'IF' else 'two'} arguments"
         if name == "COUNT":
@@ -271,23 +295,22 @@ class Parser:
         elif name in ("MIN", "MAX"):
             kind = self.value()
         elif name == "CAST":
-            self.value()
+            if self.value() == DATE:
+                raise ValueError("CAST() of a date is not allowed")
             self.expect("AS")
             self.expect(*CAST_TYPES)
         elif name == "IF":
             self.condition()
             for _ in range(2):
                 self.expect(",", hint=takes)
-                self.value()
-            kind = ANY
+                values.append(self.value())
         elif name in ("COALESCE", "IFNULL", "NULLIF"):
-            self.value()
+            values.append(self.value())
             if name != "COALESCE":
                 self.expect(",", hint=takes)
-                self.value()
+                values.append(self.value())
             while name == "COALESCE" and self.take(","):
-                self.value()
-            kind = ANY
+                values.append(self.value())
         else:
             self.value(numeric=True)
             if name == "SAFE_DIVIDE":
@@ -301,7 +324,7 @@ class Parser:
         self.expect(")")
         if name in AGGREGATES:
             self.inside = False
-        return kind
+        return self.common(start, *values) if values else kind
 
 
 def metric_columns(sql):

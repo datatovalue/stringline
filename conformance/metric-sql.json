@@ -72,6 +72,10 @@
     {"sql": "SUM(-a)", "accepted": true, "columns": ["a"]},
     {"sql": "COUNTIF(day > ordered + 7)", "accepted": true, "columns": ["day", "ordered"]},
     {"sql": "COUNTIF(path = 'a\\\\b')", "accepted": true, "columns": ["path"]},
+    {"sql": "COUNTIF(IF(is_new, active, FALSE))", "accepted": true, "columns": ["active", "is_new"]},
+    {"sql": "SUM(IF(is_new, 1, NULL))", "accepted": true, "columns": ["is_new"]},
+    {"sql": "COUNTIF(day BETWEEN '2026-01-01' AND DATE '2026-12-31')", "accepted": true, "columns": ["day"]},
+    {"sql": "MAX(IF(is_new, 'a', 'b'))", "accepted": true, "columns": ["is_new"]},
     {"sql": "", "accepted": false},
     {"sql": "   ", "accepted": false},
     {"sql": "revenue", "accepted": false, "refused": "the column revenue"},
@@ -167,6 +171,18 @@
     {"sql": "COUNTIF(quantity IN ((1), 2))", "accepted": false, "refused": "IN"},
     {"sql": "SUM(order)", "accepted": false, "refused": "order"},
     {"sql": "COUNTIF(day = CURRENT_DATE)", "accepted": false, "refused": "CURRENT_DATE"},
-    {"sql": "SUM(orders.`revenue`)", "accepted": false, "refused": "orders.`revenue`"}
+    {"sql": "SUM(orders.`revenue`)", "accepted": false, "refused": "orders.`revenue`"},
+    {"sql": "COUNTIF(IF(is_new, 1, 0))", "accepted": false, "refused": "a condition is expected"},
+    {"sql": "COUNTIF(CASE WHEN is_new THEN 1 END)", "accepted": false, "refused": "a condition is expected"},
+    {"sql": "SUM(IF(is_new, 'a', 'b'))", "accepted": false, "refused": "a number is expected"},
+    {"sql": "SUM(IF(is_new, 1, 'x'))", "accepted": false, "refused": "mixes"},
+    {"sql": "COUNTIF(ABS(quantity) = 'x')", "accepted": false, "refused": "mixes"},
+    {"sql": "COUNTIF(quantity IN (1, TRUE))", "accepted": false, "refused": "mixes"},
+    {"sql": "SUM(CASE quantity WHEN 1 THEN 1 WHEN 'b' THEN 2 END)", "accepted": false, "refused": "mixes"},
+    {"sql": "SUM(CAST(DATE '2026-01-01' AS INT64))", "accepted": false, "refused": "CAST()"},
+    {"sql": "SUM(graph_table)", "accepted": false, "refused": "graph_table"},
+    {"sql": "SUM(revenue) + 9223372036854775808", "accepted": false, "refused": "out of range"},
+    {"sql": "SUM(revenue) * 1e999", "accepted": false, "refused": "out of range"},
+    {"sql": "SUM(`net-revenue`)", "accepted": false}
   ]
 }

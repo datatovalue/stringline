@@ -775,18 +775,21 @@ the SQL below as it is written (`SL-SEM-004`). Other metrics may use any SQL.
 
 - **Aggregates.** `SUM`, `COUNT`, `COUNTIF`, `MIN`, `MAX` and `AVG`, at least
   one and none inside another. `COUNT` also takes `*` or one `DISTINCT`
-  expression. Every column stands inside an aggregate, by its bare name.
+  expression. Every column stands inside an aggregate, by its bare name of
+  letters, digits and underscores.
 - **Around and inside them.** `+ - * /`, a minus sign, parentheses, decimal
   numbers (`100`, `0.5`, `1e3`), `SAFE_DIVIDE`, `COALESCE`, `IFNULL`, `NULLIF`,
-  `ABS`, `ROUND` with an optional whole number of decimals, and `CAST` to
-  `FLOAT64`, `NUMERIC` or `INT64`, spelled so. Arithmetic, `SUM`, `AVG`, `ABS`,
-  `ROUND` and `SAFE_DIVIDE` take no string, date, `TRUE`, `FALSE` or `NULL`.
+  `ABS`, `ROUND` with an optional whole number of decimals (`2` or `-3`,
+  without parentheses), and `CAST` to `FLOAT64`, `NUMERIC` or `INT64`, spelled
+  so. Arithmetic, `SUM`, `AVG`, `ABS`,
+  `ROUND` and `SAFE_DIVIDE` take no string, date, `TRUE`, `FALSE` or `NULL`,
+  and `CAST` takes no date.
 - **Only inside an aggregate.** `IF(condition, a, b)`,
   `CASE WHEN condition THEN a ... END` and `CASE x WHEN literal THEN a ... END`,
   each `CASE` with an optional `ELSE`; and strings, `TRUE`, `FALSE`, `NULL` and
   real calendar dates written `DATE '2026-12-31'`. A string stands in single
-  or double quotes, without a prefix such as `r`. In it, a backslash stands
-  only before a quote or another backslash.
+  or double quotes, in one piece and without a prefix such as `r`. In it, a
+  backslash stands only before a quote or another backslash.
 - **Conditions**, only in `IF`, `CASE WHEN` and `COUNTIF`. `=`, `<>`, `!=`, `<`,
   `<=`, `>`, `>=`, `[NOT] BETWEEN`, `IS [NOT] NULL`, and `[NOT] IN` with a list
   of literals. Combine them with `AND`, `OR`, `NOT` and parentheses. A column,
@@ -796,6 +799,9 @@ the SQL below as it is written (`SL-SEM-004`). Other metrics may use any SQL.
 
 The literals in an `IN` list and after `CASE x WHEN` are strings, numbers with
 an optional minus sign, dates, `TRUE` and `FALSE`, without parentheses.
+
+One comparison, and the results of one `IF`, `CASE`, `COALESCE`, `IFNULL` or
+`NULLIF`, do not mix literals of different types, such as `1` and `'a'`.
 
 Nothing else is allowed: no other function, routine, query, window, `LIKE`,
 parameter or alias. A column whose name is a BigQuery reserved word stands in
@@ -809,10 +815,11 @@ SAFE_DIVIDE(SUM(IF(channel IN ('web', 'app'), revenue, 0)), COUNT(DISTINCT order
 Each column it reads, and `date_field`, must be a column of the source table's
 contract, named as its `physicalName`, with a `personalData` label
 (`SL-SEM-004`, or `SL-SRV-002` for a missing label with `serving` set). When
-two contracts place that table, its columns are not checked. `check` does not
-compare column types, so `SUM` of a `STRING` column passes here and fails in
-BigQuery. A reader can also refuse a metric for its own settings, such as its
-policies or a limit on query length.
+two contracts place that table, the columns its SQL reads are not checked.
+`check` does not compare column types, so `SUM` of a `STRING` column passes
+here and fails in BigQuery. A reader can also refuse a metric for its own settings, such as its
+policies or a limit on query length, and one older than this definition can
+refuse conditions.
 
 [`conformance/metric-sql.json`](https://github.com/datatovalue/stringline/blob/main/conformance/metric-sql.json)
 holds accepted and refused expressions. Readers test their own parser against
