@@ -6,7 +6,7 @@ name: customer_orders
 version: 1.0.0
 status: active
 description:
-  purpose: Orders per pseudonymous customer, served to agent readers.
+  purpose: Orders per pseudonymous customer.
 customProperties:
   - {property: owner, value: "group:default/commerce"}
   - {property: sourceDataset, value: "dataset:commerce/orders"}
@@ -19,8 +19,10 @@ schema:
     properties:
       - name: customer_key
         physicalType: STRING
+        primaryKey: true
+        description: SHA-256 of the customer email, hex encoded.
         customProperties:
           - {property: personalData, value: indirect}
           # customer_key is built from checkout_orders.customer_email, which is direct.
           - {property: lineageWaiver, value: "A SHA-256 hash of the email, served as a pseudonymous key. Reviewed by commerce, 2026-12-22."}
-      - {name: orders, physicalType: INT64, customProperties: [{property: personalData, value: none}]}
+      - {name: orders, physicalType: INT64, description: Orders the customer placed., customProperties: [{property: personalData, value: none}]}

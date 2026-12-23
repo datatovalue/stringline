@@ -1,14 +1,34 @@
 # Observe a SQLMesh project
 
 `observe_sqlmesh.py` keeps a SQLMesh project on BigQuery and a Stringline
-estate in step. It is a recipe, not part of the CLI: save it in the estate as
-`scripts/observe_sqlmesh.py` and run it from the estate root, in the SQLMesh
-project's own environment.
+estate in step. It is a recipe, not part of the CLI. Run it in the SQLMesh
+project's own environment, from a pinned Stringline commit so there is no copy
+to maintain. In a uv project, from the SQLMesh project's folder:
 
 ```sh
-python scripts/observe_sqlmesh.py --domain commerce path/to/sqlmesh   # write
-python scripts/observe_sqlmesh.py --check path/to/sqlmesh             # CI
+OBSERVE=https://raw.githubusercontent.com/datatovalue/stringline/<commit SHA>/examples/observe-sqlmesh/observe_sqlmesh.py
+uv run --locked "$OBSERVE" --estate path/to/estate --domain commerce .   # write
+uv run --locked "$OBSERVE" --estate path/to/estate --check .             # CI
 ```
+
+Pin the full commit SHA, not a tag or branch: `uv` downloads and runs what the
+URL serves. Or save the script in the estate as `scripts/observe_sqlmesh.py`
+and run that copy.
+
+There are two scopes:
+
+| | Default | `--served-only` |
+| --- | --- | --- |
+| Models | all | those whose view is in `serving.datasets` |
+| Contracts needed | every model and every source of a served column | the served models |
+| Columns, types, descriptions, required, primary key, partition | yes | yes |
+| Snapshot `observed/sqlmesh.json` | yes | no |
+| Lineage of served columns to labelled sources | yes | **no** |
+
+`--served-only` is the small start: it keeps what agents read true to what
+SQLMesh builds and asks nothing about sources. It cannot tell whether a
+column labelled `none` is built from an email address, so there a
+`personalData` label is only as good as its reviewer, and each run says so.
 
 It loads the project with `sqlmesh.Context` and no warehouse connection:
 every gateway's connection is swapped for an in-memory DuckDB whose catalog
@@ -32,8 +52,8 @@ because it names no project, the failure says which contract and what to
 change.
 
 - **Snapshot.** It writes `observed/sqlmesh.json`: each model's view as
-  `project.dataset.table`, its column names, types and descriptions, its grain
-  and its partition column. A model without `columns (...)` gets the types
+  `project.dataset.table`, its column names, types and descriptions, its grain,
+  its partition column and which columns a `not_null` audit covers. A model without `columns (...)` gets the types
   SQLMesh infers, marked `"columnsDeclared": false`. `--check` fails when the
   regenerated snapshot differs from the committed one.
 - **Schema.** A model whose columns or column types SQLMesh cannot tell (a
@@ -46,9 +66,24 @@ change.
   same types and no column twice, case aside. Types compare as BigQuery types,
   so `INTEGER` matches `INT64`. For a missing column it prints the block to
   paste. It never rewrites an existing contract.
+- **Descriptions.** Where a model has a description, its contract's
+  `description.purpose` must say the same, and so must each column's
+  `description`; line breaks and spacing do not count. The failure prints the
+  line to paste. A model or column without a description is not compared, so
+  the contract may add one. SQLMesh takes a comment beside a column in the
+  query as its description when the model has no `column_descriptions`.
+- **Required columns.** A column is `required: true` exactly when a `not_null`
+  audit covers it. An audit with a `condition`, one with `blocking := false`
+  and `not_null_non_blocking` let a null through, so they do not count.
+- **Primary key.** The columns with `primaryKey: true` must be one of the
+  model's grains, or the `unique_key` of an `INCREMENTAL_BY_UNIQUE_KEY` model
+  without a grain. A model with neither may have no primary key in its
+  contract. SQLMesh does not test a grain; add a `unique_values` or
+  `unique_combination_of_columns` audit for that.
 - **Missing contracts.** Without `--check`, it creates
   `contracts/<domain>/<table>.odcs.yaml` for a model with no contract: its
-  columns, types, descriptions and coordinates, and no `personalData` label.
+  columns, types, descriptions, required columns, primary key and coordinates,
+  and no `personalData` label.
   `stringline check` fails on a served contract until someone labels each
   column. `--owner` sets the owner group; it defaults to the domain.
 - **Partitions.** Views carry no partitioning metadata, so a partitioned
@@ -147,7 +182,20 @@ rest of the contract, by the contract's code owners.
 
 ## Wire it into an estate
 
-The estate pins the SQLMesh repository at a commit and checks a fresh
+When the estate and the SQLMesh project share a repository, one pull request
+changes both, so only the script needs a pin. Add this to `estate.mk`, with
+the path to your project:
+
+```make
+OBSERVE_SQLMESH := https://raw.githubusercontent.com/datatovalue/stringline/0123456789abcdef0123456789abcdef01234567/examples/observe-sqlmesh/observe_sqlmesh.py
+ESTATE_CHECKS += observe-sqlmesh
+observe-sqlmesh:
+	cd ../sqlmesh && uv run --locked "$(OBSERVE_SQLMESH)" --estate "$(CURDIR)" --check --served-only .
+```
+
+Drop `--served-only` once the sources have contracts.
+
+When SQLMesh lives in another repository, the estate pins the SQLMesh repository at a commit and checks a fresh
 checkout of it each run, so no model, macro or `.env` file left by an earlier
 pin or a local edit is read. Add this to `estate.mk`. The runner needs read
 access to the SQLMesh repository, and the last line runs the script in that

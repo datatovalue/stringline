@@ -2,12 +2,13 @@
 
 Run it from the estate root, in the SQLMesh project's own environment:
 
-    python scripts/observe_sqlmesh.py [--check] [--domain NS] path/to/sqlmesh/project
+    python observe_sqlmesh.py [--check] [--served-only] [--domain NS] path/to/sqlmesh/project
 
 Without --check it writes observed/sqlmesh.json and creates a contract for each model that has none. With --check it
-writes nothing. Either way it fails on any difference between a model and its contract, on a partitioned model whose
-contract does not require the partition filter, and on a served column unless its lineage shows that it reads only
-source columns labelled none or indirect. A lineageWaiver with a reason accepts the rest. See
+writes nothing. Either way it fails on any difference between a model and its contract: columns, types, descriptions,
+required columns, primary key and partition filter. It also fails on a served column unless its lineage shows that it
+reads only source columns labelled none or indirect. A lineageWaiver with a reason accepts the rest. --served-only
+compares only the served models with their contracts: no lineage and no snapshot. See
 examples/observe-sqlmesh/README.md in Stringline.
 """
 import argparse
@@ -79,6 +80,31 @@ def view(table):
     return f"{table.catalog}.{table.db}.{table.name}"
 
 
+def plain(node):
+    """The lowercased columns of a grain or an audit argument that is a column or a list of columns, else none."""
+    parts = [node.this] if isinstance(node, exp.Paren) else (
+        node.expressions if isinstance(node, (exp.Tuple, exp.Array)) else [node])
+    return tuple(part.name.lower() for part in parts) if all(isinstance(part, exp.Column) for part in parts) else ()
+
+
+def not_null(model):
+    """The lowercased columns a not_null audit holds for every row: no condition, and one that stops the run."""
+    found = set()
+    for name, args in model.audits:
+        blocking = args.get("blocking")
+        if name == "not_null" and "columns" in args and "condition" not in args and (
+                blocking is None or blocking == exp.true()):
+            found.update(plain(args["columns"]))
+    return found
+
+
+def grains(model):
+    """The sets of lowercased columns that identify a row: each grain, or else the whole unique key the model merges
+    on. The unique key of an SCD model identifies none, as its history repeats it."""
+    merged = model.unique_key if model.kind.name == "INCREMENTAL_BY_UNIQUE_KEY" else []
+    return [set(columns) for columns in map(plain, model.grains or [exp.Tuple(expressions=merged)]) if columns]
+
+
 def observe(context):
     """Each materialized model by its view, and the snapshot of their columns, descriptions, grain and partition."""
     models, entries = {}, []
@@ -87,7 +113,7 @@ def observe(context):
             continue
         name = view(model.fully_qualified_table)
         partitions = {column.name for part in model.partitioned_by for column in part.find_all(exp.Column)}
-        models[name] = model
+        models[name], required = model, not_null(model)
         entries.append({
             "view": name,
             "description": model.description,
@@ -95,7 +121,8 @@ def observe(context):
             "partition": ",".join(sorted(partitions)) or None,
             "columnsDeclared": model.columns_to_types_ is not None,
             "columns": [{"name": column, "type": kind.sql(dialect=DIALECT),
-                         "description": model.column_descriptions.get(column)}
+                         "description": model.column_descriptions.get(column),
+                         "required": column.lower() in required}
                         for column, kind in (model.columns_to_types or {}).items()],
         })
     entries.sort(key=lambda entry: entry["view"])
@@ -195,10 +222,11 @@ def index(estate):
         for place in places or ([None] if dataset else []):
             short = ".".join(place.rsplit(".", 2)[1:]) if place else f"{dataset}.{name}"
             tables.setdefault(short.lower(), []).append((contract, place))
-    return tables
+    return tables, served
 
 
 def read_estate(estate):
+    """The contracts by table, and the served datasets."""
     try:
         return index(estate)
     except Exception as error:  # Nothing is checked or created against a partly read estate.
@@ -220,8 +248,10 @@ def find(tables, name):
     return found, "; ".join(fixes)
 
 
-def column_line(column):
+def column_line(column, key=()):
     fields = [f"name: {scalar(column['name'])}", f"physicalType: {scalar(column['type'])}"]
+    fields += ["primaryKey: true"] if column["name"].lower() in key else []
+    fields += ["required: true"] if column["required"] else []
     if column["description"]:
         fields.append(f"description: {scalar(column['description'])}")
     return "      - {" + ", ".join(fields) + "}"
@@ -232,7 +262,7 @@ def partition_lines(column):
             "  - {property: requirePartitionFilter, value: true}"]
 
 
-def new_contract(entry, domain, owner):
+def new_contract(entry, model, domain, owner):
     project, dataset, table = entry["view"].rsplit(".", 2)
     lines = [f"# Created by observe_sqlmesh.py from {entry['view']}. Review it, then label each column's personalData.",
              "apiVersion: v3.2.0", "kind: DataContract", f"id: {scalar(f'dataset:{domain}/{table}')}",
@@ -245,7 +275,7 @@ def new_contract(entry, domain, owner):
     if entry["partition"]:
         lines += partition_lines(entry["partition"])
     lines += ["schema:", f"  - name: {scalar(table)}", f"    physicalName: {scalar(table)}", "    physicalType: view",
-              "    properties:", *map(column_line, entry["columns"])]
+              "    properties:", *(column_line(column, next(iter(grains(model)), ())) for column in entry["columns"])]
     return "\n".join(lines) + "\n"
 
 
@@ -254,7 +284,7 @@ def unlinked(estate, path):
     return path.parent.resolve() == estate / path.parent.relative_to(estate) and not path.is_symlink()
 
 
-def create(entry, estate, args, problems, notes):
+def create(entry, model, estate, args, problems, notes):
     """Create the missing contract of a model, never overwriting a file."""
     table = entry["view"].rsplit(".", 1)[1]
     if not (args.domain and NAMESPACE.fullmatch(args.domain) and NAME.fullmatch(table)):
@@ -267,11 +297,47 @@ def create(entry, estate, args, problems, notes):
         if not unlinked(estate, path):
             raise FileExistsError
         with path.open("x", encoding="utf-8") as output:
-            output.write(new_contract(entry, args.domain, args.owner or args.domain))
+            output.write(new_contract(entry, model, args.domain, args.owner or args.domain))
         notes.append(f"{path.relative_to(estate)}: created from {entry['view']}; label each column's personalData")
     except FileExistsError:
         problems.append(f"{path.relative_to(estate)}: exists or is a link, so {entry['view']} has no contract; give "
                         "the existing contract bigqueryProject and bigqueryDataset, or write one by hand")
+
+
+def differs(ours, theirs):
+    """Whether a model's description is not the contract's, line breaks and spacing aside. A model without one says
+    nothing to compare."""
+    return bool(ours) and " ".join(str(ours).split()) != " ".join(str(theirs or "").split())
+
+
+def compare_text(entry, model, contract, problems):
+    """Descriptions, required columns and primary key of a model against its contract."""
+    at, name = contract["path"], entry["view"]
+    about = contract["doc"].get("description")
+    if differs(entry["description"], about.get("purpose") if isinstance(about, dict) else about):
+        problems.append(f"{at}: its description is not the one of {name}; under description, set\n"
+                        f"  purpose: {scalar(' '.join(entry['description'].split()))}")
+    for column in entry["columns"]:
+        field = contract["columns"].get(column["name"].lower())
+        if field is None:
+            continue
+        if differs(column["description"], field.get("description")):
+            problems.append(f"{at}: column {column['name']}: its description is not the one in {name}; set\n"
+                            f"  description: {scalar(' '.join(column['description'].split()))}")
+        if column["required"] and field.get("required") is not True:
+            problems.append(f"{at}: column {column['name']}: {name} audits it as not_null; set required: true")
+        elif field.get("required") is True and not column["required"]:
+            problems.append(f"{at}: column {column['name']}: it is required, but {name} has no not_null audit for it; "
+                            "add the audit, or remove required")
+    declared = {column for column, field in contract["columns"].items() if field.get("primaryKey") is True}
+    keys = grains(model)
+    if keys and declared not in keys:
+        problems.append(f"{at}: its primary key is {', '.join(sorted(declared)) or 'missing'}, but the grain of {name} is "
+                        f"{' or '.join(', '.join(sorted(key)) for key in keys)}; set primaryKey: true on exactly those "
+                        "columns")
+    elif declared and not keys:
+        problems.append(f"{at}: its primary key is {', '.join(sorted(declared))}, but {name} declares no grain of "
+                        "columns; add the grain, or remove primaryKey")
 
 
 def compare(entry, contract, problems):
@@ -456,7 +522,16 @@ def run(context, estate, args):
     problems, notes = [], []
     models, entries, snapshot = observe(context)
     target = estate / SNAPSHOT
-    if args.check:
+    if args.served_only:
+        _, served = read_estate(estate)
+        if not served:
+            sys.exit("--served-only needs serving.datasets in the estate's stringline.yaml")
+        entries = [entry for entry in entries if key(entry["view"].rsplit(".", 1)[0], 2) in served]
+        if not entries:
+            sys.exit(f"no model of this project has its view in serving.datasets ({', '.join(sorted(served))})")
+        notes.append(f"served models compared: {len(entries)}; --served-only does not trace their columns to the sources, "
+                     "so nothing here checks a personalData label")
+    elif args.check:
         if not target.is_file() or target.read_text(encoding="utf-8") != snapshot:
             problems.append(f"{SNAPSHOT}: differs from the SQLMesh project; run without --check and review the diff")
     else:
@@ -472,7 +547,7 @@ def run(context, estate, args):
             found = f"SQLMesh cannot render its query ({str(error)[:200]}); fix the model"
         problems += [f"{entry['view']}: {found}"] if found else []
         known += [] if found else [entry]
-    tables = read_estate(estate)
+    tables, _ = read_estate(estate)
     for entry in known:
         contracts, hint = find(tables, entry["view"])
         if contracts:
@@ -480,8 +555,8 @@ def run(context, estate, args):
         if args.check or hint:
             problems.append(f"{entry['view']}: no contract names this view; {hint or 'run without --check to create one'}")
         else:
-            create(entry, estate, args, problems, notes)
-    tables = read_estate(estate)
+            create(entry, models[entry["view"]], estate, args, problems, notes)
+    tables, _ = read_estate(estate)
     memo = {}
     for entry in known:
         contracts, _ = find(tables, entry["view"])
@@ -491,10 +566,12 @@ def run(context, estate, args):
         if len(contracts) != 1:
             continue
         compare(entry, contracts[0], problems)
+        compare_text(entry, models[entry["view"]], contracts[0], problems)
         if contracts[0]["served"]:
             if not entry["columnsDeclared"]:
                 problems.append(f"{entry['view']}: a served model must declare columns (...) in its MODEL block")
-            check_lineage(context, models[entry["view"]], entry, contracts[0], tables, memo, problems, notes)
+            if not args.served_only:
+                check_lineage(context, models[entry["view"]], entry, contracts[0], tables, memo, problems, notes)
     for note in notes:
         print(f"note: {note}")
     for problem in problems:
@@ -506,6 +583,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("project", type=Path, help="the SQLMesh project, checked out at the commit the estate pins")
     parser.add_argument("--check", action="store_true", help="write nothing; fail on any difference")
+    parser.add_argument("--served-only", action="store_true", help="compare only the models in serving.datasets with "
+                        "their contracts; no lineage, no snapshot")
     parser.add_argument("--estate", type=Path, default=Path.cwd(), help="the Stringline estate (default: here)")
     parser.add_argument("--gateway", help="the SQLMesh gateway whose default project names the views")
     parser.add_argument("--domain", help="the namespace of contracts this creates, as in contracts/<domain>/")
