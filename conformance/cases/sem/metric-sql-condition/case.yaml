@@ -1,0 +1,10 @@
+description: An executable metric may hold a condition inside its aggregate.
+base: minimal
+files:
+  org/catalog-info.yaml: {from: group.yaml}
+  contracts/sales/daily.odcs.yaml: {from: daily.odcs.yaml}
+  semantic/sales.ossie.yaml: {from: sales.ossie.yaml}
+expect:
+  exit: 0
+  diagnostics: []
+  absent: ["warning:SL-SEM-005"]

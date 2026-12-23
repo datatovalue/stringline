@@ -1,0 +1,19 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: dataset:sales/daily
+domain: sales
+name: daily
+version: 1.0.0
+status: active
+customProperties:
+  - {property: owner, value: "group:default/sales"}
+  - {property: bigqueryProject, value: acme-prod}
+  - {property: bigqueryDataset, value: marts}
+schema:
+  - name: daily
+    physicalName: daily
+    physicalType: view
+    properties:
+      - {name: day, physicalType: DATE, customProperties: [{property: personalData, value: none}]}
+      - {name: channel, physicalType: STRING, semanticType: dimension, customProperties: [{property: personalData, value: none}]}
+      - {name: revenue, physicalType: NUMERIC, customProperties: [{property: personalData, value: none}]}

@@ -766,7 +766,59 @@ name or ID, case aside, since a reader runs it by name. `date_field` must be
 a column of each table the metric reads, named as its `physicalName`, typed `DATE` in `physicalType`, or
 in `logicalType` when there is no `physicalType`. When the table sets
 `requirePartitionFilter: true`, `date_field` must be its `partitionField`
-(`SL-SEM-003`). The reader still checks the metric's SQL itself.
+(`SL-SEM-003`).
+
+#### Metric SQL
+
+An executable metric's `expression.sql` is one BigQuery expression, held to
+the SQL below, so a metric that passes `stringline check` is one the reader
+can run (`SL-SEM-004`). Other metrics may use any SQL.
+
+- **Aggregates.** `SUM`, `COUNT`, `COUNTIF`, `MIN`, `MAX` and `AVG`, at least
+  one and none inside another. `COUNT` also takes `*` or one `DISTINCT`
+  expression. Every column stands inside an aggregate, by its bare name.
+- **Around and inside them.** `+ - * /`, a minus sign, parentheses, numbers,
+  `SAFE_DIVIDE`, `COALESCE`, `IFNULL`, `NULLIF`, `ABS`, `ROUND` with an optional
+  whole number of decimals, and `CAST` to `FLOAT64`, `NUMERIC` or `INT64`.
+- **Only inside an aggregate.** `IF(condition, a, b)`,
+  `CASE WHEN condition THEN a ... END` and `CASE x WHEN literal THEN a ... END`,
+  each `CASE` with an optional `ELSE`; and strings, `TRUE`, `FALSE`, `NULL` and
+  real calendar dates written `DATE '2026-12-31'`.
+- **Conditions**, only in `IF`, `CASE WHEN` and `COUNTIF`. `=`, `<>`, `!=`, `<`,
+  `<=`, `>`, `>=`, `[NOT] BETWEEN`, `IS [NOT] NULL`, `[NOT] IN` with a list of
+  literals other than `NULL`, and a `BOOL` value such as a column. Combine them
+  with `AND`, `OR`, `NOT` and parentheses.
+
+Nothing else is allowed: no other function, routine, query, window, `LIKE`,
+parameter or alias. The text is printable ASCII and holds no `--`, `/*`, `*/`,
+`#` or `;`, not even in a string.
+
+```sql
+SAFE_DIVIDE(SUM(IF(channel IN ('web', 'app'), revenue, 0)), COUNT(DISTINCT order_id))
+```
+
+Each column it reads, and `date_field`, must be a column of the source table's
+contract, named as its `physicalName`, with a `personalData` label
+(`SL-SEM-004`). A reader can still refuse a metric for its own settings, such
+as its policies or a limit on query length.
+
+[`conformance/metric-sql.json`](https://github.com/datatovalue/stringline/blob/main/conformance/metric-sql.json)
+holds accepted and refused expressions. Readers test their own parser against
+it, so the two do not drift apart.
+
+#### Dimensions
+
+ODCS `semanticType: dimension` on a contract's column lets a reader filter or
+split every executable metric of that table by it:
+
+```yaml
+- {name: channel, physicalType: STRING, semanticType: dimension,
+   customProperties: [{property: personalData, value: none}]}
+```
+
+It must be a `STRING`, `INT64`, `BOOL` or `DATE` column labelled
+`personalData: none`. A reader leaves any other dimension out, and `check`
+warns (`SL-SEM-005`).
 
 ### Dataset schema changes
 
@@ -964,6 +1016,8 @@ A released code keeps its meaning.
 | `SL-SEM-001` | an Ossie model name does not match its file, or the file is not named after a namespace |
 | `SL-SEM-002` | an Ossie model does not match the packaged schema |
 | `SL-SEM-003` | a metric's source_tables, executable or date_field does not resolve against the contracts |
+| `SL-SEM-004` | an executable metric's SQL is not allowed or reads a column its contract does not declare and label |
+| `SL-SEM-005` | a dimension cannot filter or split the executable metrics of its table |
 | `SL-POL-001` | a Cedar policy lacks @id |
 | `SL-POL-002` | a Cedar file cannot be split into policies |
 | `SL-EVT-001` | an event file name does not follow \<entity\>.\<action\>.v\<major\>.schema.yaml |

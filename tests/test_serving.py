@@ -357,11 +357,16 @@ class MetricKeys(Fixture):
     def metric(self, **data):
         self.edit(MODEL, lambda doc: doc["metrics"][0]["nonportable_extensions"][0]["data"].update(data))
 
+    def executable(self, sql="SUM(net_minor) / 100.0", **data):
+        """An executable metric whose SQL reads bare, labelled columns, as a reader runs it."""
+        self.metric(**{"executable": True, "date_field": "placed_at", **data})
+        self.edit(MODEL, lambda doc: doc["metrics"][0]["expression"].update(sql=sql))
+
     def semantic(self, result):
         return [text.split(": ", 2)[-1] for _, _, text in self.findings(result, {"SL-SEM-003"})]
 
     def test_an_executable_metric_resolves_against_its_contract(self):
-        self.metric(executable=True, date_field="placed_at")
+        self.executable()
         self.assertEqual(self.semantic(self.check()),
                          ["date_field placed_at of dataset:commerce/orders is TIMESTAMP, not DATE"])
         self.column("placed_at", physicalType="DATE", logicalType="date")
@@ -374,6 +379,59 @@ class MetricKeys(Fixture):
         self.edit(CONTRACT, lambda doc: next(c for c in doc["schema"][0]["properties"]
                                              if c["name"] == "placed_at").pop("physicalType"))
         self.assertEqual(self.semantic(self.check()), [])
+
+    def sql_findings(self, code="SL-SEM-004"):
+        result = self.check()
+        return result.returncode, [(severity, text.split(": ", 1)[-1]) for _, severity, text in self.findings(result, {code})]
+
+    def test_an_executable_metric_runs_only_allowed_sql(self):
+        self.column("placed_at", physicalType="DATE", logicalType="date")
+        for sql, expected in (
+            ("SUM(net_minor)", []),
+            ("SUM(IF(currency = 'EUR', net_minor, 0))", []),
+            ("SUM(net_minor * RAND())", ["executable metric net_revenue: RAND() is not allowed"]),
+            ("SUM(orders.net_minor)", ["executable metric net_revenue: the qualified column orders.net_minor is not allowed; "
+                                       "write the bare column name"]),
+            ("SUM(nett_minor)", ["executable metric net_revenue reads nett_minor, which is not a column of "
+                                 "dataset:commerce/orders"]),
+            ("COUNTIF(status = 'paid')", ["executable metric net_revenue reads status, which has no personalData label in "
+                                          "dataset:commerce/orders; a reader serves no unlabelled column"]),
+        ):
+            with self.subTest(sql=sql):
+                self.executable(sql)
+                self.assertEqual(self.sql_findings(), (int(bool(expected)), [("error", text) for text in expected]))
+        # A metric no reader runs may use any SQL.
+        self.executable("SUM(orders.net_minor * RAND())", executable=False)
+        self.assertEqual(self.sql_findings(), (0, []))
+
+    def test_an_executable_metric_needs_portable_sql(self):
+        self.column("placed_at", physicalType="DATE", logicalType="date")
+        self.executable()
+        self.edit(MODEL, lambda doc: doc["metrics"][0].update(expression={"nonportable_dialects": [
+            {"dialect": "BIGQUERY", "expression": "SUM(net_minor)"}]}))
+        self.assertEqual(self.sql_findings(), (1, [("error", "executable metric net_revenue: it has no expression.sql")]))
+
+    def test_an_executable_metric_reads_columns_as_they_are_named(self):
+        self.column("placed_at", physicalType="DATE", logicalType="date")
+        self.executable("SUM(tax_minor)")
+        self.column("tax_minor", physicalName="tax")
+        self.assertEqual(self.sql_findings()[1], [("error", "executable metric net_revenue reads tax_minor, whose physicalName "
+                         "in dataset:commerce/orders is tax; a reader queries the name, so they must match")])
+
+    def test_a_dimension_must_be_usable(self):
+        self.column("placed_at", physicalType="DATE", logicalType="date", semanticType="dimension")
+        self.column("currency", semanticType="dimension")
+        self.column("customer_id", semanticType="dimension")
+        self.column("status", semanticType="dimension")
+        self.column("net_minor", semanticType="dimension", physicalType="FLOAT64")
+        # Without an executable metric, semanticType is documentation.
+        self.assertEqual(self.sql_findings("SL-SEM-005"), (0, []))
+        self.executable()
+        prefix = "dimension {} cannot filter or split a metric: its "
+        self.assertEqual(self.sql_findings("SL-SEM-005"), (0, [("warning", prefix.format(name) + why) for name, why in (
+            ("customer_id", "personalData is indirect, not none"),
+            ("net_minor", "type is FLOAT64, not STRING, INT64, BOOL or DATE"),
+            ("status", "personalData is unassessed, not none"))]))
 
     def test_metric_keys(self):
         self.column("placed_at", physicalType="DATE")
@@ -446,7 +504,7 @@ class MetricKeys(Fixture):
 
     def test_a_required_partition_filter_is_the_date_field(self):
         self.column("placed_at", physicalType="DATE")
-        self.metric(executable=True, date_field="placed_at")
+        self.executable()
         self.properties(("partitionField", "order_id"), ("requirePartitionFilter", "true"))
         self.assertEqual(self.semantic(self.check()), [
             "dataset:commerce/orders requires a partition filter on order_id, not date_field placed_at"])

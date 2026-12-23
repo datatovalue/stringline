@@ -1,0 +1,11 @@
+version: 0.3.0.dev0
+name: sales
+datasets:
+  - name: daily
+    source: {kind: table, identifier: [acme-prod, marts, daily]}
+metrics:
+  - name: revenue
+    expression: {sql: "SUM(revenue * RAND())"}
+    nonportable_extensions:
+      - vendor_name: reader
+        data: {executable: true, date_field: day}
