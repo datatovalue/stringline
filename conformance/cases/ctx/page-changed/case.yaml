@@ -1,0 +1,12 @@
+description: A changed context page is noted with what links to its concept.
+base: commerce
+files:
+  context/commerce/order.md: |
+    ---
+    type: Business Concept
+    ---
+    A confirmed purchase, returns included.
+expect:
+  exit: 0
+  diagnostics:
+  - {code: SL-CTX-003, severity: note, path: context/commerce/order.md, contains: "dataset:commerce/orders, event:commerce/order.placed, metric:commerce/net_revenue"}

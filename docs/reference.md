@@ -474,6 +474,12 @@ Every context page needs a non-empty string `type` in its OKF frontmatter.
 Whitespace alone is empty. Choose a short name that describes the concept,
 such as `type: Business Concept`.
 
+When a page differs from the merge base, `check` prints a note with the
+metrics, contracts, events and other files that link to its concept
+(`SL-CTX-003`). It does not compare meanings: read the list and decide
+whether each still matches the page. It lists declared links only, so a
+metric without a `concept` is not in it.
+
 To use another namespace's concept, give a local stub the same PascalCase
 name and set its `annotations.x-<org>-concept` to the target ID. Match its
 type when the target is defined in an ontology.
@@ -945,6 +951,7 @@ A released code keeps its meaning.
 | `SL-CAT-005` | a substitution names a missing file |
 | `SL-CTX-001` | a context file lacks OKF frontmatter |
 | `SL-CTX-002` | OKF frontmatter type is missing or is not a non-blank string |
+| `SL-CTX-003` | a context page changed, and other files link to its concept |
 | `SL-CON-001` | an ODCS domain, name or id does not match the path |
 | `SL-CON-002` | an ODCS contract does not have one schema object |
 | `SL-CON-003` | two datasets declare the same address |
