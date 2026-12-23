@@ -2,18 +2,23 @@
 
 `observe_sqlmesh.py` keeps a SQLMesh project on BigQuery and a Stringline
 estate in step. It is a recipe, not part of the CLI. Run it in the SQLMesh
-project's own environment, from a pinned Stringline commit so there is no copy
+project's own environment, from a pinned Stringline release so there is no copy
 to maintain. In a uv project, from the SQLMesh project's folder:
 
 ```sh
-OBSERVE=https://raw.githubusercontent.com/datatovalue/stringline/<commit SHA>/examples/observe-sqlmesh/observe_sqlmesh.py
-uv run --locked "$OBSERVE" --estate path/to/estate --domain commerce .   # write
-uv run --locked "$OBSERVE" --estate path/to/estate --check .             # CI
+OBSERVE=https://raw.githubusercontent.com/datatovalue/stringline/v0.4.0/examples/observe-sqlmesh/observe_sqlmesh.py
+uv run --frozen "$OBSERVE" --estate path/to/estate --domain commerce .   # write
+uv run --frozen "$OBSERVE" --estate path/to/estate --check .             # CI
 ```
 
-Pin the full commit SHA, not a tag or branch: `uv` downloads and runs what the
-URL serves. Or save the script in the estate as `scripts/observe_sqlmesh.py`
-and run that copy.
+Pin a release tag, never a branch: `uv` downloads and runs what the URL
+serves. Stringline's release tags cannot be moved or deleted. The script is in
+releases from 0.3.0; the options below need 0.4.0. If its path ever changes,
+the upgrade notes in [versioning](../../docs/versioning.md) say so. `--frozen`
+installs exactly what `uv.lock` holds. Prefer it to `--locked`, which also
+fails when someone's own uv settings, such as `exclude-newer`, differ from
+those the lockfile was made with. Or save the script in the estate as
+`scripts/observe_sqlmesh.py` and run that copy.
 
 There are two scopes:
 
@@ -22,6 +27,7 @@ There are two scopes:
 | Models | all | those served (see Served lineage below) |
 | Contracts needed | every model and every source of a served column | the served models |
 | Columns, types, descriptions, required, primary key, partition | yes | yes |
+| Served contracts whose model is gone | yes | yes |
 | Snapshot `observed/sqlmesh.json` | yes | no |
 | Lineage of served columns to labelled sources | yes | **no** |
 
@@ -83,6 +89,12 @@ change.
   without a grain. A model with neither may have no primary key in its
   contract. A grain with an expression in it is not compared. SQLMesh does not
   test a grain; add a `unique_combination_of_columns` audit for that.
+- **Models that are gone.** A served contract fails when no model builds its
+  table, as after a rename: an agent would be offered a table that no longer
+  exists. This holds for datasets in which the project builds a view. A table
+  something else builds there passes once `external_models.yaml` declares it.
+  To drop a served model, mark its contract `retired` in one change, then
+  remove the model, the contract and its Ossie dataset together in the next.
 - **Missing contracts.** Without `--check`, it creates
   `contracts/<domain>/<table>.odcs.yaml` for a model with no contract: its
   columns, types, descriptions, required columns, primary key and coordinates,
@@ -190,18 +202,18 @@ changes both, so only the script needs a pin. Add this to `estate.mk`, with
 the path to your project:
 
 ```make
-OBSERVE_SQLMESH := https://raw.githubusercontent.com/datatovalue/stringline/0123456789abcdef0123456789abcdef01234567/examples/observe-sqlmesh/observe_sqlmesh.py
+OBSERVE_SQLMESH := https://raw.githubusercontent.com/datatovalue/stringline/v0.4.0/examples/observe-sqlmesh/observe_sqlmesh.py
 ESTATE_CHECKS += observe-sqlmesh
 observe-sqlmesh:
-	cd ../sqlmesh && uv run --locked "$(OBSERVE_SQLMESH)" --estate "$(CURDIR)" --check --served-only .
+	cd ../sqlmesh && uv run --frozen "$(OBSERVE_SQLMESH)" --estate "$(CURDIR)" --check --served-only .
 ```
 
 Once the sources have contracts, run it without `--check` and
 `--served-only`, commit the snapshot it writes, and drop `--served-only` here.
 
-When SQLMesh lives in another repository, the estate pins the SQLMesh repository at a commit and checks a fresh
-checkout of it each run, so no model, macro or `.env` file left by an earlier
-pin or a local edit is read. Add this to `estate.mk`. The runner needs read
+When SQLMesh lives in another repository, the estate pins that repository at a
+commit and checks a fresh checkout of it each run, so no model, macro or
+`.env` file left by an earlier pin or a local edit is read. Add this to `estate.mk`. The runner needs read
 access to the SQLMesh repository, and the last line runs the script in that
 project's environment; this one assumes a uv project.
 
@@ -214,7 +226,7 @@ observe-sqlmesh:
 	git -C "$$checkout" init -q; \
 	git -C "$$checkout" fetch -q --depth 1 "$(SQLMESH_REPO)" "$(SQLMESH_SHA)"; \
 	git -C "$$checkout" checkout -q --detach FETCH_HEAD; \
-	cd "$$checkout" && uv run --locked python "$$estate/scripts/observe_sqlmesh.py" --estate "$$estate" --check .
+	cd "$$checkout" && uv run --frozen python "$$estate/scripts/observe_sqlmesh.py" --estate "$$estate" --check .
 ```
 
 To move the pin, raise `SQLMESH_SHA` in an estate pull request, run the script

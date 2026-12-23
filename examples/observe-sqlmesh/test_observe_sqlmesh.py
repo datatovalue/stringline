@@ -294,6 +294,24 @@ class ObserveSQLMesh(unittest.TestCase):
                         "SELECT * FROM @this_model WHERE FALSE\n", encoding="utf-8")
         self.assertFails(self.observe("--check", "--served-only"), "column net_revenue: it is required, but")
 
+    def test_served_contract_without_a_model_fails(self):
+        contract = (self.estate / CUSTOMERS).read_text(encoding="utf-8").replace("customer_orders", "old_orders")
+        self.write("estate/contracts/commerce/old_orders.odcs.yaml", contract)
+        gone = ("contracts/commerce/old_orders.odcs.yaml: serves acme-prod.agent_serving.old_orders, but no model builds "
+                "it; remove the contract")
+        self.assertFails(self.observe("--check", "--served-only"), gone)
+        self.assertFails(self.observe("--check"), gone)
+        # Something else may build a table in the same dataset, if the project says so.
+        with (self.tmp / "sqlmesh/external_models.yaml").open("a", encoding="utf-8") as output:
+            output.write("- name: '`acme-prod`.agent_serving.old_orders'\n  columns:\n    customer_key: STRING\n")
+        self.assertPasses(self.observe("--check", "--served-only"))
+
+    def test_served_contract_of_another_dataset_is_left_alone(self):
+        contract = (self.estate / CUSTOMERS).read_text(encoding="utf-8").replace("customer_orders", "old_orders")
+        self.write("estate/contracts/commerce/old_orders.odcs.yaml", contract.replace("agent_serving", "elsewhere"))
+        self.edit("estate/stringline.yaml", "[acme-prod.agent_serving]", "[acme-prod.agent_serving, acme-prod.elsewhere]")
+        self.assertPasses(self.observe("--check", "--served-only"))
+
     def test_served_only_needs_a_served_model(self):
         self.edit("estate/stringline.yaml", "[acme-prod.agent_serving]", "[acme-prod.elsewhere]")
         self.assertFails(self.observe("--check", "--served-only"), "no model of this project is served from "

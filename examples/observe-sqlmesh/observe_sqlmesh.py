@@ -6,7 +6,7 @@ Run it from the estate root, in the SQLMesh project's own environment:
 
 Without --check it writes observed/sqlmesh.json and creates a contract for each model that has none. With --check it
 writes nothing. Either way it fails on any difference between a model and its contract: columns, types, descriptions,
-required columns, primary key and partition filter. It also fails on a served column unless its lineage shows that it
+required columns, primary key and partition filter. It fails on a served contract no model builds, and on a served column unless its lineage shows that it
 reads only source columns labelled none or indirect. A lineageWaiver with a reason accepts the rest. --served-only
 compares only the served models with their contracts: no lineage and no snapshot. See
 examples/observe-sqlmesh/README.md in Stringline.
@@ -525,6 +525,19 @@ def check_lineage(context, model, entry, contract, tables, memo, problems, notes
                          "lineageWaiver, or stop serving it" for finding, fix in findings]
 
 
+def check_gone(context, models, tables, problems):
+    """Fail a served contract whose table no model builds, in a dataset this project builds: a reader would offer a table
+    that is gone. An external model counts, as something else builds it there."""
+    built = {name.lower() for name in models} | {
+        view(model).lower() for model in context.models.values() if model.kind.is_external}
+    datasets = {name.rsplit(".", 1)[0].lower() for name in models}
+    for contract, place in sorted((row for rows in tables.values() for row in rows), key=lambda row: str(row[0]["path"])):
+        if (contract["served"] and place and place.rsplit(".", 1)[0].lower() in datasets and place.lower() not in built):
+            problems.append(f"{contract['path']}: serves {place}, but no model builds it; remove the contract and its Ossie "
+                            "dataset, point them at the model's new name, or declare the table in external_models.yaml if "
+                            "something else builds it")
+
+
 def run(context, estate, args):
     problems, notes = [], []
     models, entries, snapshot = observe(context)
@@ -567,6 +580,7 @@ def run(context, estate, args):
             create(entry, models[entry["view"]], estate, args, problems, notes)
             created |= {entry["view"]} if len(problems) == before else set()
     tables, _ = read_estate(estate)
+    check_gone(context, models, tables, problems)
     memo, compared = {}, 0
     for entry in known:
         contracts, _ = find(tables, entry["view"])
@@ -600,8 +614,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("project", type=Path, help="the SQLMesh project, checked out at the commit the estate pins")
     parser.add_argument("--check", action="store_true", help="write nothing; fail on any difference")
-    parser.add_argument("--served-only", action="store_true", help="compare only the models in serving.datasets with "
-                        "their contracts; no lineage, no snapshot")
+    parser.add_argument("--served-only", action="store_true", help="compare only the served models with their "
+                        "contracts; no lineage, no snapshot")
     parser.add_argument("--estate", type=Path, default=Path.cwd(), help="the Stringline estate (default: here)")
     parser.add_argument("--gateway", help="the SQLMesh gateway whose default project names the views")
     parser.add_argument("--domain", help="the namespace of contracts this creates, as in contracts/<domain>/")
