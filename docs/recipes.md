@@ -292,7 +292,7 @@ SQLMesh cannot tell a model's columns or types, when a model's declared
 columns differ from what its query selects, when a model's columns or types
 differ from its contract, and when a partitioned model's contract lacks
 `partitionField` or `requirePartitionFilter: true`. It also fails when a
-description in the contract is not the model's, when `required: true` and the
+description in the contract is not the one the model has, when `required: true` and the
 model's `not_null` audits disagree, and when the `primaryKey: true` columns are
 not one of the model's grains. A served column passes only when SQLMesh lineage shows that every part of it comes from source
 columns labelled `none` or `indirect`, or from nothing a table holds, such as
@@ -309,8 +309,8 @@ reviewed reason as its value, accepts a failure. Lineage describes the
 current query only: before serving a forward-only or SCD type 2 model, check
 what its earlier versions wrote, or rebuild it.
 
-To start small, add `--served-only`. It compares only the models in
-`serving.datasets` with their contracts, asks for no contract of a source and
+To start small, add `--served-only`. It compares only the served models with
+their contracts, asks for no contract of a source and
 writes no snapshot. It does not trace lineage, so it cannot tell whether a
 column labelled `none` is built from personal data. With the SQLMesh project in
 the same repository as the estate, `estate.mk` needs only this:

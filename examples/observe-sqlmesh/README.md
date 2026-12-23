@@ -19,7 +19,7 @@ There are two scopes:
 
 | | Default | `--served-only` |
 | --- | --- | --- |
-| Models | all | those whose view is in `serving.datasets` |
+| Models | all | those served (see Served lineage below) |
 | Contracts needed | every model and every source of a served column | the served models |
 | Columns, types, descriptions, required, primary key, partition | yes | yes |
 | Snapshot `observed/sqlmesh.json` | yes | no |
@@ -70,16 +70,19 @@ change.
   `description.purpose` must say the same, and so must each column's
   `description`; line breaks and spacing do not count. The failure prints the
   line to paste. A model or column without a description is not compared, so
-  the contract may add one. SQLMesh takes a comment beside a column in the
+  the contract may add one, and neither is a field nested in a column. SQLMesh
+  takes a comment beside a column in the
   query as its description when the model has no `column_descriptions`.
 - **Required columns.** A column is `required: true` exactly when a `not_null`
-  audit covers it. An audit with a `condition`, one with `blocking := false`
-  and `not_null_non_blocking` let a null through, so they do not count.
+  audit covers it. An audit with a `condition`, a skipped one and one that
+  does not block, as `not_null_non_blocking`, let a null through, so they do
+  not count. SQLMesh audits an incremental model over the interval of each
+  run, so it never sees a row whose time column itself is null.
 - **Primary key.** The columns with `primaryKey: true` must be one of the
   model's grains, or the `unique_key` of an `INCREMENTAL_BY_UNIQUE_KEY` model
   without a grain. A model with neither may have no primary key in its
-  contract. SQLMesh does not test a grain; add a `unique_values` or
-  `unique_combination_of_columns` audit for that.
+  contract. A grain with an expression in it is not compared. SQLMesh does not
+  test a grain; add a `unique_combination_of_columns` audit for that.
 - **Missing contracts.** Without `--check`, it creates
   `contracts/<domain>/<table>.odcs.yaml` for a model with no contract: its
   columns, types, descriptions, required columns, primary key and coordinates,
@@ -193,7 +196,8 @@ observe-sqlmesh:
 	cd ../sqlmesh && uv run --locked "$(OBSERVE_SQLMESH)" --estate "$(CURDIR)" --check --served-only .
 ```
 
-Drop `--served-only` once the sources have contracts.
+Once the sources have contracts, run it without `--check` and
+`--served-only`, commit the snapshot it writes, and drop `--served-only` here.
 
 When SQLMesh lives in another repository, the estate pins the SQLMesh repository at a commit and checks a fresh
 checkout of it each run, so no model, macro or `.env` file left by an earlier

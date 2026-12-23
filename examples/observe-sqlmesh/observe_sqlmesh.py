@@ -22,6 +22,7 @@ from ruamel.yaml import YAML
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlmesh import Context
+from sqlmesh.core.constants import DEFAULT_SCHEMA
 from sqlmesh.core.config import Config, DuckDBConnectionConfig
 from sqlmesh.core.config.loader import load_configs
 from sqlmesh.core.dialect import MacroDef, normalize_model_name
@@ -76,33 +77,39 @@ def load(project, gateway, cache):
     return Context(paths=project, config=configs, gateway=gateway)
 
 
-def view(table):
-    return f"{table.catalog}.{table.db}.{table.name}"
+def view(model):
+    """Where SQLMesh puts a model's view in production; a name without a dataset goes in the dataset `default`."""
+    table = model.fully_qualified_table
+    return f"{table.catalog or model.default_catalog}.{table.db or DEFAULT_SCHEMA}.{table.name}"
 
 
-def plain(node):
-    """The lowercased columns of a grain or an audit argument that is a column or a list of columns, else none."""
-    parts = [node.this] if isinstance(node, exp.Paren) else (
-        node.expressions if isinstance(node, (exp.Tuple, exp.Array)) else [node])
-    return tuple(part.name.lower() for part in parts) if all(isinstance(part, exp.Column) for part in parts) else ()
+def names(node):
+    """The lowercased columns in a grain, unique key or audit argument, with None for each part that is no plain
+    column, such as a nested field or a function."""
+    if isinstance(node, exp.Paren):
+        return names(node.this)
+    if isinstance(node, (exp.Tuple, exp.Array)):
+        return [name for part in node.expressions for name in names(part)]
+    return [node.name.lower() if isinstance(node, exp.Identifier) or isinstance(node, exp.Column) and not node.table else None]
 
 
 def not_null(model):
-    """The lowercased columns a not_null audit holds for every row: no condition, and one that stops the run."""
+    """The lowercased columns under a not_null audit that runs, stops the run and has no condition."""
     found = set()
-    for name, args in model.audits:
-        blocking = args.get("blocking")
-        if name == "not_null" and "columns" in args and "condition" not in args and (
-                blocking is None or blocking == exp.true()):
-            found.update(plain(args["columns"]))
-    return found
+    for audit, args in model.audits_with_args:
+        if (audit.name in ("not_null", "not_null_non_blocking") and "columns" in args and not audit.skip
+                and args.get("blocking", exp.convert(audit.blocking)) == exp.true()
+                and args.get("condition", exp.true()) == exp.true()):
+            found.update(names(args["columns"]))
+    return found - {None}
 
 
 def grains(model):
     """The sets of lowercased columns that identify a row: each grain, or else the whole unique key the model merges
     on. The unique key of an SCD model identifies none, as its history repeats it."""
     merged = model.unique_key if model.kind.name == "INCREMENTAL_BY_UNIQUE_KEY" else []
-    return [set(columns) for columns in map(plain, model.grains or [exp.Tuple(expressions=merged)]) if columns]
+    found = map(names, model.grains or [exp.Tuple(expressions=merged)])
+    return [set(columns) for columns in found if columns and None not in columns]
 
 
 def observe(context):
@@ -111,7 +118,7 @@ def observe(context):
     for model in context.models.values():
         if model.kind.is_symbolic:
             continue
-        name = view(model.fully_qualified_table)
+        name = view(model)
         partitions = {column.name for part in model.partitioned_by for column in part.find_all(exp.Column)}
         models[name], required = model, not_null(model)
         entries.append({
@@ -314,7 +321,7 @@ def compare_text(entry, model, contract, problems):
     """Descriptions, required columns and primary key of a model against its contract."""
     at, name = contract["path"], entry["view"]
     about = contract["doc"].get("description")
-    if differs(entry["description"], about.get("purpose") if isinstance(about, dict) else about):
+    if differs(entry["description"], about.get("purpose") if isinstance(about, dict) else None):
         problems.append(f"{at}: its description is not the one of {name}; under description, set\n"
                         f"  purpose: {scalar(' '.join(entry['description'].split()))}")
     for column in entry["columns"]:
@@ -340,14 +347,14 @@ def compare_text(entry, model, contract, problems):
                         "columns; add the grain, or remove primaryKey")
 
 
-def compare(entry, contract, problems):
+def compare(entry, model, contract, problems):
     """Columns, types and partition properties of a model against its contract."""
     at, columns = contract["path"], {c["name"].lower(): c for c in entry["columns"]}
     problems += [f"{at}: names column {name} more than once, case aside; keep one" for name in sorted(contract["twice"])]
     missing = [c for name, c in columns.items() if name not in contract["columns"]]
     if missing:
         problems.append(f"{at}: lacks columns of {entry['view']}; add them under schema[0].properties and label their "
-                        "personalData:\n" + "\n".join(map(column_line, missing)))
+                        "personalData:\n" + "\n".join(column_line(c, next(iter(grains(model)), ())) for c in missing))
     for name, field in contract["columns"].items():
         if name not in columns:
             problems.append(f"{at}: declares column {name}, which {entry['view']} does not have; remove it")
@@ -430,7 +437,7 @@ def opaque(expression, name):
 def trace(context, model, column, memo):
     """The (table, column) pairs a model column reads through every SQL model, and (finding, fix) pairs for all
     that lineage cannot show. A column is clean only where lineage shows what it reads, or that it reads nothing."""
-    slot, name = (model.fqn, column.lower()), view(model.fully_qualified_table)
+    slot, name = (model.fqn, column.lower()), view(model)
     if slot in memo:
         return memo[slot]
     sources, unresolved = set(), set()
@@ -523,14 +530,14 @@ def run(context, estate, args):
     models, entries, snapshot = observe(context)
     target = estate / SNAPSHOT
     if args.served_only:
-        _, served = read_estate(estate)
+        tables, served = read_estate(estate)
         if not served:
             sys.exit("--served-only needs serving.datasets in the estate's stringline.yaml")
-        entries = [entry for entry in entries if key(entry["view"].rsplit(".", 1)[0], 2) in served]
+        # A contract's BigQuery server can serve a view of another dataset.
+        entries = [entry for entry in entries if key(entry["view"].rsplit(".", 1)[0], 2) in served
+                   or any(contract["served"] for contract in find(tables, entry["view"])[0])]
         if not entries:
-            sys.exit(f"no model of this project has its view in serving.datasets ({', '.join(sorted(served))})")
-        notes.append(f"served models compared: {len(entries)}; --served-only does not trace their columns to the sources, "
-                     "so nothing here checks a personalData label")
+            sys.exit(f"no model of this project is served from serving.datasets ({', '.join(sorted(served))})")
     elif args.check:
         if not target.is_file() or target.read_text(encoding="utf-8") != snapshot:
             problems.append(f"{SNAPSHOT}: differs from the SQLMesh project; run without --check and review the diff")
@@ -548,6 +555,7 @@ def run(context, estate, args):
         problems += [f"{entry['view']}: {found}"] if found else []
         known += [] if found else [entry]
     tables, _ = read_estate(estate)
+    created = set()
     for entry in known:
         contracts, hint = find(tables, entry["view"])
         if contracts:
@@ -555,23 +563,32 @@ def run(context, estate, args):
         if args.check or hint:
             problems.append(f"{entry['view']}: no contract names this view; {hint or 'run without --check to create one'}")
         else:
+            before = len(problems)
             create(entry, models[entry["view"]], estate, args, problems, notes)
+            created |= {entry["view"]} if len(problems) == before else set()
     tables, _ = read_estate(estate)
-    memo = {}
+    memo, compared = {}, 0
     for entry in known:
         contracts, _ = find(tables, entry["view"])
+        if not contracts and entry["view"] in created:
+            problems.append(f"{entry['view']}: the contract created for it is placed elsewhere by an Ossie identifier; "
+                            f"make that identifier [{', '.join(entry['view'].rsplit('.', 2))}]")
         if len(contracts) > 1:
             problems.append(f"{entry['view']}: named by more than one contract: "
                             + ", ".join(str(contract["path"]) for contract in contracts) + "; keep one")
         if len(contracts) != 1:
             continue
-        compare(entry, contracts[0], problems)
+        compared += 1
+        compare(entry, models[entry["view"]], contracts[0], problems)
         compare_text(entry, models[entry["view"]], contracts[0], problems)
         if contracts[0]["served"]:
             if not entry["columnsDeclared"]:
                 problems.append(f"{entry['view']}: a served model must declare columns (...) in its MODEL block")
             if not args.served_only:
                 check_lineage(context, models[entry["view"]], entry, contracts[0], tables, memo, problems, notes)
+    if args.served_only:
+        notes.append(f"served models compared: {compared} of {len(entries)}; --served-only does not trace their columns "
+                     "to the sources, so nothing here checks a personalData label")
     for note in notes:
         print(f"note: {note}")
     for problem in problems:
