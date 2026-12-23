@@ -404,6 +404,28 @@ class MetricKeys(Fixture):
         self.executable("SUM(orders.net_minor * RAND())", executable=False)
         self.assertEqual(self.sql_findings(), (0, []))
 
+    def test_an_executable_metric_uses_a_column_as_its_type_allows(self):
+        self.column("placed_at", physicalType="DATE", logicalType="date")
+        for sql, name, what, kind in (
+            ("SUM(currency)", "currency", "a number", "STRING"),
+            ("SUM((currency))", "currency", "a number", "STRING"),
+            ("ROUND(AVG(net_minor * currency), 2)", "currency", "a number", "STRING"),
+            ("COUNTIF(net_minor)", "net_minor", "a condition", "INT64"),
+            ("COUNTIF(net_minor > 0 AND currency)", "currency", "a condition", "STRING"),
+            ("SUM(IF(placed_at, net_minor, 0))", "placed_at", "a condition", "DATE"),
+        ):
+            with self.subTest(sql=sql):
+                self.executable(sql)
+                self.assertEqual(self.sql_findings()[1], [("error", f"executable metric net_revenue uses {name} as {what}, "
+                                                           f"but it is {kind} in dataset:commerce/orders")])
+        for sql in ("COUNT(currency)", "MAX(currency)", "COUNTIF(currency = 'EUR')", "COUNTIF(placed_at > placed_at - 7)"):
+            with self.subTest(sql=sql):
+                self.executable(sql)
+                self.assertEqual(self.sql_findings(), (0, []))
+        self.column("currency", physicalType="BOOL")
+        self.executable("COUNTIF(currency)")
+        self.assertEqual(self.sql_findings(), (0, []))
+
     def test_an_executable_metric_needs_portable_sql(self):
         self.column("placed_at", physicalType="DATE", logicalType="date")
         self.executable()

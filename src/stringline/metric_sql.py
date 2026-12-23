@@ -35,6 +35,7 @@ class Parser:
 
     def __init__(self, sql):
         self.sql, self.at, self.tokens, self.columns = sql, 0, [], set()
+        self.numbers, self.conditions = set(), set()  # The columns that stand alone as a number or a condition.
         self.inside = self.aggregated = False
         place = 0
         while not self.tokens or self.tokens[-1][0] != "end":
@@ -77,6 +78,11 @@ class Parser:
         """The text read since the token at this index."""
         return self.sql[self.tokens[start][2]:self.tokens[self.at - 1][3]][:80]
 
+    def column(self, start):
+        """The column read since the token at this index, as a set, if that is all there was."""
+        read = [token for token in self.tokens[start:self.at] if token[1] not in ("(", ")")]
+        return {read[0][4].lower()} & self.columns if len(read) == 1 else set()
+
     def within(self, what):
         if not self.inside:
             raise ValueError(f"{what} outside an aggregate is not allowed")
@@ -92,6 +98,7 @@ class Parser:
     def number(self, kind, start):
         if kind not in (ANY, NUMBER):
             raise ValueError(f"{self.since(start)} is not allowed where a number is expected")
+        self.numbers |= self.column(start)
         return NUMBER
 
     def common(self, start, *kinds):
@@ -110,6 +117,7 @@ class Parser:
             start, kind = self.at, self.either()
         if kind not in (ANY, BOOL, CONDITION):
             raise ValueError(f"{self.since(start)} is not allowed where a condition is expected")
+        self.conditions |= self.column(start)
         return CONDITION
 
     def either(self):
@@ -329,6 +337,11 @@ class Parser:
 
 def metric_columns(sql):
     """The lowercased columns an executable metric's SQL reads, sorted; ValueError naming what is not allowed."""
+    return sorted(parse_metric(sql).columns)
+
+
+def parse_metric(sql):
+    """The parsed SQL of an executable metric: its columns, and those that must be numbers or conditions."""
     if not (isinstance(sql, str) and sql.strip()):
         raise ValueError("it has no expression.sql")
     if not re.fullmatch(r"[\x20-\x7e\t\r\n]*", sql):
@@ -345,4 +358,4 @@ def metric_columns(sql):
         parser.refuse()
     if not parser.aggregated:
         raise ValueError("it has no aggregate (SUM, COUNT, COUNTIF, MIN, MAX or AVG)")
-    return sorted(parser.columns)
+    return parser

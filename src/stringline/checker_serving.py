@@ -22,6 +22,10 @@ NAME = re.compile(r"[A-Za-z0-9_]{1,1024}")
 # STRING, INT64, BOOL and DATE with the other names BigQuery takes for them.
 DIMENSION_TYPE = re.compile(r"STRING( *\( *[1-9]\d* *\))?|INT64|INT|INTEGER|SMALLINT|BIGINT|TINYINT|BYTEINT|BOOL|BOOLEAN|DATE",
                             re.IGNORECASE | re.ASCII)
+# The types of a column that can be no number, and of one that can be no condition.
+NO_NUMBER = re.compile(r"(STRING|BYTES)\b.*|BOOL|BOOLEAN", re.IGNORECASE | re.ASCII)
+NO_CONDITION = re.compile(r"(STRING|BYTES|NUMERIC|DECIMAL|BIGNUMERIC|BIGDECIMAL)\b.*|INT64|INT|INTEGER|SMALLINT|BIGINT|TINYINT"
+                          r"|BYTEINT|FLOAT64|FLOAT|NUMBER|DATE|DATETIME|TIME|TIMESTAMP", re.IGNORECASE | re.ASCII)
 DOMAIN_PROJECT = re.compile(rf"{DOMAIN}[a-z][a-z0-9-]{{4,28}}[a-z0-9]", re.IGNORECASE)
 
 
@@ -261,13 +265,13 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                 reporter.report("SL-SEM-003", path, f"source table {name} is no contract's table; name it "
                                 "project.dataset.table as its Ossie identifier or bigqueryProject and bigqueryDataset "
                                 "place it", f"{where}.nonportable_extensions")
-        read = []
+        parsed = None
         if executable:
             expression = node.get("expression")
             try:
                 # Imported here, so an estate without an executable metric never loads the SQL parser.
-                from .metric_sql import metric_columns
-                read = metric_columns(expression.get("sql") if isinstance(expression, dict) else expression)
+                from .metric_sql import parse_metric
+                parsed = parse_metric(expression.get("sql") if isinstance(expression, dict) else expression)
             except ValueError as error:
                 reporter.report("SL-SEM-004", path, f"executable metric {node.get('name')}: {error}", f"{where}.expression")
         if not (executable or date_field):
@@ -301,6 +305,7 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
             # Where two contracts place one table, a reader picks one; with serving set, SL-SRV-001 reports them.
             if len(find(sources[0])) > 1:
                 continue
+            read = sorted(parsed.columns) if parsed else []
             for name in read:
                 column = columns.get(name)
                 if column is None:
@@ -310,6 +315,11 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                     reporter.report("SL-SEM-004", path, f"executable metric {node.get('name')} reads {name}, whose "
                                     f"physicalName in {id_} is {column.get('physicalName')}; a reader queries the name, so "
                                     "they must match", f"{where}.expression")
+                kind = str(column.get("physicalType") or column.get("logicalType")).strip() if column else ""
+                for used, wrong, what in ((parsed.numbers, NO_NUMBER, "a number"), (parsed.conditions, NO_CONDITION, "a condition")):
+                    if name in used and wrong.fullmatch(kind):
+                        reporter.report("SL-SEM-004", path, f"executable metric {node.get('name')} uses {name} as {what}, but "
+                                        f"it is {kind} in {id_}", f"{where}.expression")
             # With serving set, SL-SRV-002 already reports each unlabelled column of a served table.
             for name in dict.fromkeys([*read, date_field.lower()]) if serving is None else ():
                 if name in columns and personal.get(name) == UNASSESSED:

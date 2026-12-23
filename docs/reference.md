@@ -816,8 +816,12 @@ Each column it reads, and `date_field`, must be a column of the source table's
 contract, named as its `physicalName`, with a `personalData` label
 (`SL-SEM-004`, or `SL-SRV-002` for a missing label with `serving` set). When
 two contracts place that table, the columns its SQL reads are not checked.
-`check` does not compare column types, so `SUM` of a `STRING` column passes
-here and fails in BigQuery. A reader can also refuse a metric for its own settings, such as its
+
+A `STRING`, `BYTES` or `BOOL` column cannot stand as a number, as in
+`SUM(channel)`, and only a `BOOL` column can stand as a condition, as in
+`COUNTIF(is_new)` (`SL-SEM-004`). `check` compares no other types: it passes a
+`STRING` column compared with a number, or inside an `IF` that is summed, which
+BigQuery then refuses. A reader can also refuse a metric for its own settings, such as its
 policies or a limit on query length, and one older than this definition can
 refuse conditions.
 
@@ -1035,7 +1039,7 @@ A released code keeps its meaning.
 | `SL-SEM-001` | an Ossie model name does not match its file, or the file is not named after a namespace |
 | `SL-SEM-002` | an Ossie model does not match the packaged schema |
 | `SL-SEM-003` | a metric's source_tables, executable or date_field does not resolve against the contracts |
-| `SL-SEM-004` | an executable metric's SQL is not allowed or reads a column its contract does not declare and label |
+| `SL-SEM-004` | an executable metric's SQL is not allowed, or reads a column its contract does not declare, label or type to fit |
 | `SL-SEM-005` | a dimension cannot filter or split the executable metrics of its table |
 | `SL-POL-001` | a Cedar policy lacks @id |
 | `SL-POL-002` | a Cedar file cannot be split into policies |
