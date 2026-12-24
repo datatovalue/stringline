@@ -1,0 +1,10 @@
+description: A dimension that holds personal data cannot split a metric.
+base: minimal
+files:
+  org/catalog-info.yaml: {from: group.yaml}
+  contracts/sales/daily.odcs.yaml: {from: daily.odcs.yaml}
+  semantic/sales.ossie.yaml: {from: sales.ossie.yaml}
+expect:
+  exit: 0
+  diagnostics:
+  - {code: SL-SEM-005, path: contracts/sales/daily.odcs.yaml, field: "schema[0].properties", severity: warning}

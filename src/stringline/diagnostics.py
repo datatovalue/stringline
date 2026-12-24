@@ -67,6 +67,8 @@ CODES = {
     "SL-SEM-001": "an Ossie model name does not match its file, or the file is not named after a namespace",
     "SL-SEM-002": "an Ossie model does not match the packaged schema",
     "SL-SEM-003": "a metric's source_tables, executable or date_field does not resolve against the contracts",
+    "SL-SEM-004": "an executable metric's SQL is not allowed, or reads a column its contract does not declare, label or type to fit",
+    "SL-SEM-005": "a dimension cannot filter or split the executable metrics of its table",
     "SL-POL-001": "a Cedar policy lacks @id",
     "SL-POL-002": "a Cedar file cannot be split into policies",
     "SL-EVT-001": "an event file name does not follow <entity>.<action>.v<major>.schema.yaml",

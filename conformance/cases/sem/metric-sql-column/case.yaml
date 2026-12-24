@@ -1,0 +1,10 @@
+description: An executable metric reads only columns its contract declares.
+base: minimal
+files:
+  org/catalog-info.yaml: {from: group.yaml}
+  contracts/sales/daily.odcs.yaml: {from: daily.odcs.yaml}
+  semantic/sales.ossie.yaml: {from: sales.ossie.yaml}
+expect:
+  exit: 1
+  diagnostics:
+  - {code: SL-SEM-004, path: semantic/sales.ossie.yaml, field: "metrics[0].expression", contains: "reads revenues"}
