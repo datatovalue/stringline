@@ -4,7 +4,6 @@ description: Commerce metrics served to agent readers.
 datasets:
   - name: daily_revenue                           # dataset:commerce/daily_revenue
     source: {kind: table, identifier: [acme-prod, agent_serving, daily_revenue]}
-    primary_key: [order_date]
     fields:
       - {name: order_date, expression: {sql: order_date}, datatype: Date}
       - {name: net_revenue, expression: {sql: net_revenue}, datatype: Decimal}

@@ -7,7 +7,7 @@ name: daily_revenue
 version: 1.0.0
 status: active
 description:
-  purpose: Net revenue per order day, served to agent readers.
+  purpose: Net revenue per order day.
 customProperties:
   - {property: owner, value: "group:default/commerce"}
   - {property: sourceDataset, value: "dataset:commerce/orders"}
@@ -19,6 +19,6 @@ schema:
     physicalName: daily_revenue
     physicalType: view
     properties:
-      - {name: order_date, physicalType: DATE, customProperties: [{property: personalData, value: none}]}
-      - {name: orders, physicalType: INT64, customProperties: [{property: personalData, value: none}]}
-      - {name: net_revenue, physicalType: NUMERIC, customProperties: [{property: personalData, value: none}]}
+      - {name: order_date, physicalType: DATE, primaryKey: true, required: true, description: Day the orders were placed., customProperties: [{property: personalData, value: none}]}
+      - {name: orders, physicalType: INT64, description: Orders placed that day., customProperties: [{property: personalData, value: none}]}
+      - {name: net_revenue, physicalType: NUMERIC, required: true, description: "Net revenue in EUR, excluding cancelled orders.", customProperties: [{property: personalData, value: none}]}

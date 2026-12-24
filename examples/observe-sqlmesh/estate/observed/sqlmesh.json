@@ -13,12 +13,14 @@
         {
           "name": "customer_key",
           "type": "STRING",
-          "description": "SHA-256 of the customer email, hex encoded."
+          "description": "SHA-256 of the customer email, hex encoded.",
+          "required": false
         },
         {
           "name": "orders",
           "type": "INT64",
-          "description": "Orders the customer placed."
+          "description": "Orders the customer placed.",
+          "required": false
         }
       ]
     },
@@ -34,17 +36,20 @@
         {
           "name": "order_date",
           "type": "DATE",
-          "description": "Day the orders were placed."
+          "description": "Day the orders were placed.",
+          "required": true
         },
         {
           "name": "orders",
           "type": "INT64",
-          "description": "Orders placed that day."
+          "description": "Orders placed that day.",
+          "required": false
         },
         {
           "name": "net_revenue",
           "type": "NUMERIC",
-          "description": "Net revenue in EUR, excluding cancelled orders."
+          "description": "Net revenue in EUR, excluding cancelled orders.",
+          "required": true
         }
       ]
     },
@@ -60,32 +65,38 @@
         {
           "name": "order_id",
           "type": "STRING",
-          "description": null
+          "description": null,
+          "required": false
         },
         {
           "name": "customer_id",
           "type": "STRING",
-          "description": null
+          "description": null,
+          "required": false
         },
         {
           "name": "customer_email",
           "type": "STRING",
-          "description": null
+          "description": null,
+          "required": false
         },
         {
           "name": "net_minor",
           "type": "INT64",
-          "description": null
+          "description": null,
+          "required": false
         },
         {
           "name": "status",
           "type": "STRING",
-          "description": null
+          "description": null,
+          "required": false
         },
         {
           "name": "order_date",
           "type": "DATE",
-          "description": null
+          "description": null,
+          "required": false
         }
       ]
     }

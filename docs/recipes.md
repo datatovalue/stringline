@@ -278,12 +278,12 @@ the actual transformation.
 ## Observe a SQLMesh project
 
 [`examples/observe-sqlmesh`](../examples/observe-sqlmesh/) keeps a SQLMesh
-project on BigQuery and an estate in step. Save its `observe_sqlmesh.py` as
-`scripts/observe_sqlmesh.py` and run it from the estate root in the SQLMesh
-project's own environment. It loads the project without a warehouse
+project on BigQuery and an estate in step. Run its `observe_sqlmesh.py` in the
+SQLMesh project's own environment, from a pinned Stringline release or a copy
+saved as `scripts/observe_sqlmesh.py`. It loads the project without a warehouse
 connection and writes `observed/sqlmesh.json`: each model's view as
-`project.dataset.table`, with its columns, types, descriptions, grain and
-partition column. For a model with no contract it creates a draft one, with
+`project.dataset.table`, with its columns, types, descriptions, grain,
+partition column and `not_null` audits. For a model with no contract it creates a draft one, with
 every column unassessed; for a contract that lacks a column it prints the
 block to paste.
 
@@ -291,8 +291,11 @@ With `--check` it writes nothing and fails when the snapshot is stale, when
 SQLMesh cannot tell a model's columns or types, when a model's declared
 columns differ from what its query selects, when a model's columns or types
 differ from its contract, and when a partitioned model's contract lacks
-`partitionField` or `requirePartitionFilter: true`. A served column passes
-only when SQLMesh lineage shows that every part of it comes from source
+`partitionField` or `requirePartitionFilter: true`. It also fails when a
+description in the contract is not the one the model has, when `required: true` and the
+model's `not_null` audits disagree, and when the `primaryKey: true` columns are
+not one of the model's grains, and when a served contract's table is no longer
+built by any model. A served column passes only when SQLMesh lineage shows that every part of it comes from source
 columns labelled `none` or `indirect`, or from nothing a table holds, such as
 literals and date arithmetic. A `direct` or unassessed source fails, and so
 does everything lineage may not see, broadly and on the safe side: whole-row
@@ -307,8 +310,21 @@ reviewed reason as its value, accepts a failure. Lineage describes the
 current query only: before serving a forward-only or SCD type 2 model, check
 what its earlier versions wrote, or rebuild it.
 
-Pin the SQLMesh repository's commit in `estate.mk` and check a fresh checkout
-of it each run, so nothing an earlier pin or a local edit left behind is read.
+To start small, add `--served-only`. It compares only the served models with
+their contracts, asks for no contract of a source and
+writes no snapshot. It does not trace lineage, so it cannot tell whether a
+column labelled `none` is built from personal data. With the SQLMesh project in
+the same repository as the estate, `estate.mk` needs only this:
+
+```make
+OBSERVE_SQLMESH := https://raw.githubusercontent.com/datatovalue/stringline/v0.4.0/examples/observe-sqlmesh/observe_sqlmesh.py
+ESTATE_CHECKS += observe-sqlmesh
+observe-sqlmesh:
+	cd ../sqlmesh && uv run --frozen "$(OBSERVE_SQLMESH)" --estate "$(CURDIR)" --check --served-only .
+```
+
+With SQLMesh in another repository, pin its commit in `estate.mk` and check a
+fresh checkout of it each run, so nothing an earlier pin or a local edit left behind is read.
 The last line runs the script in the SQLMesh project's environment, here a uv
 project.
 
@@ -321,7 +337,7 @@ observe-sqlmesh:
 	git -C "$$checkout" init -q; \
 	git -C "$$checkout" fetch -q --depth 1 "$(SQLMESH_REPO)" "$(SQLMESH_SHA)"; \
 	git -C "$$checkout" checkout -q --detach FETCH_HEAD; \
-	cd "$$checkout" && uv run --locked python "$$estate/scripts/observe_sqlmesh.py" --estate "$$estate" --check .
+	cd "$$checkout" && uv run --frozen python "$$estate/scripts/observe_sqlmesh.py" --estate "$$estate" --check .
 ```
 
 To move the pin, raise `SQLMESH_SHA`, run the script against the new commit
