@@ -47,6 +47,7 @@ CODES = {
     "SL-CAT-005": "a substitution names a missing file",
     "SL-CTX-001": "a context file lacks OKF frontmatter",
     "SL-CTX-002": "OKF frontmatter type is missing or is not a non-blank string",
+    "SL-CTX-003": "a context page changed, and other files link to its concept",
     "SL-CON-001": "an ODCS domain, name or id does not match the path",
     "SL-CON-002": "an ODCS contract does not have one schema object",
     "SL-CON-003": "two datasets declare the same address",
