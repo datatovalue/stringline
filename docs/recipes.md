@@ -283,21 +283,23 @@ SQLMesh project's own environment, from a pinned Stringline release or a copy
 saved as `scripts/observe_sqlmesh.py`. It loads the project without a warehouse
 connection and writes `observed/sqlmesh.json`: each model's view as
 `project.dataset.table`, with its columns, types, descriptions, grain,
-partition column and `not_null` audits. For a model with no contract it creates a draft one, with
-every column unassessed; for a contract that lacks a column it prints the
-block to paste.
+partition column and `not_null` audits. For a model with no contract it creates
+a draft one, with every column unassessed; for a contract that lacks a column
+it prints the block to paste.
 
 With `--check` it writes nothing and fails when the snapshot is stale, when
 SQLMesh cannot tell a model's columns or types, when a model's declared
 columns differ from what its query selects, when a model's columns or types
 differ from its contract, and when a partitioned model's contract lacks
 `partitionField` or `requirePartitionFilter: true`. It also fails when a
-description in the contract is not the one the model has, when `required: true` and the
-model's `not_null` audits disagree, and when the `primaryKey: true` columns are
-not one of the model's grains, and when a served contract's table is no longer
-built by any model. A served column passes only when SQLMesh lineage shows that every part of it comes from source
-columns labelled `none` or `indirect`, or from nothing a table holds, such as
-literals and date arithmetic. A `direct` or unassessed source fails, and so
+description in the contract is not the one the model has, when
+`required: true` and the model's `not_null` audits disagree, when the
+`primaryKey: true` columns are not one of the model's grains, and when a
+served contract's table is no longer built by any model.
+
+A served column passes only when SQLMesh lineage shows that every part of it
+comes from source columns labelled `none` or `indirect`, or from nothing a
+table holds, such as literals and date arithmetic. A `direct` or unassessed source fails, and so
 does everything lineage may not see, broadly and on the safe side: whole-row
 references, including in an `UNNEST`, functions sqlglot does not know (every
 routine in a dataset among them), functions of no argument such as
@@ -311,10 +313,10 @@ current query only: before serving a forward-only or SCD type 2 model, check
 what its earlier versions wrote, or rebuild it.
 
 To start small, add `--served-only`. It compares only the served models with
-their contracts, asks for no contract of a source and
-writes no snapshot. It does not trace lineage, so it cannot tell whether a
-column labelled `none` is built from personal data. With the SQLMesh project in
-the same repository as the estate, `estate.mk` needs only this:
+their contracts, asks for no contract of a source and writes no snapshot. It
+does not trace lineage, so it cannot tell whether a column labelled `none` is
+built from personal data. With the SQLMesh project in the same repository as
+the estate, `estate.mk` needs only this:
 
 ```make
 OBSERVE_SQLMESH := https://raw.githubusercontent.com/datatovalue/stringline/v0.4.0/examples/observe-sqlmesh/observe_sqlmesh.py
@@ -324,9 +326,9 @@ observe-sqlmesh:
 ```
 
 With SQLMesh in another repository, pin its commit in `estate.mk` and check a
-fresh checkout of it each run, so nothing an earlier pin or a local edit left behind is read.
-The last line runs the script in the SQLMesh project's environment, here a uv
-project.
+fresh checkout of it each run, so nothing an earlier pin or a local edit left
+behind is read. The last line runs the script in the SQLMesh project's
+environment, here a uv project.
 
 ```make
 SQLMESH_REPO := https://github.com/acme/warehouse.git

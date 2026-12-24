@@ -59,9 +59,10 @@ change.
 
 - **Snapshot.** It writes `observed/sqlmesh.json`: each model's view as
   `project.dataset.table`, its column names, types and descriptions, its grain,
-  its partition column and which columns a `not_null` audit covers. A model without `columns (...)` gets the types
-  SQLMesh infers, marked `"columnsDeclared": false`. `--check` fails when the
-  regenerated snapshot differs from the committed one.
+  its partition column and which columns a `not_null` audit covers. A model
+  without `columns (...)` gets the types SQLMesh infers, marked
+  `"columnsDeclared": false`. `--check` fails when the regenerated snapshot
+  differs from the committed one.
 - **Schema.** A model whose columns or column types SQLMesh cannot tell (a
   `SELECT *` from an undeclared table, say) fails, and gets no contract,
   until `columns (...)` or the source's columns in `external_models.yaml`
@@ -77,8 +78,8 @@ change.
   `description`; line breaks and spacing do not count. The failure prints the
   line to paste. A model or column without a description is not compared, so
   the contract may add one, and neither is a field nested in a column. SQLMesh
-  takes a comment beside a column in the
-  query as its description when the model has no `column_descriptions`.
+  takes a comment beside a column in the query as its description when the
+  model has no `column_descriptions`.
 - **Required columns.** A column is `required: true` exactly when a `not_null`
   audit covers it. An audit with a `condition`, a skipped one and one that
   does not block, as `not_null_non_blocking`, let a null through, so they do
@@ -213,9 +214,10 @@ Once the sources have contracts, run it without `--check` and
 
 When SQLMesh lives in another repository, the estate pins that repository at a
 commit and checks a fresh checkout of it each run, so no model, macro or
-`.env` file left by an earlier pin or a local edit is read. Add this to `estate.mk`. The runner needs read
-access to the SQLMesh repository, and the last line runs the script in that
-project's environment; this one assumes a uv project.
+`.env` file left by an earlier pin or a local edit is read. Add this to
+`estate.mk`. The runner needs read access to the SQLMesh repository, and the
+last line runs the script in that project's environment; this one assumes a uv
+project.
 
 ```make
 SQLMESH_REPO := https://github.com/acme/warehouse.git

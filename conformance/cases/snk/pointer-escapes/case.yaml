@@ -2,7 +2,7 @@ description: A field pointer decodes each escaped segment once when checking a c
 base: commerce
 files:
   stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     org: acme
     external: {}
     property_names: any

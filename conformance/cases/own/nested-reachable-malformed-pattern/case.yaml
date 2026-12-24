@@ -8,7 +8,7 @@ files:
     /./.github/workflows/stringline.yml @acme/platform
   .github/workflows/stringline.yml: ""
   data/stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     org: acme
     external: {}
 expect:

@@ -15,12 +15,12 @@ An estate pins Stringline twice:
 
 ```yaml
 # stringline.yaml: the major.minor this estate is written for
-stringline: "0.3"
+stringline: "0.4"
 ```
 
 ```text
 # requirements-stringline.txt contains the exact release that make check and CI install
-stringline==0.3.0
+stringline==0.4.0
 ```
 
 A CLI of another major.minor refuses to run `check` or `index` on the
@@ -43,6 +43,34 @@ settings in [`estate.mk`](reference.md#estatemk).
 Dependabot can bump the exact pin. Run `stringline init --update` with that
 release in the same pull request to bring the managed files up to date.
 Refresh personal skill copies with `stringline agents install --global`.
+
+### From 0.3 to 0.4
+
+Run step 2 as `uvx --from stringline==0.4.0 stringline init --update`. It sets
+the `stringline:` pin to `"0.4"`. If your `estate.mk` sets `STRINGLINE_SOURCE`
+to a wheel, replace that wheel with the 0.4.0 one and change the path.
+
+An estate that passed 0.3 can report these diagnostics under 0.4:
+
+| Diagnostic | How to fix it |
+| --- | --- |
+| `SL-SEM-004` | Rewrite the executable metric's SQL as [Metric SQL](reference.md#metric-sql) describes, declare and label the column the message names, or remove `executable` from a metric no reader runs. |
+| `SL-SEM-005` | A warning. Give the `semanticType: dimension` column a type and label that [Dimensions](reference.md#dimensions) allows, or remove `semanticType`. |
+
+`SL-CTX-003` is a note and never fails a check.
+
+If Refdesk reads the estate, upgrade it to 0.4.0 or later before you add a
+metric with a condition, such as `COUNTIF` or `IF`. Earlier versions refuse it.
+
+If you use the `observe-sqlmesh` recipe:
+
+1. Run the script from the `v0.4.0` tag, as the
+   [recipe](recipes.md#observe-a-sqlmesh-project) shows, or replace your copy.
+2. Unless you use `--served-only`, run it once without `--check` and commit
+   `observed/sqlmesh.json`. The snapshot now holds which columns are required.
+3. Run it with `--check`. Where a contract's descriptions, `required` or
+   `primaryKey` differ from the model, or a served contract's model is gone,
+   it fails and says what to change.
 
 ### From 0.2 to 0.3
 
@@ -132,9 +160,10 @@ in each linked repository and run `stringline sync`. The linked CLI checks
 the pinned estate with its own rules. Wait until all linked repositories
 have upgraded before using declaration syntax only the new release reads.
 
-The same order helps from 0.2 to 0.3. `stringline sync` checks the whole pinned
-estate, so 0.3 can report `SL-SYNC-003` for an estate commit that passed 0.2.
-Fix the diagnostic it names in the estate, then pin that commit and sync again.
+The same order helps for every later release. `stringline sync` checks the whole
+pinned estate, so a new release can report `SL-SYNC-003` for an estate commit
+that passed the one before. Fix the diagnostic it names in the estate, then pin
+that commit and sync again.
 
 For a mapping-form pin in `stringline.yaml`, set `estate.rev` to the full SHA
 of the estate's upgrade commit or a later commit. For `owner/repo@SHA` form,

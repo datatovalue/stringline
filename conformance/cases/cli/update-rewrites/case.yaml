@@ -27,7 +27,7 @@ expect:
   files:
     stringline.yaml: |
       # The release pin.
-      stringline: "0.3" # Keep this comment.
+      stringline: "0.4" # Keep this comment.
       org: acme
       verbs: [viewed]
       external: {}
@@ -43,7 +43,7 @@ expect:
     .claude/skills/stringline/SKILL.md:
       contains: ['name: stringline']
       absent: [old skill]
-    requirements-stringline.txt: "stringline==0.3.0\n"
+    requirements-stringline.txt: "stringline==0.4.0\n"
     AGENTS.md:
       contains:
         - |-

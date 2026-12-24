@@ -2,7 +2,7 @@ description: The serving ceiling is none, indirect or direct.
 base: commerce
 files:
   stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     org: acme
     external: {}
     serving: {maxPersonalData: secret, datasets: [acme-prod.commerce]}

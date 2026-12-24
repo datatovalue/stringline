@@ -6,7 +6,7 @@ estate:
 command: sync --check
 files:
   stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     estate: acme/estate@@ESTATE_REV@
     uses: [{event: event:commerce/order.placed, major: 1}]
   stringline.lock.json: |

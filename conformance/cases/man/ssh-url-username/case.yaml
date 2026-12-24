@@ -2,7 +2,7 @@ description: An ssh:// estate URL may include a username without a password.
 base: empty
 files:
   stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     estate:
       url: ssh://git@github.com/acme/estate.git
       rev: "1111111111111111111111111111111111111111"

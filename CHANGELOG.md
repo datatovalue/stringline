@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0 (2026-12-24)
+
+- **Metric SQL.** `stringline check` fails when an executable metric's SQL is
+  outside the SQL an agent reader runs, reads a column that its contract does
+  not declare or label, or uses a column whose type does not fit, such as `SUM`
+  of a `STRING` (`SL-SEM-004`). The reference defines that SQL, conditions
+  inside an aggregate included, and `conformance/metric-sql.json` holds cases
+  that a reader can test its own parser against.
+- **Dimensions.** `semanticType: dimension` on a contract's column declares
+  what a reader may filter or split the table's executable metrics by. `check`
+  warns about one that is not a `STRING`, `INT64`, `BOOL` or `DATE` column
+  labelled `personalData: none` (`SL-SEM-005`).
+- **SQLMesh recipe.** `examples/observe-sqlmesh` also compares the descriptions
+  a model has, `required` with its `not_null` audits, and `primaryKey` with its
+  grain. A contract that differs now fails, with what to change. So does a
+  served contract whose model is gone.
+- `observe_sqlmesh.py --served-only` compares only the served models with their
+  contracts: no contracts for sources, no snapshot and no lineage. The recipe
+  also shows how to run the script from a pinned release instead of copying it.
+- **Changed context pages.** `check` notes a context page that differs from the
+  merge base, with the metrics, contracts, events and other files that link to
+  its concept (`SL-CTX-003`).
+
 ## 0.3.0 (2026-12-22)
 
 - **Serving ceiling.** `serving` in `stringline.yaml` names the BigQuery

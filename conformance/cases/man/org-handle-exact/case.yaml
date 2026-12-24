@@ -2,7 +2,7 @@ description: A 39-character organization handle passes.
 base: minimal
 files:
   stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     org: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     external: {}
 expect:

@@ -7,7 +7,7 @@ retired or a listed column is gone.
 
 ```yaml
 # stringline.yaml in the code repository
-stringline: "0.3"
+stringline: "0.4"
 estate: acme/data-estate@4f1c0c7e9a3b5d2f8e6c1a0b7d9e3f5a2c4b6d8e
 component: component:shop/checkout
 uses:
