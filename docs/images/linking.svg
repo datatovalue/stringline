@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 332" width="760" height="332" role="img" aria-labelledby="title desc">
+  <title id="title">Linking a code repository to a pinned Stringline estate commit</title>
+  <desc id="desc">A code repository pins a 40-character estate commit SHA and lists used events and dataset columns in stringline.yaml. stringline sync fetches that commit and writes flattened JSON Schemas under stringline/events/ plus stringline.lock.json. stringline check runs offline against those committed files, exiting 0 when active, 1 when a used event is retired (SL-USE-002) or column is missing (SL-USE-001), or 2 if the lock is stale, while application tests load stringline/events/*.schema.json.</desc>
+  <style>
+    :root {
+      --bg: #fafaf8;
+      --surface: #ffffff;
+      --surface-muted: #f2f2ed;
+      --border: #dcdbd4;
+      --ink: #141517;
+      --ink-muted: #52555c;
+      --accent: #1d4ed8;
+      --accent-soft: rgba(29, 78, 216, 0.08);
+      --pass: #15803d;
+      --pass-soft: rgba(21, 128, 61, 0.08);
+      --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111214;
+        --surface: #17191c;
+        --surface-muted: #1f2227;
+        --border: #2b2f37;
+        --ink: #eceef2;
+        --ink-muted: #9ca3af;
+        --accent: #60a5fa;
+        --accent-soft: rgba(96, 165, 250, 0.12);
+        --pass: #4ade80;
+        --pass-soft: rgba(74, 222, 128, 0.12);
+      }
+    }
+    .canvas { fill: var(--bg); stroke: var(--border); stroke-width: 1; }
+    .group { fill: var(--surface-muted); stroke: var(--border); stroke-width: 1; }
+    .group-dashed { fill: none; stroke: var(--border); stroke-width: 1; stroke-dasharray: 4 3; }
+    .node { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
+    .node-dashed { fill: var(--surface); stroke: var(--border); stroke-width: 1; stroke-dasharray: 4 3; }
+    .node-accent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.25; }
+    .node-pass { fill: var(--pass-soft); stroke: var(--pass); stroke-width: 1.25; }
+    .edge { fill: none; stroke: var(--ink-muted); stroke-width: 1.25; }
+    .edge-dashed { fill: none; stroke: var(--ink-muted); stroke-width: 1.25; stroke-dasharray: 4 3; }
+    .edge-ref { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+    .pin-accent { fill: var(--accent); }
+    .arrow-head { fill: none; stroke: var(--ink-muted); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+    .arrow-accent { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+    .icon-pass { fill: none; stroke: var(--pass); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .kicker { font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; fill: var(--ink-muted); }
+    .title { font-family: var(--sans); font-size: 13px; font-weight: 600; fill: var(--ink); }
+    .body { font-family: var(--sans); font-size: 12px; font-weight: 400; fill: var(--ink-muted); }
+    .body-ink { font-family: var(--sans); font-size: 12px; font-weight: 500; fill: var(--ink); }
+    .code { font-family: var(--mono); font-size: 11.5px; font-weight: 500; fill: var(--ink); }
+    .code-sm { font-family: var(--mono); font-size: 11px; font-weight: 500; fill: var(--ink-muted); }
+    .code-accent { font-family: var(--mono); font-size: 11.5px; font-weight: 600; fill: var(--accent); }
+    .code-pass { font-family: var(--mono); font-size: 11.5px; font-weight: 600; fill: var(--pass); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="arrow-head" d="M 1.5 1.25 L 6.5 4 L 1.5 6.75"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="arrow-accent" d="M 1.5 1.25 L 6.5 4 L 1.5 6.75"/>
+    </marker>
+  </defs>
+
+  <rect class="canvas" x="0.5" y="0.5" width="759" height="331" rx="6"/>
+
+  <!-- Left: Estate repository -->
+  <rect class="group" x="16" y="16" width="196" height="300" rx="6"/>
+  <text class="kicker" x="28" y="36">ESTATE REPOSITORY</text>
+
+  <rect class="node" x="28" y="50" width="172" height="102" rx="6"/>
+  <text class="title" x="40" y="70">Pinned commit</text>
+  <text class="code-accent" x="40" y="90">@4f1c0c7e9a3b…</text>
+  <text class="body" x="40" y="110">Full 40-char SHA</text>
+  <text class="body" x="40" y="128">Estate checks clean</text>
+
+  <rect class="node-dashed" x="28" y="172" width="172" height="126" rx="6"/>
+  <text class="title" x="40" y="192">Move the pin later</text>
+  <text class="code" x="40" y="212">@0d38b0005d35…</text>
+  <text class="body" x="40" y="233">Retired event major</text>
+  <text class="body" x="40" y="250">or dropped column</text>
+  <text class="body" x="40" y="267">fails linked check</text>
+  <text class="code-sm" x="36" y="286">SL-USE-001 · SL-USE-002</text>
+
+  <!-- Sync bridge -->
+  <circle class="pin-accent" cx="364" cy="82" r="2.5"/>
+  <line class="edge-ref" x1="364" y1="82" x2="203" y2="82" marker-end="url(#arrow-accent)"/>
+  <text class="code-accent" x="280" y="73" text-anchor="middle">40-char SHA</text>
+
+  <line class="edge" x1="200" y1="150" x2="361" y2="150" marker-end="url(#arrow)"/>
+  <text class="code" x="280" y="140" text-anchor="middle">stringline sync</text>
+  <text class="code-sm" x="280" y="166" text-anchor="middle">CI: sync --check</text>
+
+  <!-- Right: Linked code repository -->
+  <rect class="group" x="348" y="16" width="396" height="300" rx="6"/>
+  <text class="kicker" x="364" y="36">LINKED CODE REPOSITORY</text>
+
+  <rect class="node-accent" x="364" y="50" width="364" height="66" rx="6"/>
+  <text class="title" x="376" y="70">stringline.yaml</text>
+  <text class="code" x="376" y="90">estate: acme/data-estate@4f1c0c7e9a3b…</text>
+  <text class="code-sm" x="376" y="106">uses: events &amp; dataset columns · optional component</text>
+
+  <rect class="node" x="364" y="130" width="174" height="76" rx="6"/>
+  <text class="code" x="376" y="151">stringline.lock.json</text>
+  <text class="body" x="376" y="172">Committed lock</text>
+  <text class="body" x="376" y="189">(Stringline only)</text>
+
+  <rect class="node" x="554" y="130" width="174" height="76" rx="6"/>
+  <text class="code" x="566" y="151">stringline/events/</text>
+  <text class="code-sm" x="566" y="169">*.v1.schema.json</text>
+  <text class="body" x="566" y="189">$ref resolved</text>
+
+  <line class="edge" x1="451" y1="206" x2="451" y2="223" marker-end="url(#arrow)"/>
+  <line class="edge-dashed" x1="641" y1="206" x2="641" y2="223" marker-end="url(#arrow)"/>
+
+  <rect class="node-pass" x="364" y="226" width="174" height="74" rx="6"/>
+  <path class="icon-pass" d="M 377 246 L 381 250 L 389 241"/>
+  <text class="code-pass" x="398" y="248">stringline check</text>
+  <text class="body-ink" x="376" y="268">Offline · no Git</text>
+  <text class="code-sm" x="376" y="286">0 ok · 1 uses · 2 lock</text>
+
+  <rect class="group-dashed" x="554" y="226" width="174" height="74" rx="6"/>
+  <text class="title" x="566" y="248">Your test suite</text>
+  <text class="body" x="566" y="268">Validates app code</text>
+  <text class="body" x="566" y="285">vs *.schema.json</text>
+</svg>

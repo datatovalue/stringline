@@ -29,6 +29,8 @@ which [link the estate](linking.md).
 
 Adopt only the layers you need. A layer with no files is skipped.
 
+![Diagram: The layers of a Stringline estate—Ownership, Services and APIs, Business context, Events, Data contracts, Ontology and Metrics, Analytics sinks, Access policy and Agent map—their open standards, and the typed ID references between them.](images/layers.svg)
+
 | Layer | Folder | Standard | Adopt when |
 | --- | --- | --- | --- |
 | Ownership | `org/`, `CODEOWNERS` | Backstage catalog (checked by Stringline) | Always |
@@ -104,6 +106,8 @@ schema.org to Ossie ontologies and back.
 
 ## Two checks
 
+![Diagram: stringline check runs offline in seconds while editing to check references, CODEOWNERS, fixtures, copied sink fields and schema diffs; make check runs backstage, openapi, events, contracts, semantic, policy, stringline and agent-map in order before push and in CI.](images/checks.svg)
+
 **`stringline check`** is the core. It runs offline, in seconds, and reads
 Git history. It checks that:
 
@@ -144,6 +148,8 @@ Every finding from `stringline check` has a stable code, such as
 
 ## Changing an event
 
+![Diagram: Event majors move from draft to active to retired and cannot return to draft; diffs against the merge base and replayed fixtures classify edits into safe annotations, changes needing the schema-change-reviewed label, and payload-breaking edits that require a new v2 file.](images/event-evolution.svg)
+
 `stringline check` compares each event schema with the same file in the last
 commit. In a pull request, CI compares with the merge base of your branch and
 the target branch. A change falls into one of three groups:
@@ -172,6 +178,8 @@ or be deleted. Once `active` or `retired` there, it cannot return to `draft`.
 The [reference](reference.md#schema-changes) has the full rules.
 
 ## Sinks
+
+![Diagram: A sink profile in sinks/<sink>.yaml pairs input.json and expected.json fixtures against the source schema and payload_schema, verifies copied fields and lands_in dataset columns and personal-data labels, and runs no vendor adapter code.](images/sinks.svg)
 
 A sink profile in `sinks/` says what one destination, such as an analytics
 vendor or a CRM, receives: which event or dataset it reads, the name it sends

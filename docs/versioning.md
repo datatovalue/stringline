@@ -26,6 +26,8 @@ stringline==0.3.0
 A CLI of another major.minor refuses to run `check` or `index` on the
 estate, so an upgrade is always a deliberate pull request.
 
+![Diagram: An estate pins the major.minor rule set in stringline.yaml and the exact CLI and validator versions in Makefile; a linked repository pins STRINGLINE_SOURCE, the 40-character estate commit SHA and the stringline.lock.json format version, while diagnostic codes and typed ID syntax stay stable across releases.](images/versioning-pins.svg)
+
 ## Upgrading an estate
 
 In one pull request:
