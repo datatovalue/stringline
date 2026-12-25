@@ -2,6 +2,7 @@ MODEL (
   name agent_serving.daily_revenue,
   kind INCREMENTAL_BY_TIME_RANGE (time_column order_date),
   grain order_date,
+  audits (not_null(columns := (order_date, net_revenue))),
   description 'Net revenue per order day.',
   columns (
     order_date DATE,

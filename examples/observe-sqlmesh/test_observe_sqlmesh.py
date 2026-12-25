@@ -49,9 +49,9 @@ schema:
     physicalName: daily_revenue
     physicalType: view
     properties:
-      - {name: order_date, physicalType: DATE, description: "Day the orders were placed."}
+      - {name: order_date, physicalType: DATE, primaryKey: true, required: true, description: "Day the orders were placed."}
       - {name: orders, physicalType: INT64, description: "Orders placed that day."}
-      - {name: net_revenue, physicalType: NUMERIC, description: "Net revenue in EUR, excluding cancelled orders."}
+      - {name: net_revenue, physicalType: NUMERIC, required: true, description: "Net revenue in EUR, excluding cancelled orders."}
 """
 
 
@@ -115,8 +115,8 @@ class ObserveSQLMesh(unittest.TestCase):
         self.assertFalse((self.tmp / "sqlmesh/.cache").exists())
 
     def test_column_missing_from_contract(self):
-        self.edit(f"estate/{DAILY}", "      - {name: orders, physicalType: INT64, customProperties: "
-                  "[{property: personalData, value: none}]}\n", "")
+        self.edit(f"estate/{DAILY}", "      - {name: orders, physicalType: INT64, description: Orders placed "
+                  "that day., customProperties: [{property: personalData, value: none}]}\n", "")
         self.assertFails(self.observe("--check"), f"{DAILY}: lacks columns of acme-prod.agent_serving.daily_revenue; "
                          "add them under schema[0].properties and label their personalData:\n"
                          '      - {name: orders, physicalType: INT64, description: "Orders placed that day."}')
@@ -137,6 +137,7 @@ class ObserveSQLMesh(unittest.TestCase):
 
     def test_stale_snapshot(self):
         self.edit("sqlmesh/models/daily_revenue.sql", "'Orders placed that day.'", "'Orders placed on the day.'")
+        self.edit(f"estate/{DAILY}", "Orders placed that day.", "Orders placed on the day.")
         self.assertFails(self.observe("--check"), "observed/sqlmesh.json: differs from the SQLMesh project")
         self.assertPasses(self.observe())
         self.assertIn('"description": "Orders placed on the day."',
@@ -175,6 +176,149 @@ class ObserveSQLMesh(unittest.TestCase):
         self.assertFails(self.observe("--domain", "sales"), "contracts/sales/daily_revenue.odcs.yaml: exists or is a link")
         self.assertEqual(list(outside.iterdir()), [])
 
+    def test_descriptions_must_match(self):
+        self.edit(f"estate/{DAILY}", "purpose: Net revenue per order day.", "purpose: Gross revenue per order day.")
+        self.edit(f"estate/{DAILY}", "description: Orders placed that day., ", "")
+        self.assertFails(self.observe("--check"),
+                         f"{DAILY}: its description is not the one of acme-prod.agent_serving.daily_revenue; under "
+                         'description, set\n  purpose: "Net revenue per order day."',
+                         f"{DAILY}: column orders: its description is not the one in "
+                         'acme-prod.agent_serving.daily_revenue; set\n  description: "Orders placed that day."')
+
+    def test_description_spacing_and_a_model_without_one_pass(self):
+        self.edit(f"estate/{DAILY}", "purpose: Net revenue per order day.", "purpose: >\n    Net revenue\n    per order day.")
+        self.edit("sqlmesh/models/customer_orders.sql",
+                  "    customer_key = 'SHA-256 of the customer email, hex encoded.',\n", "")
+        self.assertPasses(self.observe("--check", "--served-only"))
+
+    def test_required_must_match_the_not_null_audit(self):
+        self.edit(f"estate/{DAILY}", "physicalType: NUMERIC, required: true", "physicalType: NUMERIC")
+        self.edit(f"estate/{DAILY}", "orders, physicalType: INT64", "orders, physicalType: INT64, required: true")
+        self.assertFails(self.observe("--check"),
+                         f"{DAILY}: column net_revenue: acme-prod.agent_serving.daily_revenue audits it as not_null; "
+                         "set required: true",
+                         f"{DAILY}: column orders: it is required, but acme-prod.agent_serving.daily_revenue has no "
+                         "not_null audit for it; add the audit, or remove required")
+
+    def test_audit_that_lets_a_null_through_requires_nothing(self):
+        audit = "not_null(columns := (order_date, net_revenue))"
+        for weaker in ("not_null(columns := (order_date, net_revenue), condition := orders > 0)",
+                       "not_null(columns := (order_date, net_revenue), blocking := false)",
+                       "not_null_non_blocking(columns := (order_date, net_revenue))"):
+            with self.subTest(weaker):
+                self.edit("sqlmesh/models/daily_revenue.sql", audit, weaker)
+                self.assertFails(self.observe("--check", "--served-only"), "column order_date: it is required, but",
+                                 "column net_revenue: it is required, but")
+                self.edit("sqlmesh/models/daily_revenue.sql", weaker, audit)
+
+    def test_primary_key_must_be_a_grain(self):
+        self.edit(f"estate/{DAILY}", "primaryKey: true, ", "")
+        self.edit("sqlmesh/models/customer_orders.sql", "  grain customer_key,\n", "")
+        self.assertFails(self.observe("--check"),
+                         f"{DAILY}: its primary key is missing, but the grain of acme-prod.agent_serving.daily_revenue is "
+                         "order_date; set primaryKey: true on exactly those columns",
+                         f"{CUSTOMERS}: its primary key is customer_key, but acme-prod.agent_serving.customer_orders "
+                         "declares no grain of columns; add the grain, or remove primaryKey")
+
+    def test_primary_key_matches_any_grain(self):
+        self.edit("sqlmesh/models/customer_orders.sql", "grain customer_key", "grains ((orders, customer_key), customer_key)")
+        self.assertPasses(self.observe("--check", "--served-only"))
+
+    def test_merge_key_is_the_grain_and_an_scd_key_is_not(self):
+        path = "sqlmesh/models/customer_orders.sql"
+        self.edit(path, "  kind FULL,\n  grain customer_key,\n", INCREMENTAL)
+        self.assertPasses(self.observe("--check", "--served-only"))
+        composite = "  kind INCREMENTAL_BY_UNIQUE_KEY (unique_key (customer_key, orders)),\n"
+        self.edit(path, INCREMENTAL, composite)
+        self.assertFails(self.observe("--check", "--served-only"), f"{CUSTOMERS}: its primary key is customer_key, but "
+                         "the grain of acme-prod.agent_serving.customer_orders is customer_key, orders;")
+        self.edit(path, composite, "  kind SCD_TYPE_2_BY_COLUMN (unique_key customer_key, columns [orders]),\n")
+        self.assertFails(self.observe("--check", "--served-only"), "declares no grain of columns")
+
+    def test_served_only_asks_nothing_about_sources(self):
+        (self.estate / "contracts/commerce/checkout_orders.odcs.yaml").unlink()
+        (self.estate / "contracts/commerce/orders.odcs.yaml").unlink()
+        (self.estate / "observed/sqlmesh.json").unlink()
+        self.assertFails(self.observe("--check"), "acme-prod.commerce.orders: no contract names this view")
+        result = self.observe("--check", "--served-only")
+        self.assertPasses(result)
+        self.assertIn("note: served models compared: 2 of 2; --served-only does not trace their columns to the sources, so "
+                      "nothing here checks a personalData label", result.stdout)
+        self.assertPasses(self.observe("--served-only"))
+        self.assertFalse((self.estate / "observed/sqlmesh.json").exists())
+
+    def test_served_only_still_compares_and_needs_a_contract(self):
+        self.edit(f"estate/{DAILY}", "net_revenue, physicalType: NUMERIC", "net_revenue, physicalType: FLOAT64")
+        (self.estate / CUSTOMERS).unlink()
+        result = self.observe("--check", "--served-only")
+        self.assertFails(result, f"{DAILY}: column net_revenue is NUMERIC in",
+                         "acme-prod.agent_serving.customer_orders: no contract names this view")
+        self.assertIn("served models compared: 1 of 2", result.stdout)
+
+    def test_served_only_counts_a_contract_with_a_served_server(self):
+        self.edit("estate/contracts/commerce/orders.odcs.yaml", "customProperties:\n  - {property: owner",
+                  "servers:\n  - {server: prod, type: bigquery, project: acme-prod, dataset: agent_serving}\n"
+                  "customProperties:\n  - {property: owner")
+        self.edit("estate/contracts/commerce/orders.odcs.yaml", "purpose: ", "purpose: Not ")
+        self.assertFails(self.observe("--check", "--served-only"), "contracts/commerce/orders.odcs.yaml: its description")
+
+    def test_model_without_a_dataset_is_in_the_default_one(self):
+        self.write("sqlmesh/models/sales.sql", "MODEL (name sales, kind FULL);\n\nSELECT * FROM raw.undeclared\n")
+        self.edit("estate/stringline.yaml", "[acme-prod.agent_serving]", "[acme-prod.agent_serving, acme-prod.default]")
+        self.assertFails(self.observe("--check", "--served-only"), "acme-prod.default.sales: SQLMesh cannot tell")
+
+    def test_created_contract_placed_elsewhere_fails(self):
+        (self.estate / DAILY).unlink()
+        self.edit("estate/semantic/commerce.ossie.yaml", "[acme-prod, agent_serving, daily_revenue]",
+                  "[acme-prod, other, daily_revenue]")
+        self.assertFails(self.observe("--served-only", "--domain", "commerce"), "acme-prod.agent_serving.daily_revenue: the "
+                         "contract created for it is placed elsewhere by an Ossie identifier")
+
+    def test_audits_and_grains_are_read_as_sqlmesh_runs_them(self):
+        path, audit = "sqlmesh/models/daily_revenue.sql", "not_null(columns := (order_date, net_revenue))"
+        for same in ("not_null(columns := (order_date, (net_revenue), COALESCE(orders, 0)))",
+                     "not_null(columns := (order_date, net_revenue), condition := TRUE)",
+                     "not_null_non_blocking(columns := (order_date, net_revenue), blocking := true)"):
+            with self.subTest(same):
+                self.edit(path, audit, same)
+                self.assertPasses(self.observe("--check", "--served-only"))
+                self.edit(path, same, audit)
+        self.edit(path, "grain order_date", "grain ((order_date, orders))")
+        self.edit(path, audit, "not_null(columns := (order_date, day.net_revenue))")
+        self.assertFails(self.observe("--check", "--served-only"), "is order_date, orders; set primaryKey",
+                         "column net_revenue: it is required, but")
+
+    def test_skipped_audit_requires_nothing(self):
+        path = self.tmp / "sqlmesh/models/daily_revenue.sql"
+        path.write_text(path.read_text(encoding="utf-8").rstrip() + ";\n\nAUDIT (name not_null, skip true);\n"
+                        "SELECT * FROM @this_model WHERE FALSE\n", encoding="utf-8")
+        self.assertFails(self.observe("--check", "--served-only"), "column net_revenue: it is required, but")
+
+    def test_served_contract_without_a_model_fails(self):
+        contract = (self.estate / CUSTOMERS).read_text(encoding="utf-8").replace("customer_orders", "old_orders")
+        self.write("estate/contracts/commerce/old_orders.odcs.yaml", contract)
+        gone = ("contracts/commerce/old_orders.odcs.yaml: serves acme-prod.agent_serving.old_orders, but no model builds "
+                "it; remove the contract")
+        self.assertFails(self.observe("--check", "--served-only"), gone)
+        self.assertFails(self.observe("--check"), gone)
+        # Something else may build a table in the same dataset, if the project says so.
+        with (self.tmp / "sqlmesh/external_models.yaml").open("a", encoding="utf-8") as output:
+            output.write("- name: '`acme-prod`.agent_serving.old_orders'\n  columns:\n    customer_key: STRING\n")
+        self.assertPasses(self.observe("--check", "--served-only"))
+
+    def test_served_contract_of_another_dataset_is_left_alone(self):
+        contract = (self.estate / CUSTOMERS).read_text(encoding="utf-8").replace("customer_orders", "old_orders")
+        self.write("estate/contracts/commerce/old_orders.odcs.yaml", contract.replace("agent_serving", "elsewhere"))
+        self.edit("estate/stringline.yaml", "[acme-prod.agent_serving]", "[acme-prod.agent_serving, acme-prod.elsewhere]")
+        self.assertPasses(self.observe("--check", "--served-only"))
+
+    def test_served_only_needs_a_served_model(self):
+        self.edit("estate/stringline.yaml", "[acme-prod.agent_serving]", "[acme-prod.elsewhere]")
+        self.assertFails(self.observe("--check", "--served-only"), "no model of this project is served from "
+                         "serving.datasets (acme-prod.elsewhere)")
+        self.edit("estate/stringline.yaml", "serving:\n  maxPersonalData: indirect\n  datasets: [acme-prod.elsewhere]\n", "")
+        self.assertFails(self.observe("--check", "--served-only"), "--served-only needs serving.datasets")
+
     def test_partition_properties_missing(self):
         self.edit(f"estate/{DAILY}", "  - {property: partitionField, value: order_date}\n"
                   "  - {property: requirePartitionFilter, value: true}\n", "")
@@ -210,8 +354,8 @@ class ObserveSQLMesh(unittest.TestCase):
         self.assertFails(self.observe("--check"), f"{CUSTOMERS}: column customer_key: lineageWaiver needs a reason")
 
     def test_waiver_that_waives_nothing_fails(self):
-        self.edit(f"estate/{CUSTOMERS}", "{name: orders, physicalType: INT64, customProperties: [",
-                  "{name: orders, physicalType: INT64, customProperties: [{property: lineageWaiver, value: Reviewed}, ")
+        self.edit(f"estate/{CUSTOMERS}", "customer placed., customProperties: [",
+                  "customer placed., customProperties: [{property: lineageWaiver, value: Reviewed}, ")
         self.assertFails(self.observe("--check"), f"{CUSTOMERS}: column orders has a lineageWaiver, but lineage shows "
                          "it reads only none or indirect columns; remove the waiver")
 
