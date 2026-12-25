@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (2026-12-24)
+## 0.4.0 (2026-12-25)
 
 - **Metric SQL.** `stringline check` fails when an executable metric's SQL is
   outside the SQL an agent reader runs, reads a column that its contract does
