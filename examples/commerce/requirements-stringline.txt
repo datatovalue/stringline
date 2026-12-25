@@ -1,1 +1,1 @@
-stringline==0.4.0
+stringline==0.4.1

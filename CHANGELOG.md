@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.1 (2026-12-25)
+
+- **First primary key.** `stringline check --full` no longer reports a breaking
+  change (`SL-EVO-012`) when a contract without a primary key gets one of
+  several columns. Changing or removing a key is still a break. This comes with
+  datacontract-cli 1.3.1, which also has security fixes.
+- The upgrade notes from 0.3 say which contract changes the `observe-sqlmesh`
+  recipe asks for need a review.
+- The docs site builds with patched `css-what` and `domutils`.
+
 ## 0.4.0 (2026-12-25)
 
 - **Metric SQL.** `stringline check` fails when an executable metric's SQL is
