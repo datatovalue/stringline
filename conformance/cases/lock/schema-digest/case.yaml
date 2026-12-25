@@ -2,7 +2,7 @@ description: A copied event schema must match its locked digest.
 base: empty
 files:
   stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     estate: acme/estate@1111111111111111111111111111111111111111
     uses: [{event: event:commerce/order.placed, major: 1}]
   stringline.lock.json: |

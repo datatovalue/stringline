@@ -259,7 +259,7 @@ installs Stringline from a wheel the estate holds and runs the estate's own
 generator:
 
 ```make
-STRINGLINE_SOURCE := vendor/stringline-0.3.0-py3-none-any.whl
+STRINGLINE_SOURCE := vendor/stringline-0.4.0-py3-none-any.whl
 ESTATE_CHECKS := generated
 generated: ; python scripts/build_estate.py --check
 ```
@@ -281,7 +281,7 @@ that regenerates and fails on any difference, and run that from
 In an estate:
 
 ```yaml
-stringline: "0.3"       # the Stringline major.minor, quoted
+stringline: "0.4"       # the Stringline major.minor, quoted
 org: "acme"             # your GitHub organization, lowercase
 verbs: [clicked]        # optional: past-tense event actions beyond the built-in list
 property_names: any     # optional: snake, the default, or any
@@ -769,10 +769,10 @@ metric reads exactly one table, with a plain BigQuery name as its contract
 spells it (no wildcard or metadata table) and, with `serving` set, inside
 `serving.datasets`. It needs `date_field`, and no other metric may share its
 name or ID, case aside, since a reader runs it by name. `date_field` must be
-a column of each table the metric reads, named as its `physicalName`, typed `DATE` in `physicalType`, or
-in `logicalType` when there is no `physicalType`. When the table sets
-`requirePartitionFilter: true`, `date_field` must be its `partitionField`
-(`SL-SEM-003`).
+a column of each table the metric reads, named as its `physicalName`, typed
+`DATE` in `physicalType`, or in `logicalType` when there is no `physicalType`.
+When the table sets `requirePartitionFilter: true`, `date_field` must be its
+`partitionField` (`SL-SEM-003`).
 
 #### Metric SQL
 
@@ -787,9 +787,8 @@ the SQL below as it is written (`SL-SEM-004`). Other metrics may use any SQL.
   numbers (`100`, `0.5`, `1e3`), `SAFE_DIVIDE`, `COALESCE`, `IFNULL`, `NULLIF`,
   `ABS`, `ROUND` with an optional whole number of decimals (`2` or `-3`,
   without parentheses), and `CAST` to `FLOAT64`, `NUMERIC` or `INT64`, spelled
-  so. Arithmetic, `SUM`, `AVG`, `ABS`,
-  `ROUND` and `SAFE_DIVIDE` take no string, date, `TRUE`, `FALSE` or `NULL`,
-  and `CAST` takes no date.
+  so. Arithmetic, `SUM`, `AVG`, `ABS`, `ROUND` and `SAFE_DIVIDE` take no
+  string, date, `TRUE`, `FALSE` or `NULL`, and `CAST` takes no date.
 - **Only inside an aggregate.** `IF(condition, a, b)`,
   `CASE WHEN condition THEN a ... END` and `CASE x WHEN literal THEN a ... END`,
   each `CASE` with an optional `ELSE`; and strings, `TRUE`, `FALSE`, `NULL` and
@@ -827,9 +826,9 @@ A `STRING`, `BYTES` or `BOOL` column cannot stand as a number, as in
 `SUM(channel)`, and only a `BOOL` column can stand as a condition, as in
 `COUNTIF(is_new)` (`SL-SEM-004`). `check` compares no other types: it passes a
 `STRING` column compared with a number, or inside an `IF` that is summed, which
-BigQuery then refuses. A reader can also refuse a metric for its own settings, such as its
-policies or a limit on query length, and one older than this definition can
-refuse conditions.
+BigQuery then refuses. A reader can also refuse a metric for its own settings,
+such as its policies or a limit on query length, and one older than this
+definition can refuse conditions.
 
 [`conformance/metric-sql.json`](https://github.com/datatovalue/stringline/blob/main/conformance/metric-sql.json)
 holds accepted and refused expressions. Readers test their own parser against

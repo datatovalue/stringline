@@ -2,7 +2,7 @@ description: Each custom verb must use snake_case.
 base: minimal
 files:
   stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     org: acme
     external: {}
     verbs: [CheckedOut]

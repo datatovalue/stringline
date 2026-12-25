@@ -3,7 +3,7 @@ base: commerce
 command: index
 files:
   stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     org: acme
     external: {}
   events/commerce/order.placed.v2.schema.yaml: |

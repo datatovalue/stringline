@@ -2,7 +2,7 @@ description: A normalized organization token selects its Ossie dataset extension
 base: minimal
 files:
   stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     org: 2-acme
     external: {}
   semantic/shop.ossie.yaml: |

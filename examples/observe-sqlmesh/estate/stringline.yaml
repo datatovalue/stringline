@@ -1,5 +1,5 @@
 # Stringline release (major.minor) this estate is checked with.
-stringline: "0.3"
+stringline: "0.4"
 org: acme
 external: {}
 # Refdesk serves these views; observe_sqlmesh.py traces each served column to its sources.

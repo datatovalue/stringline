@@ -2,7 +2,7 @@ description: A custom verb listed in stringline.yaml suppresses the unknown-verb
 base: commerce
 files:
   stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     org: acme
     verbs: [clicked]
     external: {}

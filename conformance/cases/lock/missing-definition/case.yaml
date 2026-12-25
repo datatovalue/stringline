@@ -2,7 +2,7 @@ description: A lock must include each used ID.
 base: empty
 files:
   stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     estate: acme/estate@1111111111111111111111111111111111111111
     uses: [{dataset: dataset:commerce/orders}]
   stringline.lock.json: |

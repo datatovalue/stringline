@@ -6,7 +6,7 @@ files:
     * @acme/platform
     /other//downloads/ @acme/web
   data/stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     org: acme
     external: {}
 expect:

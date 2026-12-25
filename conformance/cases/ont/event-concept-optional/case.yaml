@@ -2,7 +2,7 @@ description: An event can omit its concept in a namespace with an ontology.
 base: commerce
 files:
   stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     org: acme
     external: {}
   events/commerce/order.placed.v2.schema.yaml: |

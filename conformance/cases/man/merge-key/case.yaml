@@ -5,7 +5,7 @@ files:
     defaults: &d
       org: acme
     <<: *d
-    stringline: "0.3"
+    stringline: "0.4"
     external: {}
 expect:
   exit: 1

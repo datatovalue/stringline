@@ -16,14 +16,14 @@ expect:
   diagnostics: []
   files:
     stringline.yaml: |
-      stringline: "0.3"
+      stringline: "0.4"
       estate: acme/estate@1234567890abcdef1234567890abcdef12345678
       uses: [{event: "event:shop/order.placed", major: 1}]
     .github/workflows/stringline-check.yml:
-      contains: ['STRINGLINE_SOURCE: stringline==0.3.0', 'pull_request:']
+      contains: ['STRINGLINE_SOURCE: stringline==0.4.0', 'pull_request:']
       absent: [old check workflow]
     .github/workflows/stringline-sync.yml:
-      contains: ['STRINGLINE_SOURCE: stringline==0.3.0', 'sync --check']
+      contains: ['STRINGLINE_SOURCE: stringline==0.4.0', 'sync --check']
       absent: [old sync workflow]
     .github/workflows/stringline.yml: null
     requirements-stringline.txt: null

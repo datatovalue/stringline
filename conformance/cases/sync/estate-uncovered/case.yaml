@@ -6,13 +6,13 @@ estate:
     /data/ @acme/ops
   .github/workflows/stringline.yml: ""
   data/stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     org: acme
     external: {}
 command: sync
 files:
   stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     estate: {repo: acme/estate, rev: "@ESTATE_REV@", path: data}
 expect:
   exit: 1

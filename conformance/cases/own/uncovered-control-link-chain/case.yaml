@@ -10,7 +10,7 @@ files:
   workflow-link: {symlink: config}
   config/stringline.yml: ""
   data/stringline.yaml: |
-    stringline: "0.3"
+    stringline: "0.4"
     org: acme
     external: {}
 expect:
