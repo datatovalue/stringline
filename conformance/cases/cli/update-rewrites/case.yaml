@@ -43,7 +43,7 @@ expect:
     .claude/skills/stringline/SKILL.md:
       contains: ['name: stringline']
       absent: [old skill]
-    requirements-stringline.txt: "stringline==0.4.0\n"
+    requirements-stringline.txt: "stringline==0.4.1\n"
     AGENTS.md:
       contains:
         - |-

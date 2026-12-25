@@ -4,7 +4,7 @@
 
 Use the `stringline` version pinned by your repository and run these commands
 from its root. Save this Bash helper as `scripts/contract-tools.sh`. It uses
-the datacontract-cli 1.2.12 pin and dependency constraints from
+the datacontract-cli 1.3.1 pin and dependency constraints from
 `stringline check --full`.
 
 <!-- contract-tools:start -->
@@ -20,7 +20,7 @@ datacontract() {
 }
 datacontract_bigquery() {
   uvx --isolated --python 3.12 -c "$data_dir/datacontract-requirements.txt" \
-    --from 'datacontract-cli[bigquery]==1.2.12' datacontract "$@"
+    --from 'datacontract-cli[bigquery]==1.3.1' datacontract "$@"
 }
 ```
 
@@ -44,7 +44,7 @@ this as `scripts/import-contract.sh`. Set `org` to the organization from the
 estate's `stringline.yaml`, and set the domain and an existing
 [owner group](reference.md#ontology).
 
-The importer emits ODCS 3.2.0. In 1.2.12, `--id` sets the ODCS ID and
+The importer emits ODCS 3.2.0. In 1.3.1, `--id` sets the ODCS ID and
 `--owner` sets the ODCS team's name. The fix-up below supplies the
 path-matching domain and name (`SL-CON-001`) and records the team's
 Stringline group reference in the `owner` custom property. The script stops

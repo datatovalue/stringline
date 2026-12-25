@@ -259,7 +259,7 @@ installs Stringline from a wheel the estate holds and runs the estate's own
 generator:
 
 ```make
-STRINGLINE_SOURCE := vendor/stringline-0.4.0-py3-none-any.whl
+STRINGLINE_SOURCE := vendor/stringline-0.4.1-py3-none-any.whl
 ESTATE_CHECKS := generated
 generated: ; python scripts/build_estate.py --check
 ```

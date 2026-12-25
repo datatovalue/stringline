@@ -20,7 +20,7 @@ stringline: "0.4"
 
 ```text
 # requirements-stringline.txt contains the exact release that make check and CI install
-stringline==0.4.0
+stringline==0.4.1
 ```
 
 A CLI of another major.minor refuses to run `check` or `index` on the
@@ -46,9 +46,11 @@ Refresh personal skill copies with `stringline agents install --global`.
 
 ### From 0.3 to 0.4
 
-Run step 2 as `uvx --from stringline==0.4.0 stringline init --update`. It sets
+Run step 2 as `uvx --from stringline==0.4.1 stringline init --update`. It sets
 the `stringline:` pin to `"0.4"`. If your `estate.mk` sets `STRINGLINE_SOURCE`
-to a wheel, replace that wheel with the 0.4.0 one and change the path.
+to a wheel, replace that wheel with the 0.4.1 one and change the path. Skip
+0.4.0: it calls a contract's first primary key of several columns a breaking
+change.
 
 An estate that passed 0.3 can report these diagnostics under 0.4:
 
@@ -71,6 +73,12 @@ If you use the `observe-sqlmesh` recipe:
 3. Run it with `--check`. Where a contract's descriptions, `required` or
    `primaryKey` differ from the model, or a served contract's model is gone,
    it fails and says what to change.
+4. Run `make check`. Adding or changing descriptions, adding `required: true`
+   and giving a contract its first primary key pass. Removing
+   `required: true`, and changing or removing a key the contract already had,
+   are breaking changes: raise the contract's major version and apply
+   `schema-change-reviewed`, as
+   [Dataset schema changes](reference.md#dataset-schema-changes) describes.
 
 ### From 0.2 to 0.3
 
