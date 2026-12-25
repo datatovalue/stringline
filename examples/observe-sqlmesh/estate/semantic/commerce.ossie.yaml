@@ -13,7 +13,7 @@ metrics:
     display_name: Net revenue (EUR)
     description: Net revenue excluding VAT, shipping and cancelled orders.
     expression:
-      sql: SUM(daily_revenue.net_revenue)
+      sql: SUM(net_revenue)
     datatype: Decimal
     ai_context:
       synonyms: [revenue, sales]

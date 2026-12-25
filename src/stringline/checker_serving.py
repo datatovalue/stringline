@@ -18,6 +18,14 @@ SETTINGS = Path("stringline.yaml")
 # The table names an agent reader runs a metric against: plain names, no wildcard or metadata table.
 PROJECT = re.compile(r"[A-Za-z0-9_]{1,1024}|[a-z][a-z0-9-]{4,28}[a-z0-9]")
 NAME = re.compile(r"[A-Za-z0-9_]{1,1024}")
+# The types an agent reader filters or splits a metric by, as BigQuery and ODCS name them.
+# STRING, INT64, BOOL and DATE with the other names BigQuery takes for them.
+DIMENSION_TYPE = re.compile(r"STRING( *\( *[1-9]\d* *\))?|INT64|INT|INTEGER|SMALLINT|BIGINT|TINYINT|BYTEINT|BOOL|BOOLEAN|DATE",
+                            re.IGNORECASE | re.ASCII)
+# The types of a column that can be no number, and of one that can be no condition.
+NO_NUMBER = re.compile(r"(STRING|BYTES)\b.*|BOOL|BOOLEAN", re.IGNORECASE | re.ASCII)
+NO_CONDITION = re.compile(r"(STRING|BYTES|NUMERIC|DECIMAL|BIGNUMERIC|BIGDECIMAL)\b.*|INT64|INT|INTEGER|SMALLINT|BIGINT|TINYINT"
+                          r"|BYTEINT|FLOAT64|FLOAT|NUMBER|DATE|DATETIME|TIME|TIMESTAMP", re.IGNORECASE | re.ASCII)
 DOMAIN_PROJECT = re.compile(rf"{DOMAIN}[a-z][a-z0-9-]{{4,28}}[a-z0-9]", re.IGNORECASE)
 
 
@@ -228,6 +236,7 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
     names = [{str(node.get("name")).lower(), f"metric:{path.name.removesuffix('.ossie.yaml')}/{node.get('name')}".lower()}
              for path, _, node, _ in ctx.metric_nodes]
 
+    dimensioned = set()  # The tables whose dimensions are checked, each once however many metrics read it.
     # The keys a reader takes from every nonportable extension of a top-level metric, whatever its vendor.
     for index, (path, where, node, identifiers) in enumerate(ctx.metric_nodes):
         named, executable, date_field = [], False, None
@@ -256,6 +265,15 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                 reporter.report("SL-SEM-003", path, f"source table {name} is no contract's table; name it "
                                 "project.dataset.table as its Ossie identifier or bigqueryProject and bigqueryDataset "
                                 "place it", f"{where}.nonportable_extensions")
+        parsed = None
+        if executable:
+            expression = node.get("expression")
+            try:
+                # Imported here, so an estate without an executable metric never loads the SQL parser.
+                from .metric_sql import parse_metric
+                parsed = parse_metric(expression.get("sql") if isinstance(expression, dict) else expression)
+            except ValueError as error:
+                reporter.report("SL-SEM-004", path, f"executable metric {node.get('name')}: {error}", f"{where}.expression")
         if not (executable or date_field):
             continue
         sources = named or identifiers
@@ -283,6 +301,41 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
             if serving is not None and f"{project.lower()}.{dataset}" not in serving[1]:
                 reporter.report("SL-SEM-003", path, f"executable metric source {spelled[id_]} is outside serving.datasets",
                                 f"{where}.nonportable_extensions")
+            columns, personal = tables[id_]["columns"], tables[id_]["personal"]
+            # Where two contracts place one table, a reader picks one; with serving set, SL-SRV-001 reports them.
+            if len(find(sources[0])) > 1:
+                continue
+            read = sorted(parsed.columns) if parsed else []
+            for name in read:
+                column = columns.get(name)
+                if column is None:
+                    reporter.report("SL-SEM-004", path, f"executable metric {node.get('name')} reads {name}, which is not a "
+                                    f"column of {id_}", f"{where}.expression")
+                elif str(column.get("physicalName", column.get("name"))).lower() != name:
+                    reporter.report("SL-SEM-004", path, f"executable metric {node.get('name')} reads {name}, whose "
+                                    f"physicalName in {id_} is {column.get('physicalName')}; a reader queries the name, so "
+                                    "they must match", f"{where}.expression")
+                kind = str(column.get("physicalType") or column.get("logicalType")).strip() if column else ""
+                for used, wrong, what in ((parsed.numbers, NO_NUMBER, "a number"), (parsed.conditions, NO_CONDITION, "a condition")):
+                    if name in used and wrong.fullmatch(kind):
+                        reporter.report("SL-SEM-004", path, f"executable metric {node.get('name')} uses {name} as {what}, but "
+                                        f"it is {kind} in {id_}", f"{where}.expression")
+            # With serving set, SL-SRV-002 already reports each unlabelled column of a served table.
+            for name in dict.fromkeys([*read, date_field.lower()]) if serving is None else ():
+                if name in columns and personal.get(name) == UNASSESSED:
+                    reporter.report("SL-SEM-004", path, f"executable metric {node.get('name')} reads {name}, which has no "
+                                    f"personalData label in {id_}; a reader serves no unlabelled column", f"{where}.expression")
+            for name, column in columns.items() if id_ not in dimensioned else ():
+                if column.get("semanticType") != "dimension":
+                    continue
+                kind = str(column.get("physicalType") or column.get("logicalType"))
+                why = (f"its type is {kind}, not STRING, INT64, BOOL or DATE" if
+                       not DIMENSION_TYPE.fullmatch(kind.strip()) else
+                       f"its personalData is {personal.get(name)}, not none" if personal.get(name) != LABELS[0] else None)
+                if why:
+                    reporter.report("SL-SEM-005", tables[id_]["path"], f"dimension {column['name']} cannot filter or split a "
+                                    f"metric: {why}", "schema[0].properties", severity="warning")
+            dimensioned.add(id_)
         for name in sources:
             if not find(name) and not named:
                 reporter.report("SL-SEM-003", path, f"source table {name}, from the model's Ossie identifiers, is no "

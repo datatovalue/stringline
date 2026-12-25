@@ -766,7 +766,82 @@ name or ID, case aside, since a reader runs it by name. `date_field` must be
 a column of each table the metric reads, named as its `physicalName`, typed `DATE` in `physicalType`, or
 in `logicalType` when there is no `physicalType`. When the table sets
 `requirePartitionFilter: true`, `date_field` must be its `partitionField`
-(`SL-SEM-003`). The reader still checks the metric's SQL itself.
+(`SL-SEM-003`).
+
+#### Metric SQL
+
+An executable metric's `expression.sql` is one BigQuery expression, held to
+the SQL below as it is written (`SL-SEM-004`). Other metrics may use any SQL.
+
+- **Aggregates.** `SUM`, `COUNT`, `COUNTIF`, `MIN`, `MAX` and `AVG`, at least
+  one and none inside another. `COUNT` also takes `*` or one `DISTINCT`
+  expression. Every column stands inside an aggregate, by its bare name of
+  letters, digits and underscores.
+- **Around and inside them.** `+ - * /`, a minus sign, parentheses, decimal
+  numbers (`100`, `0.5`, `1e3`), `SAFE_DIVIDE`, `COALESCE`, `IFNULL`, `NULLIF`,
+  `ABS`, `ROUND` with an optional whole number of decimals (`2` or `-3`,
+  without parentheses), and `CAST` to `FLOAT64`, `NUMERIC` or `INT64`, spelled
+  so. Arithmetic, `SUM`, `AVG`, `ABS`,
+  `ROUND` and `SAFE_DIVIDE` take no string, date, `TRUE`, `FALSE` or `NULL`,
+  and `CAST` takes no date.
+- **Only inside an aggregate.** `IF(condition, a, b)`,
+  `CASE WHEN condition THEN a ... END` and `CASE x WHEN literal THEN a ... END`,
+  each `CASE` with an optional `ELSE`; and strings, `TRUE`, `FALSE`, `NULL` and
+  real calendar dates written `DATE '2026-12-31'`. A string stands in single
+  or double quotes, in one piece and without a prefix such as `r`. In it, a
+  backslash stands only before a quote or another backslash.
+- **Conditions**, only in `IF`, `CASE WHEN` and `COUNTIF`. `=`, `<>`, `!=`, `<`,
+  `<=`, `>`, `>=`, `[NOT] BETWEEN`, `IS [NOT] NULL`, and `[NOT] IN` with a list
+  of literals. Combine them with `AND`, `OR`, `NOT` and parentheses. A column,
+  `TRUE`, `FALSE`, `IF`, `CASE`, `COALESCE`, `IFNULL` or `NULLIF` may stand as a
+  condition too. A condition compares values, not other conditions, and never
+  with `NULL`, which is never true.
+
+The literals in an `IN` list and after `CASE x WHEN` are strings, numbers with
+an optional minus sign, dates, `TRUE` and `FALSE`, without parentheses.
+
+One comparison, and the results of one `IF`, `CASE`, `COALESCE`, `IFNULL` or
+`NULLIF`, do not mix literals of different types, such as `1` and `'a'`.
+
+Nothing else is allowed: no other function, routine, query, window, `LIKE`,
+parameter or alias. A column whose name is a BigQuery reserved word stands in
+backticks. The text is printable ASCII, line breaks and tabs included, and
+holds no `--`, `/*`, `*/`, `#` or `;`, not even in a string.
+
+```sql
+SAFE_DIVIDE(SUM(IF(channel IN ('web', 'app'), revenue, 0)), COUNT(DISTINCT order_id))
+```
+
+Each column it reads, and `date_field`, must be a column of the source table's
+contract, named as its `physicalName`, with a `personalData` label
+(`SL-SEM-004`, or `SL-SRV-002` for a missing label with `serving` set). When
+two contracts place that table, the columns its SQL reads are not checked.
+
+A `STRING`, `BYTES` or `BOOL` column cannot stand as a number, as in
+`SUM(channel)`, and only a `BOOL` column can stand as a condition, as in
+`COUNTIF(is_new)` (`SL-SEM-004`). `check` compares no other types: it passes a
+`STRING` column compared with a number, or inside an `IF` that is summed, which
+BigQuery then refuses. A reader can also refuse a metric for its own settings, such as its
+policies or a limit on query length, and one older than this definition can
+refuse conditions.
+
+[`conformance/metric-sql.json`](https://github.com/datatovalue/stringline/blob/main/conformance/metric-sql.json)
+holds accepted and refused expressions. Readers test their own parser against
+it, so the two do not drift apart.
+
+#### Dimensions
+
+ODCS `semanticType: dimension` on a contract's column lets a reader filter or
+split every executable metric of that table by it:
+
+```yaml
+- {name: channel, physicalType: STRING, semanticType: dimension,
+   customProperties: [{property: personalData, value: none}]}
+```
+
+It must be a `STRING`, `INT64`, `BOOL` or `DATE` column labelled
+`personalData: none`. A reader leaves any other dimension out, and `check`
+warns (`SL-SEM-005`).
 
 ### Dataset schema changes
 
@@ -964,6 +1039,8 @@ A released code keeps its meaning.
 | `SL-SEM-001` | an Ossie model name does not match its file, or the file is not named after a namespace |
 | `SL-SEM-002` | an Ossie model does not match the packaged schema |
 | `SL-SEM-003` | a metric's source_tables, executable or date_field does not resolve against the contracts |
+| `SL-SEM-004` | an executable metric's SQL is not allowed, or reads a column its contract does not declare, label or type to fit |
+| `SL-SEM-005` | a dimension cannot filter or split the executable metrics of its table |
 | `SL-POL-001` | a Cedar policy lacks @id |
 | `SL-POL-002` | a Cedar file cannot be split into policies |
 | `SL-EVT-001` | an event file name does not follow \<entity\>.\<action\>.v\<major\>.schema.yaml |

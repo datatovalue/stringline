@@ -302,6 +302,7 @@ def check_contracts(ctx: CheckContext, contract_history: set[str]) -> dict:
                 name = table.get("physicalName") or table.get("name") or doc.get("name")
                 ctx.tables[id_] = {"path": path, "table": name if isinstance(name, str) else None, "labels": every,
                                    "declared": declared,
+                                   "personal": {name.lower(): personal for name, personal in columns},
                                    "nested": [f"schema[0].properties[{j}]" for j, field in mapping_rows(fields)
                                               if not flat(field)],
                                    "aliased": aliased(fields),
