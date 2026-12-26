@@ -40,6 +40,8 @@ write it instead of `acme` in `CODEOWNERS`, where the team must exist.
 
 An event names its owner and the service that produces it. Declare both first.
 
+![Diagram: events/shop/order.placed.v1.schema.yaml defines event:shop/order.placed, references group:default/shop in org/catalog-info.yaml, component:shop/checkout in services/shop.checkout/catalog-info.yaml and concept:shop/order in context/shop/order.md, and is checked alongside basic.json and CODEOWNERS.](images/quickstart-event.svg)
+
 The team and the system it runs, in `org/catalog-info.yaml`:
 
 ```yaml
