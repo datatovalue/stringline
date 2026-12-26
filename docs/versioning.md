@@ -15,12 +15,12 @@ An estate pins Stringline twice:
 
 ```yaml
 # stringline.yaml: the major.minor this estate is written for
-stringline: "0.4"
+stringline: "0.5"
 ```
 
 ```text
 # requirements-stringline.txt contains the exact release that make check and CI install
-stringline==0.4.1
+stringline==0.5.0
 ```
 
 A CLI of another major.minor refuses to run `check` or `index` on the
@@ -44,13 +44,18 @@ Dependabot can bump the exact pin. Run `stringline init --update` with that
 release in the same pull request to bring the managed files up to date.
 Refresh personal skill copies with `stringline agents install --global`.
 
-### From 0.4 to 0.5 (unreleased)
+### From 0.4 to 0.5
 
-Upgrade the estate first. Stringline 0.5.0 checks the whole pinned estate
-during `sync` and `sync --check`, even if the linked repository uses only
-one event. Any new error below blocks both commands with `SL-SYNC-003`.
-Fix the estate, pin the corrected commit and sync again. Warnings do not
-block sync.
+Run step 2 as `uvx --from stringline==0.5.0 stringline init --update`. It sets
+the `stringline:` pin to `"0.5"`. If your `estate.mk` sets `STRINGLINE_SOURCE`
+to a wheel, replace that wheel with the 0.5.0 one and change the path.
+
+Upgrade the estate before the repositories linked to it. `sync` and
+`sync --check` check the whole pinned estate, even if the linked repository
+uses only one event, so any error below stops them with `SL-SYNC-003`. Fix the
+estate, pin the corrected commit and sync again. Warnings do not stop them.
+
+An estate that passed 0.4 can report these diagnostics under 0.5:
 
 | Diagnostic | How to fix it |
 | --- | --- |
@@ -59,6 +64,8 @@ block sync.
 | `SL-SEM-004` | Replace a literal zero divisor in an executable metric with the intended denominator. |
 | `SL-SEM-006` | Correct the [metric key](reference.md#metric-keys) or rename the vendor key. A likely typo beside a reader key in the same extension is an error. On its own it only warns. |
 | `SL-SEM-007` | Describe what the executable metric measures in its `description`. |
+
+The `observe-sqlmesh` script did not change. Keep the `v0.4.0` URL.
 
 ### From 0.3 to 0.4
 

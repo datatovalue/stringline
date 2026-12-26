@@ -14,7 +14,7 @@ You need Git, [uv](https://docs.astral.sh/uv/) and Make.
 ## 1. Create the estate
 
 ```sh
-uv tool install stringline==0.4.1
+uv tool install stringline==0.5.0
 stringline init my-estate
 cd my-estate
 git init
