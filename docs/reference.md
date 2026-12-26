@@ -401,6 +401,10 @@ target kind.
 | Cedar | `<Org>::Dataset::"…"` | dataset |
 | Cedar | `<Org>::Column::"<dataset ID>.<column>"` | a column of that dataset |
 
+In a metric extension for the estate's own vendor, name the `owner` as
+`group:default/<name>` or `user:default/<name>`. A missing owner gets
+`SL-REF-002` at the key to add.
+
 `CODEOWNERS` must name the owners of each catalog file: the `spec.owner`
 values in it. A rule is an anchored file (`/org/catalog-info.yaml`), a
 directory (`/services/shop.checkout/`) or the fallback `*`; as on GitHub, the
@@ -473,6 +477,12 @@ when a concept has a page and an ontology.
 Every context page needs a non-empty string `type` in its OKF frontmatter.
 Whitespace alone is empty. Choose a short name that describes the concept,
 such as `type: Business Concept`.
+
+Write a body after the closing `---`. A missing or whitespace-only body fails
+with `SL-CTX-004`. Relative Markdown links, including reference links, must
+point to an existing path relative to the page (`SL-CTX-005`). The path may
+lead outside the estate. Stringline checks only that it exists. It ignores
+queries, fragments, absolute paths and external URLs.
 
 When a page differs from the merge base, `check` prints a note with the
 metrics, contracts, events and other files that link to its concept
@@ -759,6 +769,14 @@ nonportable_extensions:
       date_field: order_date
 ```
 
+A reader ignores `executble`. If an extension has a key that looks like
+`executable`, `source_tables` or `date_field` but lacks the exact key,
+`check` suggests the spelling (`SL-SEM-006`). This is a warning because a
+vendor may use a similar key for another purpose. Only the exact key counts.
+
+An executable metric needs a non-blank `description` on the metric itself
+(`SL-SEM-007`). It tells a reader what the number means.
+
 Each `source_tables` entry must be a contract's table, named
 `project.dataset.table` where its Ossie identifier or its `bigqueryProject`
 and `bigqueryDataset` place it. Like the reader, Stringline matches the
@@ -833,6 +851,11 @@ definition can refuse conditions.
 [`conformance/metric-sql.json`](https://github.com/datatovalue/stringline/blob/main/conformance/metric-sql.json)
 holds accepted and refused expressions. Readers test their own parser against
 it, so the two do not drift apart.
+
+After parsing, `check` rejects division by a literal zero in an executable
+metric, including `SUM(amount) / (-0.0)` (`SL-SEM-004`). The shared grammar
+accepts the expression. Stringline does not evaluate denominators or check
+whether the data can make them zero.
 
 #### Dimensions
 
@@ -1026,6 +1049,8 @@ A released code keeps its meaning.
 | `SL-CTX-001` | a context file lacks OKF frontmatter |
 | `SL-CTX-002` | OKF frontmatter type is missing or is not a non-blank string |
 | `SL-CTX-003` | a context page changed, and other files link to its concept |
+| `SL-CTX-004` | a context page has no body after its frontmatter |
+| `SL-CTX-005` | a relative link in a context page has no target on disk |
 | `SL-CON-001` | an ODCS domain, name or id does not match the path |
 | `SL-CON-002` | an ODCS contract does not have one schema object |
 | `SL-CON-003` | two datasets declare the same address |
@@ -1047,6 +1072,8 @@ A released code keeps its meaning.
 | `SL-SEM-003` | a metric's source_tables, executable or date_field does not resolve against the contracts |
 | `SL-SEM-004` | an executable metric's SQL is not allowed, or reads a column its contract does not declare, label or type to fit |
 | `SL-SEM-005` | a dimension cannot filter or split the executable metrics of its table |
+| `SL-SEM-006` | a metric extension key looks like a misspelt reader key |
+| `SL-SEM-007` | an executable metric lacks a non-blank description |
 | `SL-POL-001` | a Cedar policy lacks @id |
 | `SL-POL-002` | a Cedar file cannot be split into policies |
 | `SL-EVT-001` | an event file name does not follow \<entity\>.\<action\>.v\<major\>.schema.yaml |

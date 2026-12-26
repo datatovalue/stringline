@@ -365,6 +365,64 @@ class MetricKeys(Fixture):
     def semantic(self, result):
         return [text.split(": ", 2)[-1] for _, _, text in self.findings(result, {"SL-SEM-003"})]
 
+    def test_near_misses_of_reader_keys_warn_under_any_vendor(self):
+        def extension(doc):
+            doc["metrics"][0]["nonportable_extensions"].append({
+                "vendor_name": "reader", "data": {"executble": True, "source_table": [], "date_feild": "day"}})
+        self.edit(MODEL, extension)
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        warnings = self.findings(result, {"SL-SEM-006"})
+        self.assertEqual(len(warnings), 3, result.stderr)
+        for key, expected in (("executble", "executable"), ("source_table", "source_tables"), ("date_feild", "date_field")):
+            self.assertIn(("SL-SEM-006", "warning", f"{MODEL}:metrics[0].nonportable_extensions[1].data.{key}: "
+                           f"a reader ignores {key}; did you mean {expected}?"), warnings)
+        self.edit(MODEL, lambda doc: doc["metrics"][0]["nonportable_extensions"].pop())
+        self.metric(executable=False, execution_mode="local", source_table_id="daily", updated_at="day")
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("SL-SEM-006", result.stderr)
+
+    def test_only_executable_metrics_need_a_description(self):
+        self.column("placed_at", physicalType="DATE", logicalType="date")
+        self.executable()
+        self.edit(MODEL, lambda doc: doc["metrics"][0].pop("description"))
+        for description in (None, "   ", "Net revenue in euros."):
+            with self.subTest(description=description):
+                if description is not None:
+                    self.edit(MODEL, lambda doc: doc["metrics"][0].update(description=description))
+                result = self.check()
+                self.assertEqual(result.returncode, int(not (description or "").strip()), result.stderr)
+                if result.returncode:
+                    self.assertIn("SL-SEM-007 semantic/commerce.ossie.yaml:metrics[0].description", result.stderr)
+        self.metric(executable=False)
+        self.edit(MODEL, lambda doc: doc["metrics"][0].pop("description"))
+        self.assertEqual(self.check().returncode, 0)
+
+    def test_a_missing_metric_owner_names_the_key_and_expected_id(self):
+        self.edit(MODEL, lambda doc: doc["metrics"][0]["nonportable_extensions"][0]["data"].pop("owner"))
+        self.assertIn("data.owner: missing owner; expected group:default/<name> or user:default/<name>", self.check().stderr)
+        self.metric(owner="commerce")
+        self.assertIn("data.owner: invalid reference", self.check().stderr)
+        self.metric(owner="group:default/commerce")
+        self.assertEqual(self.check().returncode, 0)
+
+    def test_literal_zero_divisors_are_checked_after_parsing(self):
+        from stringline.metric_sql import metric_columns
+        self.column("placed_at", physicalType="DATE", logicalType="date")
+        for sql in ("SUM(net_minor) / 0", "SUM(net_minor / (-0.00e3))", "SUM(net_minor) / -((00))"):
+            with self.subTest(sql=sql):
+                self.assertEqual(metric_columns(sql), ["net_minor"])
+                self.executable(sql)
+                self.assertEqual(self.sql_findings(), (1, [("error", "executable metric net_revenue divides by literal zero")]))
+        for sql in ("SUM(net_minor) / 0.1", "SUM(net_minor) / (0 + 1)", "SUM(net_minor) / COUNT(*)",
+                    "SUM(net_minor) / NULLIF(COUNT(*), 0)", "COUNTIF(currency = '/ 0')", "SUM(net_minor) / 1e-500"):
+            with self.subTest(sql=sql):
+                self.executable(sql)
+                self.assertEqual(self.sql_findings(), (0, []))
+        self.executable("SUM(net_minor) / 0", executable=False)
+        self.assertEqual(self.sql_findings(), (0, []))
+
     def test_an_executable_metric_resolves_against_its_contract(self):
         self.executable()
         self.assertEqual(self.semantic(self.check()),

@@ -1173,6 +1173,39 @@ sys.exit(1)
                 ossie.write_text(ossie.read_text().replace('concept: "concept:commerce/order"', 'concept: "concept:commerce/gone"'))
                 self.assertIn(".data.concept: dangling reference concept:commerce/gone", self.check().stderr)
 
+    def test_a_context_page_needs_a_body_after_the_frontmatter(self):
+        self.example()
+        page = self.estate / "context/commerce/order.md"
+        page.write_text("---\ntype: Concept\n---\n  \t\n")
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("SL-CTX-004 context/commerce/order.md", result.stderr)
+        page.write_text(page.read_text() + "A confirmed purchase.\n")
+        self.assertEqual(self.check().returncode, 0)
+
+    def test_context_links_are_relative_to_the_page(self):
+        self.example()
+        page = self.estate / "context/commerce/order.md"
+        (self.tmp / "price list.md").write_text("Prices\n")
+        page.write_text(page.read_text() + """
+[Definition](#definition) [Shop](https://shop.example/cart) [Site](//shop.example)
+[Contact](mailto:team@example.com) [Order](./order.md?view=full#rules)
+[Prices](../../../price%20list.md#euros) [Prices](<../../../price list.md> "EUR")
+`[sample](not-a-link.md)`
+
+~~~
+[sample](not-a-link.md)
+~~~
+""")
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        page.write_text(page.read_text() + "[Margin](margin.md#gross) and [refunds][r].\n\n[r]: ../refunds.md\n")
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stderr.count("SL-CTX-005"), 2, result.stderr)
+        for target in ("margin.md", "../refunds.md"):
+            self.assertIn(f"SL-CTX-005 context/commerce/order.md: missing link target {target}", result.stderr)
+
     def test_ontology_concepts_pages_owners_and_stubs(self):
         self.example()
         path = self.estate / "semantic/commerce.ontology.yaml"
@@ -1184,9 +1217,9 @@ sys.exit(1)
         path.write_text(yaml.safe_dump(ontology))
         page = self.estate / "context/crm/customer.md"
         page.parent.mkdir()
-        page.write_text("---\ntype: Business Concept\nx-acme-owner: group:default/commerce\n---\n")
+        page.write_text("---\ntype: Business Concept\nx-acme-owner: group:default/commerce\n---\nA buyer.\n")
         page = self.estate / "context/commerce/order_line_item.md"
-        page.write_text("---\ntype: Business Concept\nx-acme-owner: group:default/analytics\n---\n")
+        page.write_text("---\ntype: Business Concept\nx-acme-owner: group:default/analytics\n---\nAn item in an order.\n")
         with contextlib.chdir(self.estate):
             findings, index, *_ = check(checker.Estate(Path.cwd()), None)
         self.assertEqual([str(d) for d in findings if d.severity == "error"], [])
@@ -1207,7 +1240,7 @@ sys.exit(1)
         pages.mkdir()
         for slug, name in (("form_1099", "Form1099"), ("tax.return_line", "TaxReturnLine")):
             with self.subTest(slug=slug):
-                (pages / f"{slug}.md").write_text("---\ntype: Business Concept\nx-acme-owner: group:default/commerce\n---\n")
+                (pages / f"{slug}.md").write_text(f"---\ntype: Business Concept\nx-acme-owner: group:default/commerce\n---\n{name}\n")
                 ontology.write_text(original + f"  - name: {name}\n    type: EntityType\n"
                                     f"    annotations: {{x-acme-concept: concept:tax/{slug}}}\n")
                 result = self.check()
@@ -1218,7 +1251,7 @@ sys.exit(1)
         semantic = self.estate / "semantic"
         page = self.estate / "context/crm/customer.md"
         page.parent.mkdir()
-        page.write_text("---\ntype: Business Concept\ntitle: Customer\n---\n")
+        page.write_text("---\ntype: Business Concept\ntitle: Customer\n---\nA buyer.\n")
         customer = {"name": "Customer", "type": "EntityType", "identify_by": ["id"], "relationships": [
             {"name": "id", "roles": [{"concept": "String"}], "multiplicity": "OneToOne",
              "verbalizes": ["{Customer} has identifier {String}"]}]}
@@ -1290,7 +1323,7 @@ sys.exit(1)
                     self.assertIn("SkuCode", " ".join(d.message for d in findings))
         path.write_text(yaml.safe_dump(original))
         page = self.estate / "context/commerce/order.md"
-        page.write_text("---\ntype: Business Concept\nx-acme-owner: group:default/analytics\n---\n")
+        page.write_text("---\ntype: Business Concept\nx-acme-owner: group:default/analytics\n---\nA confirmed purchase.\n")
         self.assertIn("SL-ONT-004", self.check().stderr)
         path.write_text(yaml.safe_dump(original | {"concepts": []}))
         result = self.check().stderr
@@ -1324,7 +1357,8 @@ sys.exit(1)
         # When the ontology lacks its default owner (SL-ONT-002), a page with an owner does not get a spurious SL-ONT-004.
         with self.subTest("missing ontology owner"), contextlib.chdir(self.estate):
             path.write_text(yaml.safe_dump(original | {"annotations": {}}))
-            (self.estate / "context/commerce/order.md").write_text("---\ntype: Business Concept\nx-acme-owner: group:default/commerce\n---\n")
+            page = self.estate / "context/commerce/order.md"
+            page.write_text("---\ntype: Business Concept\nx-acme-owner: group:default/commerce\n---\nA confirmed purchase.\n")
             findings, *_ = check(checker.Estate(Path.cwd()), None)
             self.assertIn(("SL-ONT-002", "semantic/commerce.ontology.yaml"), [(d.code, d.file) for d in findings])
             self.assertNotIn(("SL-ONT-004", "context/commerce/order.md"), [(d.code, d.file) for d in findings])
@@ -1332,7 +1366,7 @@ sys.exit(1)
         with self.subTest("page without ontology"), contextlib.chdir(self.estate):
             page = self.estate / "context/crm/customer.md"
             page.parent.mkdir()
-            page.write_text("---\ntype: Business Concept\ntitle: Customer\n---\n")
+            page.write_text("---\ntype: Business Concept\ntitle: Customer\n---\nA buyer.\n")
             findings, index, *_ = check(checker.Estate(Path.cwd()), None)
             self.assertIn("concept:crm/customer", index)
             self.assertIn(("SL-REF-002", "context/crm/customer.md", "x-acme-owner"),
@@ -1388,7 +1422,7 @@ sys.exit(1)
                                   "annotations": {"x-acme-concept": "concept:crm/customer"}}]
         path.write_text(yaml.safe_dump(ontology))
         page = self.estate / "context/commerce/customer.md"
-        page.write_text("---\ntype: Business Concept\ntitle: Customer\n---\n")
+        page.write_text("---\ntype: Business Concept\ntitle: Customer\n---\nA buyer.\n")
         with contextlib.chdir(self.estate):
             findings, index, *_ = check(checker.Estate(Path.cwd()), None)
         self.assertNotIn("concept:commerce/customer", index)

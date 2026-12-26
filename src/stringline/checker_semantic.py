@@ -1,6 +1,7 @@
 """Check ontologies, context pages and semantic models."""
 import re
 from pathlib import Path
+from urllib.parse import unquote
 
 import yaml
 
@@ -39,6 +40,19 @@ def identifying_roles(concept, names):
             return None
         roles[name] = [role["concept"] for role in players]
     return roles if names == roles.keys() else None
+
+
+def relative_links(body):
+    """CommonMark links, including reference links, outside code spans and blocks."""
+    from markdown_it import MarkdownIt
+
+    for block in MarkdownIt().parse(body):
+        for token in block.children or ():
+            if token.type == "link_open":
+                href = token.attrGet("href")
+                target = re.split(r"[?#]", href, maxsplit=1)[0]
+                if target and not re.match(r"/|[a-zA-Z][a-zA-Z0-9+.-]*:", target):
+                    yield target
 
 
 def check_ontology(ctx: CheckContext) -> tuple[list[Path], dict, dict[str, str]]:
@@ -225,6 +239,11 @@ def check_ontology(ctx: CheckContext) -> tuple[list[Path], dict, dict[str, str]]
                 page_type = meta.get("type")
                 reporter.require(isinstance(page_type, str) and page_type.strip(), "SL-CTX-002", path,
                                  "OKF frontmatter type must be a non-blank string", "type")
+                body = parts[2]
+                reporter.require(body.strip(), "SL-CTX-004", path, "add a body after the frontmatter")
+                for target in relative_links(body):
+                    reporter.require((root / path.parent / unquote(target)).exists(), "SL-CTX-005", path,
+                                     f"missing link target {target}")
                 if (listed_semantic and ns not in ontologies) or owner_key in meta:
                     reporter.link(path, owner_key, meta.get(owner_key), OWNER)
                     if id_ in concept_owners and concept_owners[id_] is not None:
@@ -264,7 +283,11 @@ def check_semantic(ctx: CheckContext, documents: list[Path], identifier: str) ->
                 reporter.define(path, f"metric:{ns}/{name}")
                 for at, data in extensions(node, where):
                     for field, kind in (("concept", "concept"), ("owner", OWNER)):
-                        reporter.link(path, f"{at}.{field}", data.get(field), kind)
+                        if field == "owner" and field not in data:
+                            reporter.report("SL-REF-002", path, "missing owner; expected group:default/<name> or "
+                                            "user:default/<name>", f"{at}.owner")
+                        else:
+                            reporter.link(path, f"{at}.{field}", data.get(field), kind)
 
             # An agent reader takes each dataset's three-part identifier as where dataset:<model>/<dataset> lives, and
             # reads the model's top-level metrics against them.

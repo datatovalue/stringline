@@ -1,0 +1,11 @@
+description: A context page needs a body below the frontmatter.
+base: commerce
+files:
+  context/commerce/order.md: |
+    ---
+    type: Business Concept
+    ---
+expect:
+  exit: 1
+  diagnostics:
+    - {code: SL-CTX-004, path: context/commerce/order.md}

@@ -44,6 +44,16 @@ Dependabot can bump the exact pin. Run `stringline init --update` with that
 release in the same pull request to bring the managed files up to date.
 Refresh personal skill copies with `stringline agents install --global`.
 
+### After 0.4.1 (unreleased)
+
+| Diagnostic | How to fix it |
+| --- | --- |
+| `SL-CTX-004` | Add text below the context page's frontmatter. |
+| `SL-CTX-005` | Fix the relative link or make its target available in the checkout that runs the check. |
+| `SL-SEM-004` | Replace a literal zero divisor in an executable metric with the intended denominator. |
+| `SL-SEM-006` | A warning. Check the spelling of the suggested [metric key](reference.md#metric-keys). |
+| `SL-SEM-007` | Describe what the executable metric measures in its `description`. |
+
 ### From 0.3 to 0.4
 
 Run step 2 as `uvx --from stringline==0.4.1 stringline init --update`. It sets

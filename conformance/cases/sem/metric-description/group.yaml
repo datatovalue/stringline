@@ -1,0 +1,4 @@
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata: {namespace: default, name: sales}
+spec: {type: team, children: []}

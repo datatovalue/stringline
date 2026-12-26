@@ -1,5 +1,6 @@
 """Check the serving ceiling and the metric keys an agent reader runs."""
 from datetime import date
+from difflib import get_close_matches
 from pathlib import Path
 import re
 
@@ -245,6 +246,14 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
             if not isinstance(data, dict):
                 continue
             at = f"{where}.nonportable_extensions[{j}].data"
+            # Vendor extensions are open. Suggest a reader key without rejecting a vendor's own spelling.
+            keys = ("source_tables", "executable", "date_field")
+            for key in data:
+                if isinstance(key, str) and key not in keys:
+                    near = get_close_matches(key.lower(), keys, n=1, cutoff=0.9)
+                    if near and near[0] not in data:
+                        reporter.report("SL-SEM-006", path, f"a reader ignores {key}; did you mean {near[0]}?",
+                                        f"{at}.{key}", severity="warning")
             if "source_tables" in data:
                 listed = data["source_tables"]
                 if isinstance(listed, list) and all(isinstance(name, str) and name for name in listed):
@@ -267,11 +276,17 @@ def check_serving(ctx: CheckContext, settings: dict) -> None:
                                 "place it", f"{where}.nonportable_extensions")
         parsed = None
         if executable:
+            description = node.get("description")
+            reporter.require(isinstance(description, str) and description.strip(), "SL-SEM-007", path,
+                             f"executable metric {node.get('name')} needs a non-blank description", f"{where}.description")
             expression = node.get("expression")
             try:
                 # Imported here, so an estate without an executable metric never loads the SQL parser.
                 from .metric_sql import parse_metric
                 parsed = parse_metric(expression.get("sql") if isinstance(expression, dict) else expression)
+                if parsed.zero_divisor:
+                    reporter.report("SL-SEM-004", path, f"executable metric {node.get('name')} divides by literal zero",
+                                    f"{where}.expression")
             except ValueError as error:
                 reporter.report("SL-SEM-004", path, f"executable metric {node.get('name')}: {error}", f"{where}.expression")
         if not (executable or date_field):

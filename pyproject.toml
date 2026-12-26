@@ -17,6 +17,8 @@ dependencies = [
     "attrs==26.1.0",
     "jsonschema==4.26.0",
     "jsonschema-specifications==2025.9.1",
+    "markdown-it-py==4.4.0",
+    "mdurl==0.1.2",
     "pyyaml==6.0.5",
     "referencing==0.37.0",
     "regress==2026.9.1",
