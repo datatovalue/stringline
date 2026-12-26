@@ -1,4 +1,4 @@
-description: A relative Markdown link must resolve from the page that uses it.
+description: A missing relative Markdown target warns without rejecting the page.
 base: commerce
 files:
   context/commerce/order.md: |
@@ -7,6 +7,6 @@ files:
     ---
     See [refunds](refund.md#policy).
 expect:
-  exit: 1
+  exit: 0
   diagnostics:
-    - {code: SL-CTX-005, path: context/commerce/order.md, contains: refund.md}
+    - {code: SL-CTX-005, severity: warning, path: context/commerce/order.md, contains: refund.md}

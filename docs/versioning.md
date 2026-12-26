@@ -44,14 +44,20 @@ Dependabot can bump the exact pin. Run `stringline init --update` with that
 release in the same pull request to bring the managed files up to date.
 Refresh personal skill copies with `stringline agents install --global`.
 
-### After 0.4.1 (unreleased)
+### From 0.4 to 0.5 (unreleased)
+
+Upgrade the estate first. Stringline 0.5.0 checks the whole pinned estate
+during `sync` and `sync --check`, even if the linked repository uses only
+one event. Any new error below blocks both commands with `SL-SYNC-003`.
+Fix the estate, pin the corrected commit and sync again. Warnings do not
+block sync.
 
 | Diagnostic | How to fix it |
 | --- | --- |
-| `SL-CTX-004` | Add text below the context page's frontmatter. |
-| `SL-CTX-005` | Fix the relative link or make its target available in the checkout that runs the check. |
+| `SL-CTX-004` | Add a body or a non-blank frontmatter `description` to the context page. |
+| `SL-CTX-005` | A warning. Check the relative link and whether the target is available in this checkout. |
 | `SL-SEM-004` | Replace a literal zero divisor in an executable metric with the intended denominator. |
-| `SL-SEM-006` | A warning. Check the spelling of the suggested [metric key](reference.md#metric-keys). |
+| `SL-SEM-006` | Correct the [metric key](reference.md#metric-keys) or rename the vendor key. A likely typo beside a reader key in the same extension is an error. On its own it only warns. |
 | `SL-SEM-007` | Describe what the executable metric measures in its `description`. |
 
 ### From 0.3 to 0.4

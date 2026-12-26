@@ -383,6 +383,22 @@ class MetricKeys(Fixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("SL-SEM-006", result.stderr)
 
+    def test_a_near_miss_beside_a_reader_key_is_an_error(self):
+        self.column("placed_at", physicalType="DATE")
+        self.metric(executble=True, date_field="placed_at")
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("SL-SEM-006", result.stderr)
+        self.assertNotIn("warning: SL-SEM-006", result.stderr)
+
+    def test_an_exact_reader_key_anywhere_on_the_metric_prevents_a_suggestion(self):
+        self.metric(executable=False, source_table="orders")
+        self.edit(MODEL, lambda doc: doc["metrics"][0]["nonportable_extensions"].append({
+            "vendor_name": "reader", "data": {"source_tables": ["acme-prod.commerce.orders"], "executble": True}}))
+        result = self.check()
+        self.assertNotIn("SL-SEM-006", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_only_executable_metrics_need_a_description(self):
         self.column("placed_at", physicalType="DATE", logicalType="date")
         self.executable()
@@ -402,6 +418,10 @@ class MetricKeys(Fixture):
     def test_a_missing_metric_owner_names_the_key_and_expected_id(self):
         self.edit(MODEL, lambda doc: doc["metrics"][0]["nonportable_extensions"][0]["data"].pop("owner"))
         self.assertIn("data.owner: missing owner; expected group:default/<name> or user:default/<name>", self.check().stderr)
+        for blank in (None, "", "  "):
+            with self.subTest(owner=blank):
+                self.metric(owner=blank)
+                self.assertIn("data.owner: missing owner", self.check().stderr)
         self.metric(owner="commerce")
         self.assertIn("data.owner: invalid reference", self.check().stderr)
         self.metric(owner="group:default/commerce")
@@ -410,7 +430,8 @@ class MetricKeys(Fixture):
     def test_literal_zero_divisors_are_checked_after_parsing(self):
         from stringline.metric_sql import metric_columns
         self.column("placed_at", physicalType="DATE", logicalType="date")
-        for sql in ("SUM(net_minor) / 0", "SUM(net_minor / (-0.00e3))", "SUM(net_minor) / -((00))"):
+        for sql in ("SUM(net_minor) / 0", "SUM(net_minor / (-0.00e3))", "SUM(net_minor) / -((00))",
+                    "SUM(net_minor) / 0.", "SUM(net_minor) / .0", "SUM(net_minor) / (-.0e-2)"):
             with self.subTest(sql=sql):
                 self.assertEqual(metric_columns(sql), ["net_minor"])
                 self.executable(sql)

@@ -1173,15 +1173,45 @@ sys.exit(1)
                 ossie.write_text(ossie.read_text().replace('concept: "concept:commerce/order"', 'concept: "concept:commerce/gone"'))
                 self.assertIn(".data.concept: dangling reference concept:commerce/gone", self.check().stderr)
 
-    def test_a_context_page_needs_a_body_after_the_frontmatter(self):
+    def test_a_context_page_needs_a_body_or_a_description(self):
         self.example()
         page = self.estate / "context/commerce/order.md"
-        page.write_text("---\ntype: Concept\n---\n  \t\n")
+        for description, body, status in (("", "  \t", 1), ('description: "  "', "", 1), ("description: 123", "", 1),
+                                          ("description: A confirmed purchase.", "", 0), ("", "A confirmed purchase.", 0)):
+            with self.subTest(description=description, body=body):
+                page.write_text(f"---\ntype: Concept\n{description}\n---\n{body}\n")
+                result = self.check()
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(result.stderr.count("SL-CTX-004"), status, result.stderr)
+
+    def test_footnotes_are_not_link_targets(self):
+        self.example()
+        page = self.estate / "context/commerce/order.md"
+        page.write_text(page.read_text() + """
+Kept.[^policy] See also [^file] and [^title].
+
+[^policy]: Handbook
+[^file]: refund-policy.pdf
+[^title]: Policy "Returns"
+""")
         result = self.check()
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("SL-CTX-004 context/commerce/order.md", result.stderr)
-        page.write_text(page.read_text() + "A confirmed purchase.\n")
-        self.assertEqual(self.check().returncode, 0)
+        self.assertNotIn("SL-CTX-005", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_an_unavailable_link_target_does_not_hide_later_findings(self):
+        self.example()
+        page = self.estate / "context/commerce/order.md"
+        folder = page.parent / "private"
+        folder.mkdir()
+        (folder / "prices.md").touch()
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o700)
+        page.write_text("---\ntype: Concept\nx-acme-owner: group:default/absent\n---\n"
+                        f"[prices](private/prices.md) [terms]({'a' * 512}.md) [refunds](refund%20rules.md)\n")
+        result = self.check()
+        self.assertNotIn("SL-READ-004", result.stderr)
+        self.assertIn("SL-REF-004", result.stderr)
+        self.assertIn("warning: SL-CTX-005 context/commerce/order.md: missing link target refund rules.md", result.stderr)
 
     def test_context_links_are_relative_to_the_page(self):
         self.example()
@@ -1199,12 +1229,13 @@ sys.exit(1)
 """)
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("SL-CTX-005", result.stderr)
         page.write_text(page.read_text() + "[Margin](margin.md#gross) and [refunds][r].\n\n[r]: ../refunds.md\n")
         result = self.check()
-        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr.count("SL-CTX-005"), 2, result.stderr)
         for target in ("margin.md", "../refunds.md"):
-            self.assertIn(f"SL-CTX-005 context/commerce/order.md: missing link target {target}", result.stderr)
+            self.assertIn(f"warning: SL-CTX-005 context/commerce/order.md: missing link target {target}", result.stderr)
 
     def test_ontology_concepts_pages_owners_and_stubs(self):
         self.example()
@@ -5687,6 +5718,27 @@ class Link(unittest.TestCase):
         (mono / "linked").symlink_to("estate")
         self.link(estate={"url": mono.as_uri(), "rev": commit(mono, "link"), "path": "linked/sinks"})
         self.assertKeeps(self.sync(), "SL-SYNC-002", "linked is a symlink")
+
+    def test_a_context_link_outside_a_nested_estate_does_not_block_sync(self):
+        mono = self.tmp / "mono"
+        estate = mono / "estate"
+        shutil.copytree(EXAMPLE, estate)
+        (mono / "CODEOWNERS").write_text("* @acme/commerce\n")
+        policy = mono / "policy.md"
+        policy.write_text("Returns\n")
+        page = estate / "context/commerce/order.md"
+        page.write_text(page.read_text() + "\nSee [returns](../../../policy.md).\n")
+        self.link(estate={"url": mono.as_uri(), "rev": commit(mono), "path": "estate/"})
+        result = cli("check", "--root", str(estate), cwd=self.tmp)
+        self.assertNotIn("SL-CTX-005", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for args in ((), ("--check",)):
+            result = self.sync(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        policy.unlink()
+        result = cli("check", "--root", str(estate), cwd=self.tmp)
+        self.assertIn("warning: SL-CTX-005", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_a_subdirectory_estate_takes_the_repositorys_codeowners(self):
         mono = self.tmp / "mono"

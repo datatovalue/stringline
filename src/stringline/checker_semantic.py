@@ -46,13 +46,14 @@ def relative_links(body):
     """CommonMark links, including reference links, outside code spans and blocks."""
     from markdown_it import MarkdownIt
 
-    for block in MarkdownIt().parse(body):
+    # CommonMark can read a one-word OKF footnote as a link reference definition.
+    for block in MarkdownIt("commonmark", {"store_labels": True}).parse(body):
         for token in block.children or ():
-            if token.type == "link_open":
+            if token.type == "link_open" and not token.meta.get("label", "").startswith("^"):
                 href = token.attrGet("href")
                 target = re.split(r"[?#]", href, maxsplit=1)[0]
                 if target and not re.match(r"/|[a-zA-Z][a-zA-Z0-9+.-]*:", target):
-                    yield target
+                    yield unquote(target)
 
 
 def check_ontology(ctx: CheckContext) -> tuple[list[Path], dict, dict[str, str]]:
@@ -240,10 +241,17 @@ def check_ontology(ctx: CheckContext) -> tuple[list[Path], dict, dict[str, str]]
                 reporter.require(isinstance(page_type, str) and page_type.strip(), "SL-CTX-002", path,
                                  "OKF frontmatter type must be a non-blank string", "type")
                 body = parts[2]
-                reporter.require(body.strip(), "SL-CTX-004", path, "add a body after the frontmatter")
+                description = meta.get("description")
+                reporter.require(body.strip() or isinstance(description, str) and description.strip(), "SL-CTX-004", path,
+                                 "add a description in the frontmatter or a body after it")
                 for target in relative_links(body):
-                    reporter.require((root / path.parent / unquote(target)).exists(), "SL-CTX-005", path,
-                                     f"missing link target {target}")
+                    # A linked repository may have only the estate subtree. Never block sync on a page link.
+                    try:
+                        (root / path.parent / target).stat()
+                    except (OSError, ValueError) as error:
+                        problem = "missing" if isinstance(error, FileNotFoundError) else "cannot check"
+                        shown = target if target.isprintable() else repr(target)
+                        reporter.report("SL-CTX-005", path, f"{problem} link target {shown}", severity="warning")
                 if (listed_semantic and ns not in ontologies) or owner_key in meta:
                     reporter.link(path, owner_key, meta.get(owner_key), OWNER)
                     if id_ in concept_owners and concept_owners[id_] is not None:
@@ -283,11 +291,12 @@ def check_semantic(ctx: CheckContext, documents: list[Path], identifier: str) ->
                 reporter.define(path, f"metric:{ns}/{name}")
                 for at, data in extensions(node, where):
                     for field, kind in (("concept", "concept"), ("owner", OWNER)):
-                        if field == "owner" and field not in data:
+                        value = data.get(field)
+                        if field == "owner" and (value is None or isinstance(value, str) and not value.strip()):
                             reporter.report("SL-REF-002", path, "missing owner; expected group:default/<name> or "
                                             "user:default/<name>", f"{at}.owner")
                         else:
-                            reporter.link(path, f"{at}.{field}", data.get(field), kind)
+                            reporter.link(path, f"{at}.{field}", value, kind)
 
             # An agent reader takes each dataset's three-part identifier as where dataset:<model>/<dataset> lives, and
             # reads the model's top-level metrics against them.

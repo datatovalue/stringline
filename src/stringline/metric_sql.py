@@ -199,7 +199,7 @@ class Parser:
             # Record the operand for the estate check. The shared grammar still accepts it.
             if self.tokens[start - 1][1] == "/":
                 divisor = [word for _, word, *_ in self.tokens[start:self.at] if word not in ("(", ")", "-")]
-                if len(divisor) == 1 and re.fullmatch(r"0+(?:\.0+)?(?:[eE][+-]?\d+)?", divisor[0]):
+                if len(divisor) == 1 and re.fullmatch(r"[0.]+(?:[eE][+-]?\d+)?", divisor[0]):
                     self.zero_divisor = True
         return kind
 
