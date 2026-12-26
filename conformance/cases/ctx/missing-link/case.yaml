@@ -1,0 +1,12 @@
+description: A missing relative Markdown target warns without rejecting the page.
+base: commerce
+files:
+  context/commerce/order.md: |
+    ---
+    type: Business Concept
+    ---
+    See [refunds](refund.md#policy).
+expect:
+  exit: 0
+  diagnostics:
+    - {code: SL-CTX-005, severity: warning, path: context/commerce/order.md, contains: refund.md}

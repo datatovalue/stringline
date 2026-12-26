@@ -36,7 +36,7 @@ class Parser:
     def __init__(self, sql):
         self.sql, self.at, self.tokens, self.columns = sql, 0, [], set()
         self.numbers, self.conditions = set(), set()  # The columns that stand alone as a number or a condition.
-        self.inside = self.aggregated = False
+        self.inside = self.aggregated = self.zero_divisor = False
         place = 0
         while not self.tokens or self.tokens[-1][0] != "end":
             match = TOKEN.match(sql, place)
@@ -196,6 +196,11 @@ class Parser:
             self.at += 1
             start = self.at
             kind = self.number(part(), start)
+            # Record the operand for the estate check. The shared grammar still accepts it.
+            if self.tokens[start - 1][1] == "/":
+                divisor = [word for _, word, *_ in self.tokens[start:self.at] if word not in ("(", ")", "-")]
+                if len(divisor) == 1 and re.fullmatch(r"[0.]+(?:[eE][+-]?\d+)?", divisor[0]):
+                    self.zero_divisor = True
         return kind
 
     def signed(self):

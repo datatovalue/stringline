@@ -6,6 +6,7 @@ files:
     type: Business Concept
     x-acme-owner: group:default/commerce
     ---
+    The order identifier.
   semantic/shop.ontology.yaml: |
     version: 0.3.0.dev0
     name: shop

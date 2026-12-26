@@ -1,0 +1,26 @@
+description: An extension key close to executable warns without turning on SQL checks.
+base: commerce
+files:
+  semantic/sales.ossie.yaml: |
+    version: 0.3.0.dev0
+    name: sales
+    datasets:
+      - name: orders
+        source: {kind: table, identifier: [commerce, orders]}
+        nonportable_extensions:
+          - vendor_name: acme
+            data: {dataset: dataset:commerce/orders}
+    metrics:
+      - name: revenue
+        expression: {sql: SUM(orders.amount)}
+        nonportable_extensions:
+          - vendor_name: reader
+            data: {executble: true}
+expect:
+  exit: 0
+  diagnostics:
+    - code: SL-SEM-006
+      severity: warning
+      path: semantic/sales.ossie.yaml
+      field: metrics[0].nonportable_extensions[0].data.executble
+      contains: executable

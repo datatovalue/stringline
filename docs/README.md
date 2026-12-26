@@ -142,7 +142,8 @@ stringline check
 ```
 
 ```text
-check: 5 definitions; typed references, event compatibility, sink fixtures and CODEOWNERS passed
+note: SL-GIT-001 no Git history; breaking-change checks skipped
+check: 5 definitions; typed references, sink fixtures and CODEOWNERS passed; event compatibility not confirmed: no Git history; breaking-change checks skipped (SL-GIT-001)
 ```
 
 Each `group:`, `component:` and `event:` you wrote points at one of the
@@ -205,6 +206,8 @@ make check BASE_REF=origin/main
 
 ## Next
 
+- [Observe a SQLMesh project](recipes.md#observe-a-sqlmesh-project): compare
+  BigQuery models with their contracts without a warehouse connection.
 - [Concepts](concepts.md): the layers, IDs and what each check covers.
 - The `AGENTS.md` in your estate says where each kind of declaration lives.
   [`examples/commerce`](../examples/commerce/) shows every layer filled in.

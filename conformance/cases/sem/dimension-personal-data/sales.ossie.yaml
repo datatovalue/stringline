@@ -5,6 +5,7 @@ datasets:
     source: {kind: table, identifier: [acme-prod, marts, daily]}
 metrics:
   - name: revenue
+    description: Revenue in euros.
     expression: {sql: "SUM(revenue)"}
     nonportable_extensions:
       - vendor_name: reader
