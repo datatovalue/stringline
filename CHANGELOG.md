@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0 (2026-12-26)
+
+New errors can turn an estate that passed 0.4 red, and stop `sync` in the
+repositories linked to it. Follow the
+[upgrade notes](docs/versioning.md#from-04-to-05).
+
+- **Misspelt metric keys.** `stringline check` reports a metric extension key
+  that looks like `executable`, `source_tables` or `date_field` and names the
+  right spelling (`SL-SEM-006`). It is an error beside a reader key in the same
+  extension and a warning on its own. There is no finding if the metric has the
+  right key in any of its extensions.
+- **Executable metrics** need a non-blank `description` (`SL-SEM-007`) and may
+  not divide by a literal zero (`SL-SEM-004`).
+- **Context pages** need a body or a frontmatter `description` (`SL-CTX-004`).
+  A relative link whose target is missing or cannot be read gives a warning
+  (`SL-CTX-005`).
+- A metric without an owner gets a message with the key to fill in and the form
+  of the ID (`SL-REF-002`).
+- The tutorial shows the output of a first check without Git history, and links
+  to the SQLMesh recipe.
+
 ## 0.4.1 (2026-12-25)
 
 - **First primary key.** `stringline check --full` no longer reports a breaking
