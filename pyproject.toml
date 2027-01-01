@@ -23,7 +23,7 @@ dependencies = [
     "referencing==0.37.0",
     "regress==2026.9.1",
     "rfc3339-validator==0.1.4",
-    "rpds-py==2026.9.1",
+    "rpds-py==2026.12.2",
     "six==1.17.0",
     "typing-extensions==4.16.0; python_version < '3.13'",
 ]
